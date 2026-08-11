@@ -5,10 +5,8 @@ import {
   Platform,
   StyleSheet,
   Text,
-  View,
   type ListRenderItem,
 } from 'react-native'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChatComposer } from '@/components/chat/chat-composer'
 import { ChatMessageRow } from '@/components/chat/chat-message-row'
@@ -28,7 +26,6 @@ function itemId(item: ChatTimelineItem): string {
 
 export function ChatPane({ channelLogin, items, onSend }: Props) {
   const colors = useTheme()
-  const insets = useSafeAreaInsets()
   const listRef = useRef<FlatList<ChatTimelineItem>>(null)
   const lastItemId = items.length > 0 ? itemId(items[items.length - 1]!) : null
 
@@ -58,7 +55,7 @@ export function ChatPane({ channelLogin, items, onSend }: Props) {
     <KeyboardAvoidingView
       style={[styles.root, { backgroundColor: colors.chatBackground }]}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}>
+      keyboardVerticalOffset={0}>
       <FlatList
         ref={listRef}
         data={items}
@@ -77,13 +74,11 @@ export function ChatPane({ channelLogin, items, onSend }: Props) {
         }
       />
 
-      <View style={{ paddingBottom: Math.max(insets.bottom, Spacing.two) }}>
-        <ChatComposer
-          channelLogin={channelLogin}
-          disabled={!channelLogin}
-          onSend={onSend}
-        />
-      </View>
+      <ChatComposer
+        channelLogin={channelLogin}
+        disabled={!channelLogin}
+        onSend={onSend}
+      />
     </KeyboardAvoidingView>
   )
 }

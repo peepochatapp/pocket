@@ -1,9 +1,11 @@
 import { useFonts } from '@expo-google-fonts/outfit'
 import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { Stack } from 'expo-router'
+import * as NavigationBar from 'expo-navigation-bar'
 import * as SplashScreen from 'expo-splash-screen'
+import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
-import { useColorScheme } from 'react-native'
+import { Platform, useColorScheme } from 'react-native'
 
 import { Fonts, Colors } from '@/constants/theme'
 import { outfitFontMap } from '@/constants/fonts'
@@ -21,6 +23,20 @@ function SplashController({ fontsReady }: { fontsReady: boolean }) {
       void SplashScreen.hideAsync()
     }
   }, [fontsReady, isHydrating])
+
+  return null
+}
+
+function SystemChrome() {
+  const colorScheme = useColorScheme()
+  const colors = Colors[colorScheme === 'dark' ? 'dark' : 'light']
+
+  useEffect(() => {
+    void SystemUI.setBackgroundColorAsync(colors.background)
+    if (Platform.OS === 'android') {
+      NavigationBar.setStyle(colorScheme === 'dark' ? 'dark' : 'light')
+    }
+  }, [colorScheme, colors.background])
 
   return null
 }
@@ -56,7 +72,7 @@ export default function RootLayout() {
     colors: {
       ...(colorScheme === 'dark' ? DarkTheme.colors : DefaultTheme.colors),
       primary: colors.primary,
-      background: colors.background,
+      background: colors.chatBackground,
       card: colors.background,
       text: colors.text,
       border: colors.border,
@@ -86,6 +102,7 @@ export default function RootLayout() {
   return (
     <PeepochatProvider>
       <ThemeProvider value={navigationTheme}>
+        <SystemChrome />
         <SplashController fontsReady={fontsReady} />
         <RootNavigator fontsReady={fontsReady} />
       </ThemeProvider>
