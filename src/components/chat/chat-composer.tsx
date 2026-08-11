@@ -6,6 +6,7 @@ import {
   TextInput,
   View,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
@@ -18,6 +19,7 @@ type Props = {
 
 export function ChatComposer({ channelLogin, disabled, onSend }: Props) {
   const colors = useTheme()
+  const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
 
   const canSend = text.trim().length > 0 && !disabled && Boolean(channelLogin)
@@ -31,7 +33,15 @@ export function ChatComposer({ channelLogin, disabled, onSend }: Props) {
   }
 
   return (
-    <View style={[styles.wrap, { borderTopColor: colors.border, backgroundColor: colors.background }]}>
+    <View
+      style={[
+        styles.wrap,
+        {
+          borderTopColor: colors.border,
+          backgroundColor: colors.background,
+          paddingBottom: Math.max(insets.bottom, Spacing.two),
+        },
+      ]}>
       <TextInput
         value={text}
         onChangeText={setText}
@@ -82,7 +92,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
+    paddingTop: Spacing.two,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   input: {

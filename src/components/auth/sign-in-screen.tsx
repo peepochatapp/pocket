@@ -24,7 +24,7 @@ export function SignInScreen() {
 
   if (isHydrating) {
     return (
-      <View style={[styles.centered, { backgroundColor: colors.background }]}>
+      <View style={[styles.centered, { backgroundColor: colors.chatBackground }]}>
         <ActivityIndicator color={colors.primary} />
       </View>
     )
@@ -35,7 +35,7 @@ export function SignInScreen() {
       style={[
         styles.root,
         {
-          backgroundColor: colors.background,
+          backgroundColor: colors.chatBackground,
           paddingTop: insets.top + Spacing.six,
           paddingBottom: insets.bottom + Spacing.four,
         },
