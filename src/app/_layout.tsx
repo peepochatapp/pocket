@@ -1,18 +1,94 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { useFonts } from '@expo-google-fonts/outfit'
+import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
+import { Stack } from 'expo-router'
+import * as SplashScreen from 'expo-splash-screen'
+import { useEffect } from 'react'
+import { useColorScheme } from 'react-native'
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { Fonts, Colors } from '@/constants/theme'
+import { outfitFontMap } from '@/constants/fonts'
+import { PeepochatProvider, usePeepochat } from '@/context/peepochat-context'
+import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
 
-SplashScreen.preventAutoHideAsync();
+SplashScreen.preventAutoHideAsync()
+applyOutfitDefaults()
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function SplashController({ fontsReady }: { fontsReady: boolean }) {
+  const { isHydrating } = usePeepochat()
+
+  useEffect(() => {
+    if (fontsReady && !isHydrating) {
+      void SplashScreen.hideAsync()
+    }
+  }, [fontsReady, isHydrating])
+
+  return null
+}
+
+function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
+  const { account, isHydrating } = usePeepochat()
+  const signedIn = Boolean(account?.accessToken)
+
+  if (!fontsReady || isHydrating) {
+    return null
+  }
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
-  );
+    <Stack screenOptions={{ headerShown: false }}>
+      <Stack.Protected guard={signedIn}>
+        <Stack.Screen name="(app)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!signedIn}>
+        <Stack.Screen name="sign-in" />
+      </Stack.Protected>
+    </Stack>
+  )
+}
+
+export default function RootLayout() {
+  const colorScheme = useColorScheme()
+  const colors = Colors[colorScheme === 'dark' ? 'dark' : 'light']
+  const [fontsLoaded, fontError] = useFonts(outfitFontMap)
+  const fontsReady = fontsLoaded || Boolean(fontError)
+
+  const navigationTheme = {
+    ...(colorScheme === 'dark' ? DarkTheme : DefaultTheme),
+    colors: {
+      ...(colorScheme === 'dark' ? DarkTheme.colors : DefaultTheme.colors),
+      primary: colors.primary,
+      background: colors.background,
+      card: colors.background,
+      text: colors.text,
+      border: colors.border,
+      notification: colors.live,
+    },
+    fonts: {
+      ...(colorScheme === 'dark' ? DarkTheme.fonts : DefaultTheme.fonts),
+      regular: {
+        fontFamily: Fonts.regular,
+        fontWeight: '400' as const,
+      },
+      medium: {
+        fontFamily: Fonts.medium,
+        fontWeight: '500' as const,
+      },
+      bold: {
+        fontFamily: Fonts.bold,
+        fontWeight: '700' as const,
+      },
+      heavy: {
+        fontFamily: Fonts.extraBold,
+        fontWeight: '800' as const,
+      },
+    },
+  }
+
+  return (
+    <PeepochatProvider>
+      <ThemeProvider value={navigationTheme}>
+        <SplashController fontsReady={fontsReady} />
+        <RootNavigator fontsReady={fontsReady} />
+      </ThemeProvider>
+    </PeepochatProvider>
+  )
 }
