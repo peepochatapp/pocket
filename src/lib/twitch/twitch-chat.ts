@@ -1,5 +1,4 @@
 import { devChatLogger, isDevIrcLoggingEnabled } from "@/lib/dev-logger";
-import type { TwitchChatModesPatch } from "@/lib/chat/chat-modes";
 import {
   type IrcTaggedLine,
   isIrcJoinLine,
@@ -18,6 +17,15 @@ import {
 import { normalizeChannelLogin } from "@/lib/twitch/twitch-channel";
 import { buildTwitchEmoteCdnUrl } from "@/lib/twitch/twitch-api";
 import { codePointRangeToUtf16Indices } from "@/lib/twitch/twitch-emote-positions";
+export type TwitchChatModesPatch = Partial<{
+  emoteOnly: boolean;
+  subscribersOnly: boolean;
+  followersOnly: boolean;
+  followersOnlyMinutes: number;
+  slowMode: boolean;
+  slowModeSeconds: number;
+  uniqueMode: boolean;
+}>;
 export type TwitchBadge = {
   set: string;
   version: string;

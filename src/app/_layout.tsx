@@ -3,9 +3,11 @@ import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
 import { Stack } from 'expo-router'
 import * as NavigationBar from 'expo-navigation-bar'
 import * as SplashScreen from 'expo-splash-screen'
+import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
-import { Platform, useColorScheme } from 'react-native'
+import { Platform, useColorScheme as useSystemScheme } from 'react-native'
+import { KeyboardProvider } from 'react-native-keyboard-controller'
 
 import { Fonts, Colors } from '@/constants/theme'
 import { outfitFontMap } from '@/constants/fonts'
@@ -14,6 +16,11 @@ import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
 
 SplashScreen.preventAutoHideAsync()
 applyOutfitDefaults()
+
+/** Dark unless the system explicitly asks for light, like Peepochat. */
+function useColorScheme(): 'light' | 'dark' {
+  return useSystemScheme() === 'light' ? 'light' : 'dark'
+}
 
 function SplashController({ fontsReady }: { fontsReady: boolean }) {
   const { isHydrating } = usePeepochat()
@@ -29,16 +36,16 @@ function SplashController({ fontsReady }: { fontsReady: boolean }) {
 
 function SystemChrome() {
   const colorScheme = useColorScheme()
-  const colors = Colors[colorScheme === 'dark' ? 'dark' : 'light']
+  const colors = Colors[colorScheme]
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background)
     if (Platform.OS === 'android') {
-      NavigationBar.setStyle(colorScheme === 'dark' ? 'dark' : 'light')
+      NavigationBar.setStyle(colorScheme)
     }
   }, [colorScheme, colors.background])
 
-  return null
+  return <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 }
 
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
@@ -63,7 +70,7 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
 
 export default function RootLayout() {
   const colorScheme = useColorScheme()
-  const colors = Colors[colorScheme === 'dark' ? 'dark' : 'light']
+  const colors = Colors[colorScheme]
   const [fontsLoaded, fontError] = useFonts(outfitFontMap)
   const fontsReady = fontsLoaded || Boolean(fontError)
 
@@ -100,12 +107,14 @@ export default function RootLayout() {
   }
 
   return (
-    <PeepochatProvider>
-      <ThemeProvider value={navigationTheme}>
-        <SystemChrome />
-        <SplashController fontsReady={fontsReady} />
-        <RootNavigator fontsReady={fontsReady} />
-      </ThemeProvider>
-    </PeepochatProvider>
+    <KeyboardProvider>
+      <PeepochatProvider>
+        <ThemeProvider value={navigationTheme}>
+          <SystemChrome />
+          <SplashController fontsReady={fontsReady} />
+          <RootNavigator fontsReady={fontsReady} />
+        </ThemeProvider>
+      </PeepochatProvider>
+    </KeyboardProvider>
   )
 }

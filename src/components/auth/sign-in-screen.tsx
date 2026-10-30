@@ -1,3 +1,4 @@
+import { Image } from 'expo-image'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -41,11 +42,13 @@ export function SignInScreen() {
         },
       ]}>
       <View style={styles.hero}>
-        <Text style={[styles.brand, { color: colors.primary }]}>Peepochat</Text>
-        <Text style={[styles.title, { color: colors.text }]}>Pocket</Text>
+        <Image source={require('@/../assets/images/splash-icon.png')} style={styles.logo} contentFit="contain" />
+        <Text style={[styles.brand, { color: colors.text }]}>
+          Peepochat <Text style={{ color: colors.chatLink }}>Pocket</Text>
+        </Text>
         <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Twitch chat for your phone — channels in a sidebar, messages that stay
-          readable.
+          All your Twitch chats in one place. Switch channels from the sidebar,
+          with 7TV, BTTV, and FFZ emotes built in.
         </Text>
       </View>
 
@@ -55,8 +58,8 @@ export function SignInScreen() {
             style={[
               styles.deviceCard,
               {
-                backgroundColor: colors.backgroundElement,
-                borderColor: colors.border,
+                backgroundColor: colors.background,
+                borderColor: colors.chromeButtonBorder,
               },
             ]}>
             <Text style={[styles.deviceLabel, { color: colors.textSecondary }]}>
@@ -98,7 +101,9 @@ export function SignInScreen() {
             style={({ pressed }) => [
               styles.button,
               {
-                backgroundColor: colors.primary,
+                backgroundColor: colors.shineBase,
+                borderColor: colors.shine,
+                experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
                 opacity: pressed || isAuthenticating || !configured ? 0.75 : 1,
               },
             ]}>
@@ -122,9 +127,8 @@ export function SignInScreen() {
           </Text>
         ) : (
           <Text style={[styles.hint, { color: colors.textSecondary }]}>
-            Pocket uses Twitch Device Code login on mobile — no OAuth redirect
-            URI required. Confirm Device Code Grant is enabled for this Client
-            ID in the Twitch Developer Console.
+            You'll approve Pocket on twitch.tv with a short code. Nothing is
+            stored except on this device.
           </Text>
         )}
 
@@ -152,15 +156,15 @@ const styles = StyleSheet.create({
   hero: {
     gap: Spacing.two,
   },
-  brand: {
-    fontSize: 42,
-    fontFamily: Fonts.extraBold,
-    letterSpacing: -1,
+  logo: {
+    width: 64,
+    height: 64,
+    marginBottom: Spacing.three,
   },
-  title: {
-    fontSize: 28,
-    fontFamily: Fonts.semiBold,
-    marginTop: -4,
+  brand: {
+    fontSize: 34,
+    fontFamily: Fonts.extraBold,
+    letterSpacing: -0.8,
   },
   subtitle: {
     fontSize: 16,
@@ -173,6 +177,8 @@ const styles = StyleSheet.create({
     gap: Spacing.three,
   },
   button: {
+    borderWidth: 1,
+    overflow: 'hidden',
     borderRadius: Radius.lg,
     minHeight: 52,
     alignItems: 'center',

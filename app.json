@@ -7,9 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "peepochatpocket",
     "userInterfaceStyle": "automatic",
-    "ios": {
-      "icon": "./assets/expo.icon"
-    },
+    "ios": {},
     "android": {
       "adaptiveIcon": {
         "backgroundColor": "#1D161E",
@@ -18,7 +16,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "softwareKeyboardLayoutMode": "resize"
+      "softwareKeyboardLayoutMode": "resize",
+      "package": "com.anonymous.peepochatpocket"
     },
     "web": {
       "output": "static",
@@ -31,7 +30,7 @@
         {
           "backgroundColor": "#1D161E",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 96
         }
       ],
       "expo-secure-store",

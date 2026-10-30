@@ -9,6 +9,7 @@ export const TWITCH_OAUTH_SCOPES = [
   'user:read:chat',
   'chat:read',
   'chat:edit',
+  'user:read:follows',
 ] as const
 
 export type TwitchOAuthResult = {
@@ -372,4 +373,43 @@ export function isTwitchOAuthError(
   value: TwitchOAuthResult | TwitchOAuthError | TwitchDeviceAuthorization
 ): value is TwitchOAuthError {
   return 'error' in value
+}
+
+/**
+ * Device Code Grant issues public-client tokens, so refreshing only needs the
+ * client ID and refresh token. Returns null if Twitch rejects the refresh.
+ */
+export async function refreshTwitchToken(
+  refreshToken: string
+): Promise<TwitchOAuthResult | null> {
+  const clientId = getTwitchClientId()
+  if (!clientId || !refreshToken) return null
+
+  const body = new URLSearchParams({
+    client_id: clientId,
+    grant_type: 'refresh_token',
+    refresh_token: refreshToken,
+  })
+
+  try {
+    const response = await fetch('https://id.twitch.tv/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: body.toString(),
+    })
+    if (!response.ok) return null
+
+    const payload = (await response.json()) as DeviceCodeTokenSuccess
+    if (!payload.access_token) return null
+
+    return {
+      accessToken: payload.access_token,
+      refreshToken: payload.refresh_token ?? refreshToken,
+      expiresIn: typeof payload.expires_in === 'number' ? payload.expires_in : null,
+      scope: normalizeScopes(payload.scope),
+      tokenType: payload.token_type ?? 'bearer',
+    }
+  } catch {
+    return null
+  }
 }

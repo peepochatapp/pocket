@@ -21,7 +21,6 @@ import {
 import {
   getJsonItem,
   getSecureItem,
-  removeItem,
   setJsonItem,
   setSecureItem,
 } from '@/lib/peepochat/storage'
@@ -29,6 +28,7 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 const ACCESS_TOKEN_KEY = 'twitch_access_token'
 const REFRESH_TOKEN_KEY = 'twitch_refresh_token'
+const SAVE_DEBOUNCE_MS = 250
 
 type PeepochatContextValue = {
   config: AppConfig
@@ -38,6 +38,7 @@ type PeepochatContextValue = {
   activeChannelLogin: string
   setAccount: (account: TwitchAccount | null) => Promise<void>
   addChannel: (channel: TwitchChannel) => void
+  updateChannel: (login: string, patch: Partial<TwitchChannel>) => void
   removeChannel: (login: string) => void
   setActiveChannel: (login: string) => void
   reorderChannels: (orderedLogins: string[]) => void
@@ -45,32 +46,36 @@ type PeepochatContextValue = {
 
 const PeepochatContext = createContext<PeepochatContextValue | null>(null)
 
+function withTwitch(
+  config: AppConfig,
+  patch: Partial<AppConfig['twitch']>
+): AppConfig {
+  return normalizeConfig({ ...config, twitch: { ...config.twitch, ...patch } })
+}
+
 export function PeepochatProvider({ children }: PropsWithChildren) {
   const [config, setConfig] = useState<AppConfig>(createDefaultConfig)
   const [isHydrating, setIsHydrating] = useState(true)
-  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const hydrated = useRef(false)
 
   useEffect(() => {
     let cancelled = false
 
-    ;(async () => {
-      const stored = await getJsonItem<unknown>(PEEPOCHAT_POCKET_STORAGE_KEY)
-      const parsed = parseAppConfig(stored) ?? createDefaultConfig()
-      const token = await getSecureItem(ACCESS_TOKEN_KEY)
-      const refreshToken = await getSecureItem(REFRESH_TOKEN_KEY)
-
+    void (async () => {
+      const [stored, token, refreshToken] = await Promise.all([
+        getJsonItem<unknown>(PEEPOCHAT_POCKET_STORAGE_KEY),
+        getSecureItem(ACCESS_TOKEN_KEY),
+        getSecureItem(REFRESH_TOKEN_KEY),
+      ])
       if (cancelled) return
 
-      if (parsed.twitch.account && token) {
-        parsed.twitch.account = {
-          ...parsed.twitch.account,
-          accessToken: token,
-          refreshToken,
-        }
-      } else if (parsed.twitch.account && !token) {
-        parsed.twitch.account = null
-      }
+      const parsed = parseAppConfig(stored) ?? createDefaultConfig()
+      parsed.twitch.account =
+        parsed.twitch.account && token
+          ? { ...parsed.twitch.account, accessToken: token, refreshToken }
+          : null
 
+      hydrated.current = true
       setConfig(normalizeConfig(parsed))
       setIsHydrating(false)
     })()
@@ -80,140 +85,99 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     }
   }, [])
 
-  const persistConfig = useCallback((next: AppConfig) => {
-    setConfig(next)
-    if (saveTimer.current) clearTimeout(saveTimer.current)
-    saveTimer.current = setTimeout(() => {
-      const toStore: AppConfig = {
-        ...next,
+  // Persist after changes settle. Tokens live in secure storage, not here.
+  useEffect(() => {
+    if (!hydrated.current) return
+    const timer = setTimeout(() => {
+      const account = config.twitch.account
+      void setJsonItem(PEEPOCHAT_POCKET_STORAGE_KEY, {
+        ...config,
         updatedAt: new Date().toISOString(),
         twitch: {
-          ...next.twitch,
-          account: next.twitch.account
-            ? {
-                ...next.twitch.account,
-                accessToken: '',
-                refreshToken: null,
-              }
+          ...config.twitch,
+          account: account
+            ? { ...account, accessToken: '', refreshToken: null }
             : null,
         },
-      }
-      void setJsonItem(PEEPOCHAT_POCKET_STORAGE_KEY, toStore)
-    }, 250)
+      } satisfies AppConfig)
+    }, SAVE_DEBOUNCE_MS)
+    return () => clearTimeout(timer)
+  }, [config])
+
+  const setAccount = useCallback(async (account: TwitchAccount | null) => {
+    await Promise.all([
+      setSecureItem(ACCESS_TOKEN_KEY, account?.accessToken || null),
+      setSecureItem(REFRESH_TOKEN_KEY, account?.accessToken ? account.refreshToken : null),
+    ])
+    setConfig((prev) => withTwitch(prev, { account }))
   }, [])
 
-  const setAccount = useCallback(
-    async (account: TwitchAccount | null) => {
-      if (account?.accessToken) {
-        await setSecureItem(ACCESS_TOKEN_KEY, account.accessToken)
-        await setSecureItem(REFRESH_TOKEN_KEY, account.refreshToken)
-      } else {
-        await setSecureItem(ACCESS_TOKEN_KEY, null)
-        await setSecureItem(REFRESH_TOKEN_KEY, null)
-      }
+  const addChannel = useCallback((channel: TwitchChannel) => {
+    const login = normalizeChannelLogin(channel.login)
+    if (!login) return
+    setConfig((prev) =>
+      withTwitch(prev, {
+        channels: [
+          ...prev.twitch.channels.filter((existing) => existing.login !== login),
+          { ...channel, login },
+        ],
+        activeChannelLogin: login,
+      })
+    )
+  }, [])
 
-      persistConfig(
-        normalizeConfig({
-          ...config,
-          twitch: {
-            ...config.twitch,
-            account,
-          },
-        })
-      )
-    },
-    [config, persistConfig]
-  )
-
-  const addChannel = useCallback(
-    (channel: TwitchChannel) => {
-      const login = normalizeChannelLogin(channel.login)
-      if (!login) return
-
-      const existing = config.twitch.channels.filter((c) => c.login !== login)
-      persistConfig(
-        normalizeConfig({
-          ...config,
-          twitch: {
-            ...config.twitch,
-            channels: [...existing, { ...channel, login }],
-            activeChannelLogin: login,
-          },
-        })
-      )
-    },
-    [config, persistConfig]
-  )
-
-  const removeChannel = useCallback(
-    (login: string) => {
+  const updateChannel = useCallback(
+    (login: string, patch: Partial<TwitchChannel>) => {
       const normalized = normalizeChannelLogin(login)
-      const channels = config.twitch.channels.filter(
-        (channel) => channel.login !== normalized
+      setConfig((prev) =>
+        withTwitch(prev, {
+          channels: prev.twitch.channels.map((channel) =>
+            channel.login === normalized ? { ...channel, ...patch, login: normalized } : channel
+          ),
+        })
       )
+    },
+    []
+  )
+
+  const removeChannel = useCallback((login: string) => {
+    const normalized = normalizeChannelLogin(login)
+    setConfig((prev) => {
+      const index = prev.twitch.channels.findIndex((channel) => channel.login === normalized)
+      const channels = prev.twitch.channels.filter((channel) => channel.login !== normalized)
+      // Land on the neighbour above, like Discord does when leaving a server.
       const activeChannelLogin =
-        config.twitch.activeChannelLogin === normalized
-          ? (channels[0]?.login ?? '')
-          : config.twitch.activeChannelLogin
+        prev.twitch.activeChannelLogin === normalized
+          ? (channels[Math.max(0, index - 1)]?.login ?? '')
+          : prev.twitch.activeChannelLogin
+      return withTwitch(prev, { channels, activeChannelLogin })
+    })
+  }, [])
 
-      persistConfig(
-        normalizeConfig({
-          ...config,
-          twitch: {
-            ...config.twitch,
-            channels,
-            activeChannelLogin,
-          },
-        })
-      )
-    },
-    [config, persistConfig]
-  )
+  const setActiveChannel = useCallback((login: string) => {
+    const normalized = normalizeChannelLogin(login)
+    if (!normalized) return
+    setConfig((prev) =>
+      prev.twitch.activeChannelLogin === normalized
+        ? prev
+        : withTwitch(prev, { activeChannelLogin: normalized })
+    )
+  }, [])
 
-  const setActiveChannel = useCallback(
-    (login: string) => {
-      const normalized = normalizeChannelLogin(login)
-      if (!normalized) return
-      persistConfig(
-        normalizeConfig({
-          ...config,
-          twitch: {
-            ...config.twitch,
-            activeChannelLogin: normalized,
-          },
-        })
-      )
-    },
-    [config, persistConfig]
-  )
-
-  const reorderChannels = useCallback(
-    (orderedLogins: string[]) => {
-      const byLogin = new Map(
-        config.twitch.channels.map((channel) => [channel.login, channel])
-      )
-      const ordered = orderedLogins
-        .map((login) => byLogin.get(normalizeChannelLogin(login)))
-        .filter((channel): channel is TwitchChannel => Boolean(channel))
-
-      for (const channel of config.twitch.channels) {
-        if (!ordered.some((entry) => entry.login === channel.login)) {
+  const reorderChannels = useCallback((orderedLogins: string[]) => {
+    setConfig((prev) => {
+      const byLogin = new Map(prev.twitch.channels.map((channel) => [channel.login, channel]))
+      const ordered: TwitchChannel[] = []
+      for (const login of orderedLogins) {
+        const channel = byLogin.get(normalizeChannelLogin(login))
+        if (channel) {
           ordered.push(channel)
+          byLogin.delete(channel.login)
         }
       }
-
-      persistConfig(
-        normalizeConfig({
-          ...config,
-          twitch: {
-            ...config.twitch,
-            channels: ordered,
-          },
-        })
-      )
-    },
-    [config, persistConfig]
-  )
+      return withTwitch(prev, { channels: [...ordered, ...byLogin.values()] })
+    })
+  }, [])
 
   const value = useMemo<PeepochatContextValue>(
     () => ({
@@ -224,6 +188,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       activeChannelLogin: config.twitch.activeChannelLogin,
       setAccount,
       addChannel,
+      updateChannel,
       removeChannel,
       setActiveChannel,
       reorderChannels,
@@ -233,17 +198,14 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       isHydrating,
       setAccount,
       addChannel,
+      updateChannel,
       removeChannel,
       setActiveChannel,
       reorderChannels,
     ]
   )
 
-  return (
-    <PeepochatContext.Provider value={value}>
-      {children}
-    </PeepochatContext.Provider>
-  )
+  return <PeepochatContext.Provider value={value}>{children}</PeepochatContext.Provider>
 }
 
 export function usePeepochat() {
@@ -252,10 +214,4 @@ export function usePeepochat() {
     throw new Error('usePeepochat must be used within PeepochatProvider')
   }
   return value
-}
-
-export async function clearPersistedConfig() {
-  await removeItem(PEEPOCHAT_POCKET_STORAGE_KEY)
-  await setSecureItem(ACCESS_TOKEN_KEY, null)
-  await setSecureItem(REFRESH_TOKEN_KEY, null)
 }

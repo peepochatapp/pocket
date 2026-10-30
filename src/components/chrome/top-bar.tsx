@@ -1,5 +1,4 @@
-import { Image } from 'expo-image'
-import { SymbolView } from 'expo-symbols'
+import type { ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Extrapolation,
@@ -9,142 +8,122 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import {
   SIDEBAR_RAIL_WIDTH,
   TOP_BAR_BUTTON_SIZE,
   TOP_BAR_HEIGHT,
 } from '@/components/chrome/constants'
+import { Icon } from '@/components/ui/icon'
 import { Fonts, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import type { TwitchChannel } from '@/lib/peepochat/config'
-
-const FALLBACK_AVATAR =
-  'https://static-cdn.jtvnw.net/user-default-pictures-uv/294c98b6-e7ac-11e9-8b5c-784f43822e80-profile_image-70x70.png'
+import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 type Props = {
   channel: TwitchChannel | null
+  live: TwitchLiveStream | null
   progress: SharedValue<number>
   onToggleSidebar: () => void
-  onEllipsisPress: () => void
+  onMenuPress: () => void
 }
 
-export function TopBar({
-  channel,
-  progress,
-  onToggleSidebar,
-  onEllipsisPress,
-}: Props) {
+export function formatViewers(count: number) {
+  if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
+  if (count >= 1_000) return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}K`
+  return String(count)
+}
+
+function ChromeButton({
+  label,
+  onPress,
+  children,
+}: {
+  label: string
+  onPress: () => void
+  children: ReactNode
+}) {
+  const colors = useTheme()
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      hitSlop={8}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.iconButton,
+        {
+          backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
+          borderColor: colors.chromeButtonBorder,
+        },
+      ]}>
+      {children}
+    </Pressable>
+  )
+}
+
+export function TopBar({ channel, live, progress, onToggleSidebar, onMenuPress }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const title = channel
-    ? channel.displayName || channel.login
-    : 'Peepochat Pocket'
+  const title = channel ? channel.displayName || channel.login : 'Peepochat Pocket'
 
   const menuIconStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.5], [1, 0], Extrapolation.CLAMP),
-    transform: [
-      {
-        rotate: `${interpolate(progress.value, [0, 1], [0, 90], Extrapolation.CLAMP)}deg`,
-      },
-    ],
+    opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
+    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [0, 90], Extrapolation.CLAMP)}deg` }],
   }))
 
   const closeIconStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0.5, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [
-      {
-        rotate: `${interpolate(progress.value, [0, 1], [-90, 0], Extrapolation.CLAMP)}deg`,
-      },
-    ],
+    opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [-90, 0], Extrapolation.CLAMP)}deg` }],
   }))
 
   return (
     <View
       style={[
         styles.root,
-        {
-          backgroundColor: colors.sidebar,
-          paddingTop: insets.top,
-        },
+        { backgroundColor: colors.sidebar, paddingTop: insets.top },
       ]}>
       <View style={styles.row}>
-        <View style={styles.menuSlot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Toggle channel sidebar"
-            hitSlop={8}
-            onPress={onToggleSidebar}
-            style={({ pressed }) => [
-              styles.iconButton,
-              {
-                backgroundColor: colors.chromeButton,
-                borderColor: colors.chromeButtonBorder,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}>
+        <View style={styles.slot}>
+          <ChromeButton label="Toggle channel sidebar" onPress={onToggleSidebar}>
             <Animated.View style={[styles.iconLayer, menuIconStyle]}>
-              <SymbolView
-                name={{
-                  ios: 'line.3.horizontal',
-                  android: 'menu',
-                  web: 'menu',
-                }}
-                size={20}
-                weight="medium"
-                tintColor={colors.text}
-              />
+              <Icon name="menu" size={22} color={colors.text} />
             </Animated.View>
             <Animated.View style={[styles.iconLayer, closeIconStyle]}>
-              <SymbolView
-                name={{
-                  ios: 'xmark',
-                  android: 'close',
-                  web: 'close',
-                }}
-                size={20}
-                weight="medium"
-                tintColor={colors.text}
-              />
+              <Icon name="close" size={22} color={colors.text} />
             </Animated.View>
-          </Pressable>
+          </ChromeButton>
         </View>
 
         <View style={styles.center}>
-          <Image
-            source={{ uri: channel?.profileImageUrl || FALLBACK_AVATAR }}
-            style={[styles.avatar, { borderColor: colors.border }]}
-            contentFit="cover"
-          />
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-            {title}
-          </Text>
+          {channel ? (
+            <View>
+              <ChannelAvatar
+                login={channel.login}
+                uri={channel.profileImageUrl}
+                size={28}
+                style={live ? [styles.liveRing, { borderColor: colors.live }] : undefined}
+              />
+            </View>
+          ) : null}
+          <View style={styles.titleBlock}>
+            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+              {title}
+            </Text>
+            {live ? (
+              <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+                <Text style={{ color: colors.live }}>● </Text>
+                {formatViewers(live.viewerCount)} watching
+                {live.gameName ? ` · ${live.gameName}` : ''}
+              </Text>
+            ) : null}
+          </View>
         </View>
 
-        <View style={styles.ellipsisSlot}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Account menu"
-            hitSlop={8}
-            onPress={onEllipsisPress}
-            style={({ pressed }) => [
-              styles.iconButton,
-              {
-                backgroundColor: colors.chromeButton,
-                borderColor: colors.chromeButtonBorder,
-                opacity: pressed ? 0.85 : 1,
-              },
-            ]}>
-            <SymbolView
-              name={{
-                ios: 'ellipsis',
-                android: 'more_horiz',
-                web: 'more_horiz',
-              }}
-              size={20}
-              weight="medium"
-              tintColor={colors.text}
-            />
-          </Pressable>
+        <View style={styles.slot}>
+          <ChromeButton label="Menu" onPress={onMenuPress}>
+            <Icon name="more" size={22} color={colors.text} />
+          </ChromeButton>
         </View>
       </View>
     </View>
@@ -160,12 +139,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
   },
-  menuSlot: {
-    width: SIDEBAR_RAIL_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  ellipsisSlot: {
+  slot: {
     width: SIDEBAR_RAIL_WIDTH,
     alignItems: 'center',
     justifyContent: 'center',
@@ -189,17 +163,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
-    paddingHorizontal: Spacing.one,
   },
-  avatar: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    borderWidth: StyleSheet.hairlineWidth,
+  liveRing: {
+    borderWidth: 2,
+  },
+  titleBlock: {
+    flexShrink: 1,
+    alignItems: 'flex-start',
   },
   title: {
-    fontSize: 16,
+    fontSize: 17,
     fontFamily: Fonts.bold,
-    maxWidth: 180,
+  },
+  subtitle: {
+    fontSize: 11,
+    fontFamily: Fonts.medium,
+    marginTop: -1,
   },
 })

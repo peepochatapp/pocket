@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
 import {
@@ -12,10 +13,12 @@ import {
   isTwitchOAuthConfigured,
   isTwitchOAuthError,
   promptTwitchLogin,
+  refreshTwitchToken,
   type TwitchDeviceAuthorization,
 } from '@/lib/twitch/twitch-oauth'
 
 const REVALIDATE_MS = 5 * 60 * 1000
+const REFRESH_EARLY_SECONDS = 20 * 60
 
 export function useTwitchAuth() {
   const { account, setAccount, isHydrating } = usePeepochat()
@@ -39,43 +42,67 @@ export function useTwitchAuth() {
     setIsAuthenticating(false)
   }, [])
 
+  const accountRef = useRef(account)
+  useEffect(() => {
+    accountRef.current = account
+  }, [account])
+
+  /** Swap in a fresh token. Returns false if Twitch refused the refresh. */
+  const refresh = useCallback(async () => {
+    const current = accountRef.current
+    if (!current?.refreshToken) return false
+    const result = await refreshTwitchToken(current.refreshToken)
+    if (!result) return false
+    await setAccount({
+      ...current,
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+    })
+    return true
+  }, [setAccount])
+
   const revalidate = useCallback(async () => {
-    if (!account?.accessToken) return
+    const current = accountRef.current
+    if (!current?.accessToken) return
 
     try {
-      await validateTwitchToken(account.accessToken)
+      const validated = await validateTwitchToken(current.accessToken)
+      if (validated.expiresIn > 0 && validated.expiresIn < REFRESH_EARLY_SECONDS) {
+        await refresh()
+      }
     } catch (err) {
       if (
         err instanceof TwitchApiError &&
         (err.status === 401 || err.status === 403)
       ) {
+        if (await refresh()) return
         setError('Your Twitch session expired. Please sign in again.')
         await setAccount(null)
       }
     }
-  }, [account?.accessToken, setAccount])
+  }, [refresh, setAccount])
+
+  const hasAccount = Boolean(account?.accessToken)
 
   useEffect(() => {
-    if (!account?.accessToken) {
-      if (revalidateTimer.current) {
-        clearInterval(revalidateTimer.current)
-        revalidateTimer.current = null
-      }
-      return
-    }
+    if (!hasAccount) return
 
     void revalidate()
     revalidateTimer.current = setInterval(() => {
       void revalidate()
     }, REVALIDATE_MS)
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void revalidate()
+    })
 
     return () => {
+      subscription.remove()
       if (revalidateTimer.current) {
         clearInterval(revalidateTimer.current)
         revalidateTimer.current = null
       }
     }
-  }, [account?.accessToken, revalidate])
+  }, [hasAccount, revalidate])
 
   useEffect(() => {
     return () => {

@@ -1,85 +1,305 @@
-import { useCallback, useEffect, useRef } from 'react'
+import * as Clipboard from 'expo-clipboard'
+import * as Haptics from 'expo-haptics'
+import { useCallback, useMemo, useRef, useState } from 'react'
 import {
+  ActivityIndicator,
   FlatList,
-  KeyboardAvoidingView,
-  Platform,
+  Pressable,
   StyleSheet,
   Text,
-  type ListRenderItem,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native'
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
+import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { ChatComposer } from '@/components/chat/chat-composer'
-import { ChatMessageRow } from '@/components/chat/chat-message-row'
-import { Spacing } from '@/constants/theme'
-import type { ChatTimelineItem } from '@/hooks/twitch/use-twitch-chat'
+import {
+  ChatComposer,
+  type ChatComposerHandle,
+  type ComposerReply,
+} from '@/components/chat/chat-composer'
+import { ChatRowView } from '@/components/chat/chat-message-row'
+import { EmotePicker } from '@/components/chat/emote-picker'
+import { Icon } from '@/components/ui/icon'
+import { Sheet } from '@/components/ui/sheet'
+import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
+import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
+import { chatStore, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
+
+// How far from the newest message the user can drift before chat pauses.
+const PAUSE_OFFSET = 48
 
 type Props = {
   channelLogin: string
-  items: ChatTimelineItem[]
-  onSend: (text: string) => boolean
+  canSend: boolean
 }
 
-function itemId(item: ChatTimelineItem): string {
-  return item.message.id
+function rowKey(row: ChatRow) {
+  return row.id
 }
 
-export function ChatPane({ channelLogin, items, onSend }: Props) {
-  const colors = useTheme()
-  const listRef = useRef<FlatList<ChatTimelineItem>>(null)
-  const lastItemId = items.length > 0 ? itemId(items[items.length - 1]!) : null
+function ChatMessages({
+  channelLogin,
+  colors,
+  onLongPress,
+}: {
+  channelLogin: string
+  colors: ThemeColors
+  onLongPress: (row: ChatMessageRow) => void
+}) {
+  const liveRows = useChatRows(channelLogin)
+  const listRef = useRef<FlatList<ChatRow>>(null)
+  // While the user reads older messages, freeze the list so it doesn't move.
+  const [frozenRows, setFrozenRows] = useState<ChatRow[] | null>(null)
+  const rows = frozenRows ?? liveRows
 
-  const scrollToBottom = useCallback(() => {
-    requestAnimationFrame(() => {
-      listRef.current?.scrollToEnd({ animated: false })
-    })
+  const newCount = useMemo(() => {
+    if (!frozenRows) return 0
+    const newestFrozen = frozenRows[0]?.id
+    if (!newestFrozen) return liveRows.length
+    const index = liveRows.findIndex((row) => row.id === newestFrozen)
+    return index === -1 ? liveRows.length : index
+  }, [frozenRows, liveRows])
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = event.nativeEvent.contentOffset.y
+      if (offset > PAUSE_OFFSET && !frozenRows) {
+        setFrozenRows(liveRows)
+      } else if (offset <= 4 && frozenRows) {
+        setFrozenRows(null)
+      }
+    },
+    [frozenRows, liveRows]
+  )
+
+  const jumpToLatest = useCallback(() => {
+    setFrozenRows(null)
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [])
 
-  useEffect(() => {
-    scrollToBottom()
-  }, [channelLogin, lastItemId, scrollToBottom])
+  const renderItem = useCallback(
+    ({ item }: { item: ChatRow }) => (
+      <ChatRowView row={item} colors={colors} onLongPress={onLongPress} />
+    ),
+    [colors, onLongPress]
+  )
 
-  const renderItem: ListRenderItem<ChatTimelineItem> = ({ item, index }) => {
-    if (item.kind === 'system') {
-      return (
-        <Text style={[styles.system, { color: colors.textSecondary }]}>
-          {item.message.text}
+  return (
+    <View style={styles.messages}>
+      <FlatList
+        ref={listRef}
+        data={rows}
+        inverted
+        keyExtractor={rowKey}
+        renderItem={renderItem}
+        onScroll={handleScroll}
+        scrollEventThrottle={32}
+        initialNumToRender={20}
+        maxToRenderPerBatch={10}
+        updateCellsBatchingPeriod={50}
+        windowSize={7}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        contentContainerStyle={styles.listContent}
+        indicatorStyle="white"
+      />
+
+      {rows.length === 0 ? <EmptyChat colors={colors} /> : null}
+
+      {frozenRows ? (
+        <Animated.View
+          entering={FadeIn.duration(150)}
+          exiting={FadeOut.duration(150)}
+          style={styles.pausedWrap}
+          pointerEvents="box-none">
+          <Pressable
+            onPress={jumpToLatest}
+            accessibilityRole="button"
+            style={({ pressed }) => [
+              styles.pausedPill,
+              {
+                backgroundColor: colors.backgroundElement,
+                borderColor: colors.chromeButtonBorder,
+                opacity: pressed ? 0.85 : 1,
+              },
+            ]}>
+            <Icon name="down" size={15} color={colors.text} />
+            <Text style={[styles.pausedText, { color: colors.text }]}>
+              {newCount > 0
+                ? `${newCount >= 200 ? '200+' : newCount} new message${newCount === 1 ? '' : 's'}`
+                : 'Chat paused'}
+            </Text>
+          </Pressable>
+        </Animated.View>
+      ) : null}
+    </View>
+  )
+}
+
+function EmptyChat({ colors }: { colors: ThemeColors }) {
+  const meta = useChatMeta()
+  return (
+    <View style={styles.empty} pointerEvents="none">
+      {meta.connected ? (
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+          Waiting for messages…
         </Text>
-      )
-    }
+      ) : (
+        <ActivityIndicator color={colors.textSecondary} />
+      )}
+    </View>
+  )
+}
 
-    return <ChatMessageRow message={item.message} striped={index % 2 === 1} />
+function ConnectionBanner({ colors }: { colors: ThemeColors }) {
+  const meta = useChatMeta()
+  if (meta.connected || !meta.hasConnected) return null
+  return (
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      exiting={FadeOut.duration(200)}
+      style={[styles.banner, { backgroundColor: colors.backgroundElement, borderBottomColor: colors.divider }]}>
+      <Icon name="offline" size={14} color={colors.textSecondary} />
+      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>Reconnecting to Twitch…</Text>
+    </Animated.View>
+  )
+}
+
+/**
+ * Lifts the pane above the keyboard. Android is edge-to-edge, so the window
+ * no longer resizes for the keyboard; we pad by its height instead. The
+ * composer already pads for the nav bar, so subtract that inset.
+ */
+function useKeyboardPadding() {
+  const insets = useSafeAreaInsets()
+  const { height } = useReanimatedKeyboardAnimation()
+  return useAnimatedStyle(() => {
+    const keyboard = -height.get()
+    return { paddingBottom: keyboard > 0 ? Math.max(keyboard - insets.bottom + 6, 0) : 0 }
+  })
+}
+
+export function ChatPane({ channelLogin, canSend }: Props) {
+  const colors = useTheme()
+  const keyboardPadding = useKeyboardPadding()
+  const composerRef = useRef<ChatComposerHandle>(null)
+  const [reply, setReply] = useState<ComposerReply | null>(null)
+  const [selected, setSelected] = useState<ChatMessageRow | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [replyChannel, setReplyChannel] = useState(channelLogin)
+
+  // A reply only makes sense in the channel it was started in.
+  if (replyChannel !== channelLogin) {
+    setReplyChannel(channelLogin)
+    setReply(null)
+  }
+
+  const handleLongPress = useCallback((row: ChatMessageRow) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    setSelected(row)
+  }, [])
+
+  const handleSend = useCallback(
+    (text: string, activeReply: ComposerReply | null) => {
+      const sent = chatStore.send(channelLogin, text, activeReply?.messageId)
+      if (sent) setReply(null)
+      return sent
+    },
+    [channelLogin]
+  )
+
+  const actions = useMemo<SheetMenuItem[]>(() => {
+    if (!selected) return []
+    const { message } = selected
+    const close = () => setSelected(null)
+    const items: SheetMenuItem[] = []
+    if (canSend && !selected.deleted) {
+      items.push({
+        key: 'reply',
+        label: 'Reply',
+        icon: 'reply',
+        onPress: () => {
+          setReply({ messageId: message.id, displayName: message.displayName, text: message.text })
+          close()
+          setTimeout(() => composerRef.current?.focus(), 250)
+        },
+      })
+      items.push({
+        key: 'mention',
+        label: `Mention @${message.displayName}`,
+        icon: 'add',
+        onPress: () => {
+          composerRef.current?.insert(`@${message.displayName}`)
+          close()
+        },
+      })
+    }
+    items.push({
+      key: 'copy',
+      label: 'Copy message',
+      icon: 'copy',
+      onPress: () => {
+        void Clipboard.setStringAsync(message.text)
+        close()
+      },
+    })
+    return items
+  }, [canSend, selected])
+
+  if (!channelLogin) {
+    return (
+      <View style={[styles.root, styles.noChannel, { backgroundColor: colors.chatBackground }]}>
+        <Text style={[styles.noChannelTitle, { color: colors.text }]}>No channels yet</Text>
+        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+          Open the sidebar and tap + to add a Twitch channel.
+        </Text>
+      </View>
+    )
   }
 
   return (
-    <KeyboardAvoidingView
-      style={[styles.root, { backgroundColor: colors.chatBackground }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={0}>
-      <FlatList
-        ref={listRef}
-        data={items}
-        keyExtractor={itemId}
-        renderItem={renderItem}
-        contentContainerStyle={styles.listContent}
-        style={styles.list}
-        keyboardShouldPersistTaps="handled"
-        onContentSizeChange={scrollToBottom}
-        ListEmptyComponent={
-          <Text style={[styles.empty, { color: colors.textSecondary }]}>
-            {channelLogin
-              ? 'Waiting for chat messages…'
-              : 'Open the sidebar and add a Twitch channel.'}
-          </Text>
-        }
+    <Animated.View style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}>
+      <ConnectionBanner colors={colors} />
+      <ChatMessages
+        key={channelLogin}
+        channelLogin={channelLogin}
+        colors={colors}
+        onLongPress={handleLongPress}
+      />
+      <ChatComposer
+        ref={composerRef}
+        channelLogin={channelLogin}
+        canSend={canSend}
+        reply={reply}
+        onCancelReply={() => setReply(null)}
+        onOpenEmotes={() => setPickerOpen(true)}
+        onSend={handleSend}
       />
 
-      <ChatComposer
+      <Sheet visible={selected !== null} onClose={() => setSelected(null)}>
+        {selected ? (
+          <View style={styles.preview}>
+            <Text style={[styles.previewName, { color: colors.text }]}>{selected.message.displayName}</Text>
+            <Text style={[styles.previewText, { color: colors.textSecondary }]} numberOfLines={3}>
+              {selected.message.text}
+            </Text>
+          </View>
+        ) : null}
+        <SheetMenu items={actions} />
+      </Sheet>
+
+      <EmotePicker
+        visible={pickerOpen}
         channelLogin={channelLogin}
-        disabled={!channelLogin}
-        onSend={onSend}
+        onClose={() => setPickerOpen(false)}
+        onPick={(code) => composerRef.current?.insert(code)}
       />
-    </KeyboardAvoidingView>
+    </Animated.View>
   )
 }
 
@@ -87,23 +307,79 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  list: {
+  messages: {
     flex: 1,
   },
   listContent: {
     paddingVertical: Spacing.two,
-    flexGrow: 1,
   },
   empty: {
-    textAlign: 'center',
-    marginTop: Spacing.five,
-    paddingHorizontal: Spacing.four,
-    fontSize: 14,
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.four,
   },
-  system: {
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.one,
+  emptyText: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontFamily: Fonts.regular,
+    textAlign: 'center',
+  },
+  noChannel: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+    padding: Spacing.four,
+  },
+  noChannelTitle: {
+    fontSize: 18,
+    fontFamily: Fonts.bold,
+  },
+  pausedWrap: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: Spacing.three - 4,
+    alignItems: 'center',
+  },
+  pausedPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: Spacing.three - 2,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
+  },
+  pausedText: {
+    fontSize: 13,
+    fontFamily: Fonts.semiBold,
+  },
+  banner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  bannerText: {
     fontSize: 12,
-    fontStyle: 'italic',
+    fontFamily: Fonts.medium,
+  },
+  preview: {
+    paddingHorizontal: Spacing.four - 4,
+    paddingBottom: Spacing.two,
+    gap: 2,
+  },
+  previewName: {
+    fontSize: 15,
+    fontFamily: Fonts.semiBold,
+  },
+  previewText: {
+    fontSize: ChatMetrics.fontSize,
+    lineHeight: ChatMetrics.lineHeight,
+    fontFamily: Fonts.regular,
   },
 })

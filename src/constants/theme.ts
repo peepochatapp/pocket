@@ -1,69 +1,82 @@
-import '@/global.css';
+import { FontFamily } from '@/constants/fonts'
 
-import { Platform } from 'react-native';
-
-import { FontFamily } from '@/constants/fonts';
-
+/**
+ * Palette mirrors Peepochat's purple scheme (src/index.css in the web app),
+ * converted from OKLCH to hex. Chrome surfaces follow the Pocket mockup.
+ */
 export const Colors = {
   light: {
     text: '#0C090C',
-    textSecondary: '#79697B',
-    background: '#FFFFFF',
-    backgroundElement: '#F3F1F3',
-    backgroundSelected: '#E7E4E7',
-    border: '#E7E4E7',
+    textSecondary: '#7E6681',
+    background: '#FCF4FC',
+    backgroundElement: '#F7E7F7',
+    backgroundSelected: '#EDE1ED',
+    border: '#EDE1ED',
+    divider: '#EDE1ED',
     primary: '#8200DB',
     primaryForeground: '#FAF5FF',
-    sidebar: '#FAFAFA',
+    sidebar: '#FCF4FC',
     sidebarText: '#0C090C',
-    chromeButton: '#F3F1F3',
-    chromeButtonBorder: '#E7E4E7',
-    chatBackground: '#FBFAFB',
-    chatRowAlt: '#F1EFF1',
-    chatTimestamp: '#837585',
+    chromeButton: '#F7E7F7',
+    chromeButtonBorder: '#EDE1ED',
+    inputBorder: '#E4D3E4',
+    chatBackground: '#FEF8FE',
+    chatRowAlt: '#FAEDFA',
+    chatMessage: '#251B26',
+    chatTimestamp: '#816984',
+    chatColon: '#816984',
     chatLink: '#7017B6',
+    chatNotice: '#F8ECF8',
+    chatMentionHighlight: 'rgba(130, 0, 219, 0.12)',
+    chatSubBorder: '#9146FF',
+    chatRaidBorder: '#EB0400',
+    chatFirstMessage: '#00A865',
+    shineBase: '#6E11B0',
+    shine: '#8E44C3',
     destructive: '#E7000B',
     live: '#EB0400',
+    ping: '#F23F43',
+    overlay: 'rgba(20, 8, 22, 0.35)',
   },
   dark: {
     text: '#FAFAFA',
-    textSecondary: '#A89EA9',
+    textSecondary: '#AE9AB0',
     background: '#1D161E',
-    backgroundElement: '#2A212C',
+    backgroundElement: '#272028',
     backgroundSelected: '#332E35',
     border: '#332E35',
+    divider: '#2A252C',
     primary: '#6E11B0',
     primaryForeground: '#FAF5FF',
     sidebar: '#1D161E',
     sidebarText: '#FAFAFA',
     chromeButton: '#272028',
-    chromeButtonBorder: '#332E35',
+    chromeButtonBorder: '#312C33',
+    inputBorder: '#332E35',
     chatBackground: '#120D13',
-    chatRowAlt: '#1D171E',
-    chatTimestamp: '#9F94A0',
+    chatRowAlt: '#1A141B',
+    chatMessage: '#EAE6EA',
+    chatTimestamp: '#A18EA3',
+    chatColon: '#A18EA3',
     chatLink: '#B989F6',
+    chatNotice: '#1E1720',
+    chatMentionHighlight: 'rgba(173, 70, 255, 0.16)',
+    chatSubBorder: '#BF94FF',
+    chatRaidBorder: '#FF6B6B',
+    chatFirstMessage: '#00DB84',
+    shineBase: '#6E11B0',
+    shine: '#8E44C3',
     destructive: '#FF6467',
     live: '#EB0400',
+    ping: '#F23F43',
+    overlay: 'rgba(0, 0, 0, 0.35)',
   },
-} as const;
+} as const
 
-export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark;
+export type ThemeColors = (typeof Colors)['dark'] | (typeof Colors)['light']
+export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark
 
-export const Fonts = {
-  ...FontFamily,
-  sans: FontFamily.regular,
-  serif: Platform.select({
-    web: 'var(--font-serif)',
-    default: 'serif',
-  })!,
-  rounded: FontFamily.regular,
-  mono: Platform.select({
-    ios: 'ui-monospace',
-    android: 'monospace',
-    web: 'var(--font-mono)',
-    default: 'monospace',
-  })!,
-} as const;
+export const Fonts = FontFamily
 
 export const Spacing = {
   half: 2,
@@ -73,21 +86,18 @@ export const Spacing = {
   four: 24,
   five: 32,
   six: 64,
-} as const;
+} as const
 
 export const Radius = {
   sm: 6,
   md: 10,
   lg: 14,
   xl: 22,
-} as const;
+} as const
 
 export const ChatMetrics = {
   fontSize: 14,
-  lineHeight: 18,
+  lineHeight: 20,
   emoteSize: 28,
   badgeSize: 18,
-} as const;
-
-export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
-export const MaxContentWidth = 800;
+} as const

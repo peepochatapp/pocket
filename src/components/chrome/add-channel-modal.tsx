@@ -1,17 +1,24 @@
-import { useEffect, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ActivityIndicator,
-  Alert,
-  Modal,
   Pressable,
+  SectionList,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native'
 
+import { ChannelAvatar } from '@/components/chrome/channel-avatar'
+import { formatViewers } from '@/components/chrome/top-bar'
+import { Icon } from '@/components/ui/icon'
+import { Sheet } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import {
+  useFollowedChannels,
+  type FollowedChannelRow,
+} from '@/hooks/twitch/use-followed-channels'
 import { useTheme } from '@/hooks/use-theme'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
@@ -22,186 +29,287 @@ type Props = {
   onAdded?: () => void
 }
 
+type ListItem = { kind: 'channel'; channel: FollowedChannelRow } | { kind: 'add'; login: string }
+type Section = { key: string; title: string | null; data: ListItem[] }
+
 export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   const colors = useTheme()
-  const { account, addChannel } = usePeepochat()
-  const [draft, setDraft] = useState('')
-  const [isAdding, setIsAdding] = useState(false)
+  const { account, channels, addChannel, setActiveChannel } = usePeepochat()
+  const followed = useFollowedChannels(account, visible)
+  const [query, setQuery] = useState('')
+  const [error, setError] = useState<string | null>(null)
+  const [adding, setAdding] = useState(false)
 
-  useEffect(() => {
-    if (!visible) {
-      setDraft('')
-      setIsAdding(false)
+  const needle = normalizeChannelLogin(query)
+  const added = useMemo(() => new Set(channels.map((channel) => channel.login)), [channels])
+
+  // Same shape as Peepochat's dialog: Live, then Offline, filtered locally,
+  // with an "Add <login>" row when the exact login isn't in the list.
+  const sections = useMemo<Section[]>(() => {
+    const matches = needle
+      ? followed.rows.filter(
+          (row) => row.login.includes(needle) || row.displayName.toLowerCase().includes(needle)
+        )
+      : followed.rows
+    const live = matches.filter((row) => row.live)
+    const offline = matches.filter((row) => !row.live)
+    const result: Section[] = []
+    const addRow: Section | null =
+      needle && !matches.some((row) => row.login === needle)
+        ? { key: 'add', title: null, data: [{ kind: 'add', login: needle }] }
+        : null
+
+    if (addRow && matches.length === 0) result.push(addRow)
+    if (live.length > 0) {
+      result.push({
+        key: 'live',
+        title: `Live · ${live.length}`,
+        data: live.map((channel) => ({ kind: 'channel', channel })),
+      })
     }
-  }, [visible])
+    if (offline.length > 0) {
+      result.push({
+        key: 'offline',
+        title: `Offline · ${offline.length}`,
+        data: offline.map((channel) => ({ kind: 'channel', channel })),
+      })
+    }
+    if (addRow && matches.length > 0) result.push(addRow)
+    return result
+  }, [followed.rows, needle])
 
-  const handleAdd = async () => {
-    const login = normalizeChannelLogin(draft)
-    if (!login || !account) return
+  const close = () => {
+    setQuery('')
+    setError(null)
+    onClose()
+  }
 
-    setIsAdding(true)
+  const open = (login: string, displayName: string, profileImageUrl: string | null) => {
+    if (added.has(login)) {
+      setActiveChannel(login)
+    } else {
+      addChannel({ login, displayName, profileImageUrl: profileImageUrl ?? undefined })
+    }
+    onAdded?.()
+    close()
+  }
+
+  const addByLogin = async (login: string) => {
+    if (!account || adding) return
+    setAdding(true)
+    setError(null)
     try {
-      const users = await fetchTwitchUsersByLogin(
-        [login],
-        account.accessToken,
-        account.clientId
-      )
-      const user = users[0]
+      const [user] = await fetchTwitchUsersByLogin([login], account.accessToken, account.clientId)
       if (!user) {
-        Alert.alert('Channel not found', `No Twitch user named "${login}".`)
+        setError(`No Twitch channel named "${login}".`)
         return
       }
-
-      addChannel({
-        login: user.login,
-        displayName: user.displayName,
-        profileImageUrl: user.profileImageUrl,
-      })
-      onAdded?.()
-      onClose()
-    } catch (err) {
-      Alert.alert(
-        'Could not add channel',
-        err instanceof Error ? err.message : 'Unknown error'
-      )
+      open(user.login, user.displayName, user.profileImageUrl)
+    } catch {
+      setError('Could not reach Twitch. Try again.')
     } finally {
-      setIsAdding(false)
+      setAdding(false)
     }
   }
 
+  const submit = () => {
+    if (!needle) return
+    const first = sections[0]?.data[0]
+    if (first?.kind === 'channel') {
+      open(first.channel.login, first.channel.displayName, first.channel.profileImageUrl)
+    } else {
+      void addByLogin(needle)
+    }
+  }
+
+  const emptyMessage = followed.missingScope
+    ? 'Sign out and back in to see the channels you follow. You can still add any channel by name.'
+    : followed.error
+      ? followed.error
+      : followed.loading
+        ? null
+        : needle
+          ? null
+          : "You don't follow any channels yet. Type a channel name to add it."
+
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onClose}>
-      <Pressable style={styles.backdrop} onPress={onClose}>
-        <Pressable
-          style={[
-            styles.card,
-            {
-              backgroundColor: colors.background,
-              borderColor: colors.border,
-            },
-          ]}
-          onPress={(event) => event.stopPropagation()}>
-          <Text style={[styles.title, { color: colors.text }]}>Add channel</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Enter a Twitch login to follow in Peepochat.
-          </Text>
+    <Sheet visible={visible} onClose={close} maxHeight="85%" fill>
+      <View style={styles.header}>
+        <Text style={[styles.title, { color: colors.text }]}>Add a channel</Text>
+        <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+          <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
-            value={draft}
-            onChangeText={setDraft}
+            value={query}
+            onChangeText={(value) => {
+              setQuery(value)
+              setError(null)
+            }}
+            placeholder="Search followed channels or enter a name"
+            placeholderTextColor={colors.textSecondary}
             autoCapitalize="none"
             autoCorrect={false}
-            autoFocus
-            placeholder="channel login"
-            placeholderTextColor={colors.textSecondary}
-            style={[
-              styles.input,
-              {
-                color: colors.text,
-                borderColor: colors.border,
-                backgroundColor: colors.backgroundElement,
-              },
-            ]}
-            onSubmitEditing={() => {
-              void handleAdd()
-            }}
+            returnKeyType="go"
+            cursorColor={colors.chatLink}
+            onSubmitEditing={submit}
+            style={[styles.searchInput, { color: colors.text }]}
           />
-          <View style={styles.actions}>
+          {adding || (followed.loading && followed.rows.length === 0) ? (
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+          ) : null}
+        </View>
+        {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
+      </View>
+
+      <SectionList
+        style={styles.list}
+        sections={sections}
+        keyExtractor={(item) => (item.kind === 'add' ? `add:${item.login}` : item.channel.login)}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        stickySectionHeadersEnabled={false}
+        initialNumToRender={14}
+        renderSectionHeader={({ section }) =>
+          section.title ? (
+            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
+          ) : null
+        }
+        renderItem={({ item }) => {
+          if (item.kind === 'add') {
+            return (
+              <Pressable
+                onPress={() => void addByLogin(item.login)}
+                android_ripple={{ color: colors.backgroundSelected }}
+                style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
+                <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
+                  <Icon name="add" size={20} color={colors.text} />
+                </View>
+                <Text style={[styles.rowName, styles.rowText, { color: colors.text }]} numberOfLines={1}>
+                  Add <Text style={{ color: colors.chatLink }}>{item.login}</Text>
+                </Text>
+              </Pressable>
+            )
+          }
+          const { channel } = item
+          const isAdded = added.has(channel.login)
+          return (
             <Pressable
-              onPress={onClose}
-              style={({ pressed }) => [
-                styles.button,
-                styles.secondaryButton,
-                {
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              <Text style={[styles.buttonLabel, { color: colors.text }]}>
-                Cancel
+              onPress={() => open(channel.login, channel.displayName, channel.profileImageUrl)}
+              android_ripple={{ color: colors.backgroundSelected }}
+              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
+              <ChannelAvatar
+                login={channel.login}
+                uri={channel.profileImageUrl}
+                size={36}
+                style={channel.live ? { borderWidth: 2, borderColor: colors.live } : undefined}
+              />
+              <View style={styles.rowText}>
+                <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+                  {channel.displayName}
+                </Text>
+                {channel.live ? (
+                  <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                    <Text style={{ color: colors.live }}>● </Text>
+                    {formatViewers(channel.live.viewerCount)}
+                    {channel.live.gameName ? ` · ${channel.live.gameName}` : ''}
+                  </Text>
+                ) : null}
+              </View>
+              <Text style={[styles.rowAction, { color: isAdded ? colors.textSecondary : colors.chatLink }]}>
+                {isAdded ? 'Open' : 'Add'}
               </Text>
             </Pressable>
-            <Pressable
-              onPress={() => {
-                void handleAdd()
-              }}
-              disabled={isAdding || !draft.trim()}
-              style={({ pressed }) => [
-                styles.button,
-                {
-                  backgroundColor: colors.primary,
-                  opacity: pressed || isAdding || !draft.trim() ? 0.7 : 1,
-                },
-              ]}>
-              {isAdding ? (
-                <ActivityIndicator color={colors.primaryForeground} />
-              ) : (
-                <Text
-                  style={[
-                    styles.buttonLabel,
-                    { color: colors.primaryForeground },
-                  ]}>
-                  Add
-                </Text>
-              )}
-            </Pressable>
-          </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+          )
+        }}
+        ListEmptyComponent={
+          emptyMessage ? (
+            <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
+          ) : null
+        }
+        ListFooterComponent={
+          followed.missingScope && sections.length > 0 ? (
+            <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
+          ) : null
+        }
+      />
+    </Sheet>
   )
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-  },
-  card: {
-    borderRadius: Radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    padding: Spacing.four,
-    gap: Spacing.two,
+  header: {
+    paddingHorizontal: Spacing.three,
+    gap: Spacing.three - 4,
+    paddingBottom: Spacing.one,
   },
   title: {
     fontSize: 18,
     fontFamily: Fonts.bold,
   },
-  subtitle: {
-    fontSize: 13,
-    fontFamily: Fonts.regular,
-    marginBottom: Spacing.one,
-  },
-  input: {
-    borderWidth: StyleSheet.hairlineWidth,
+  search: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    height: 44,
     borderRadius: Radius.md,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
+    borderWidth: 1,
+    paddingHorizontal: Spacing.three - 4,
+  },
+  searchInput: {
+    flex: 1,
     fontSize: 15,
     fontFamily: Fonts.regular,
+    paddingVertical: 0,
   },
-  actions: {
-    flexDirection: 'row',
-    gap: Spacing.two,
-    marginTop: Spacing.two,
+  error: {
+    fontSize: 13,
+    fontFamily: Fonts.regular,
   },
-  button: {
+  list: {
     flex: 1,
-    minHeight: 42,
-    borderRadius: Radius.md,
+  },
+  sectionTitle: {
+    fontSize: 12,
+    fontFamily: Fonts.semiBold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three - 4,
+    paddingBottom: Spacing.one,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three - 4,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: Spacing.two - 1,
+  },
+  addIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  secondaryButton: {
-    borderWidth: StyleSheet.hairlineWidth,
+  rowText: {
+    flex: 1,
   },
-  buttonLabel: {
-    fontFamily: Fonts.bold,
+  rowName: {
+    fontSize: 15,
+    fontFamily: Fonts.semiBold,
+  },
+  rowMeta: {
+    fontSize: 12,
+    fontFamily: Fonts.regular,
+  },
+  rowAction: {
     fontSize: 14,
+    fontFamily: Fonts.semiBold,
+  },
+  hint: {
+    fontSize: 13,
+    lineHeight: 19,
+    fontFamily: Fonts.regular,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three - 4,
   },
 })
