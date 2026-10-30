@@ -216,7 +216,6 @@ export function AppChrome({ children }: PropsWithChildren) {
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.sidebar }]}>
       <TopBar
         channel={activeChannel}
-        live={activeChannel ? (meta.live[activeChannel.login] ?? null) : null}
         progress={progress}
         onToggleSidebar={toggleSidebar}
         onMenuPress={handleMenuPress}

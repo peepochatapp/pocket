@@ -18,11 +18,9 @@ import { Icon } from '@/components/ui/icon'
 import { Fonts, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import type { TwitchChannel } from '@/lib/peepochat/config'
-import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 type Props = {
   channel: TwitchChannel | null
-  live: TwitchLiveStream | null
   progress: SharedValue<number>
   onToggleSidebar: () => void
   onMenuPress: () => void
@@ -62,7 +60,7 @@ function ChromeButton({
   )
 }
 
-export function TopBar({ channel, live, progress, onToggleSidebar, onMenuPress }: Props) {
+export function TopBar({ channel, progress, onToggleSidebar, onMenuPress }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const title = channel ? channel.displayName || channel.login : 'Peepochat Pocket'
@@ -97,27 +95,11 @@ export function TopBar({ channel, live, progress, onToggleSidebar, onMenuPress }
 
         <View style={styles.center}>
           {channel ? (
-            <View>
-              <ChannelAvatar
-                login={channel.login}
-                uri={channel.profileImageUrl}
-                size={28}
-                style={live ? [styles.liveRing, { borderColor: colors.live }] : undefined}
-              />
-            </View>
+            <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
           ) : null}
-          <View style={styles.titleBlock}>
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {title}
-            </Text>
-            {live ? (
-              <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-                <Text style={{ color: colors.live }}>● </Text>
-                {formatViewers(live.viewerCount)} watching
-                {live.gameName ? ` · ${live.gameName}` : ''}
-              </Text>
-            ) : null}
-          </View>
+          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+            {title}
+          </Text>
         </View>
 
         <View style={styles.slot}>
@@ -164,20 +146,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: Spacing.two,
   },
-  liveRing: {
-    borderWidth: 2,
-  },
-  titleBlock: {
-    flexShrink: 1,
-    alignItems: 'flex-start',
-  },
   title: {
+    flexShrink: 1,
     fontSize: 17,
     fontFamily: Fonts.bold,
-  },
-  subtitle: {
-    fontSize: 11,
-    fontFamily: Fonts.medium,
-    marginTop: -1,
   },
 })
