@@ -87,6 +87,8 @@ export function useTwitchAuth() {
   useEffect(() => {
     if (!hasAccount) return
 
+    // revalidate only sets state after awaiting Twitch, never synchronously.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void revalidate()
     revalidateTimer.current = setInterval(() => {
       void revalidate()

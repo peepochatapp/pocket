@@ -1,6 +1,5 @@
 import { useFonts } from '@expo-google-fonts/outfit'
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router'
-import { Stack } from 'expo-router'
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router'
 import * as NavigationBar from 'expo-navigation-bar'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'

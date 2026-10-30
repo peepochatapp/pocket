@@ -60,6 +60,21 @@ function withAvatars(rows: FollowedChannelRow[]) {
 
 const IDLE: FollowedChannelsState = { rows: [], loading: false, error: null, missingScope: false }
 
+function cachedFor(account: TwitchAccount) {
+  return cache && cache.accountId === account.id ? cache : null
+}
+
+function isFresh(cached: Cache | null) {
+  return cached !== null && Date.now() - cached.fetchedAt < CACHE_TTL_MS
+}
+
+/** What to show the moment the list opens, before any fetch settles. */
+function openingState(account: TwitchAccount): FollowedChannelsState {
+  if (!account.scopes.includes(FOLLOWS_SCOPE)) return { ...IDLE, missingScope: true }
+  const cached = cachedFor(account)
+  return { ...IDLE, rows: cached?.rows ?? [], loading: !isFresh(cached) }
+}
+
 export function useFollowedChannels(account: TwitchAccount | null, enabled: boolean) {
   const accountId = account?.id ?? null
   const fresh = cache && cache.accountId === accountId ? cache : null
@@ -67,19 +82,20 @@ export function useFollowedChannels(account: TwitchAccount | null, enabled: bool
     fresh ? { ...IDLE, rows: fresh.rows } : IDLE
   )
 
-  useEffect(() => {
-    if (!enabled || !account) return
-    if (!account.scopes.includes(FOLLOWS_SCOPE)) {
-      setState({ ...IDLE, missingScope: true })
-      return
-    }
+  const [request, setRequest] = useState({ account, enabled })
 
-    const cached = cache && cache.accountId === account.id ? cache : null
-    if (cached) setState({ ...IDLE, rows: cached.rows })
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) return
+  // Reset during render when the list opens or the account changes, so the
+  // first frame already shows cached rows or the spinner.
+  if (request.account !== account || request.enabled !== enabled) {
+    setRequest({ account, enabled })
+    if (enabled && account) setState(openingState(account))
+  }
+
+  useEffect(() => {
+    if (!enabled || !account || !account.scopes.includes(FOLLOWS_SCOPE)) return
+    if (isFresh(cachedFor(account))) return
 
     let cancelled = false
-    setState((prev) => ({ ...prev, loading: true, error: null }))
 
     void (async () => {
       try {

@@ -127,7 +127,7 @@ export function SignInScreen() {
           </Text>
         ) : (
           <Text style={[styles.hint, { color: colors.textSecondary }]}>
-            You'll approve Pocket on twitch.tv with a short code. Nothing is
+            You’ll approve Pocket on twitch.tv with a short code. Nothing is
             stored except on this device.
           </Text>
         )}
