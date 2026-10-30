@@ -15,6 +15,10 @@ const ICONS = {
   down: { ios: 'arrow.down', android: 'arrow_downward', web: 'arrow_downward' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   offline: { ios: 'wifi.slash', android: 'wifi_off', web: 'wifi_off' },
+  users: { ios: 'person.2', android: 'group', web: 'group' },
+  refresh: { ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' },
+  sortAlpha: { ios: 'textformat', android: 'sort_by_alpha', web: 'sort_by_alpha' },
+  clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

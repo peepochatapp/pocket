@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Modal, Pressable, StyleSheet, View } from 'react-native'
 import Animated, {
   Easing,
@@ -21,18 +21,34 @@ type Props = {
   maxHeight?: `${number}%`
   /** Fill maxHeight instead of sizing to content. */
   fill?: boolean
+  /** Runs once the sheet has finished animating out. */
+  onDismissed?: () => void
 }
 
 const OPEN_MS = 260
 const CLOSE_MS = 200
 
 /** Bottom sheet with a dimmed backdrop. Stays mounted until it has animated out. */
-export function Sheet({ visible, onClose, children, maxHeight = '70%', fill = false }: Props) {
+export function Sheet({
+  visible,
+  onClose,
+  children,
+  maxHeight = '70%',
+  fill = false,
+  onDismissed,
+}: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const progress = useSharedValue(0)
   const [closing, setClosing] = useState(false)
   const [wasVisible, setWasVisible] = useState(visible)
+  const onDismissedRef = useRef(onDismissed)
+  // The close animation also runs on mount; only report a dismissal after a show.
+  const shownRef = useRef(false)
+
+  useEffect(() => {
+    onDismissedRef.current = onDismissed
+  }, [onDismissed])
 
   // Track the visible -> hidden edge during render so the modal stays up
   // while the exit animation runs.
@@ -42,12 +58,20 @@ export function Sheet({ visible, onClose, children, maxHeight = '70%', fill = fa
   }
 
   useEffect(() => {
+    const finishClose = () => {
+      setClosing(false)
+      if (shownRef.current) {
+        shownRef.current = false
+        onDismissedRef.current?.()
+      }
+    }
     if (visible) {
+      shownRef.current = true
       progress.set(withTiming(1, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) }))
     } else {
       progress.set(
         withTiming(0, { duration: CLOSE_MS, easing: Easing.in(Easing.cubic) }, (finished) => {
-          if (finished) scheduleOnRN(setClosing, false)
+          if (finished) scheduleOnRN(finishClose)
         })
       )
     }

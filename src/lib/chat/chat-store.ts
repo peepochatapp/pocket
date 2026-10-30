@@ -3,6 +3,7 @@ import {
   buildEmoteCatalog,
   loadGlobalEmotes,
   loadRoomEmotes,
+  reloadRoomEmotes,
   twitchEmoteUrl,
   type EmoteCatalog,
   type EmoteEntry,
@@ -49,6 +50,16 @@ export type ChatNoticeRow = {
 
 export type ChatRow = ChatMessageRow | ChatNoticeRow
 
+/** Someone seen talking in a channel this session. */
+export type ChannelChatter = {
+  login: string
+  displayName: string
+  lastSeenAt: number
+  isBroadcaster: boolean
+  isModerator: boolean
+  isVip: boolean
+}
+
 export type ChannelActivity = {
   unread: boolean
   mentions: number
@@ -76,11 +87,30 @@ type Room = {
   badges: TwitchBadgeMap | null
   historyRequested: boolean
   listeners: Set<() => void>
+  /** Ordered oldest to newest by last message, so the first key is evicted first. */
+  chatters: Map<string, ChannelChatter>
+  /** Snapshot for readers; rebuilt lazily after chatters change. */
+  chatterList: ChannelChatter[] | null
+  chatterListeners: Set<() => void>
+  reloadingEmotes: boolean
 }
+
+type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVip'>
 
 const FLUSH_INTERVAL_MS = 100
 const LIVE_POLL_MS = 60_000
 const EMPTY_ROWS: ChatRow[] = []
+const EMPTY_CHATTERS: ChannelChatter[] = []
+// Per channel. Peepochat keeps 4096; a phone only needs a busy chat's regulars.
+const CHATTER_CAP = 2000
+// The chatter list re-sorts on every update, so tell readers at most once a second.
+const CHATTER_NOTIFY_MS = 1000
+const PROVIDER_NAMES = { '7tv': '7TV', bttv: 'BTTV', ffz: 'FFZ' } as const
+
+function timestampMs(value: string) {
+  const parsed = Date.parse(value)
+  return Number.isFinite(parsed) ? parsed : Date.now()
+}
 
 function systemNotice(channel: string, text: string): TwitchSystemMessage {
   return {
@@ -117,6 +147,8 @@ class ChatStore {
   private userEmotesFor: string | null = null
 
   private flushTimer: ReturnType<typeof setTimeout> | null = null
+  private chatterTimer: ReturnType<typeof setTimeout> | null = null
+  private chatterDirty = new Set<Room>()
   private livePollTimer: ReturnType<typeof setInterval> | null = null
 
   private meta: ChatMeta = {
@@ -286,6 +318,52 @@ class ChatStore {
 
   getMeta = () => this.meta
 
+  subscribeChatters = (login: string, listener: () => void) => {
+    const room = this.ensureRoom(normalizeChannelLogin(login))
+    room.chatterListeners.add(listener)
+    return () => {
+      room.chatterListeners.delete(listener)
+    }
+  }
+
+  getChatters = (login: string): ChannelChatter[] => {
+    const room = this.rooms.get(normalizeChannelLogin(login))
+    if (!room || room.chatters.size === 0) return EMPTY_CHATTERS
+    room.chatterList ??= Array.from(room.chatters.values())
+    return room.chatterList
+  }
+
+  /** Fetch the channel's 7TV, BTTV and FFZ emotes again and redraw chat. */
+  async reloadEmotes(login: string): Promise<void> {
+    const room = this.rooms.get(normalizeChannelLogin(login))
+    if (!room || room.reloadingEmotes) return
+    if (!room.roomId) {
+      this.pushNotice(room.login, systemNotice(room.login, 'Emotes can be reloaded once chat has connected.'))
+      return
+    }
+
+    room.reloadingEmotes = true
+    // New subs or follows can unlock Twitch emotes too; refetch them on next use.
+    this.userEmotes = null
+    try {
+      const { emotes, failed } = await reloadRoomEmotes(room.roomId, room.roomEmotes)
+      if (this.rooms.get(room.login) !== room) return
+      room.roomEmotes = emotes
+      room.catalog = buildEmoteCatalog(emotes, this.globalEmotes)
+      this.rehydrate(room)
+
+      let text = 'Emotes reloaded.'
+      if (failed.length === 3) {
+        text = "Couldn't reload emotes. Check your connection and try again."
+      } else if (failed.length > 0) {
+        text = `Emotes reloaded, but ${failed.map((provider) => PROVIDER_NAMES[provider]).join(' and ')} couldn't be reached.`
+      }
+      this.pushNotice(room.login, systemNotice(room.login, text))
+    } finally {
+      room.reloadingEmotes = false
+    }
+  }
+
   getEmoteCatalog(login: string): EmoteCatalog | null {
     return this.rooms.get(normalizeChannelLogin(login))?.catalog ?? this.globalCatalog
   }
@@ -412,6 +490,10 @@ class ChatStore {
         badges: null,
         historyRequested: false,
         listeners: new Set(),
+        chatters: new Map(),
+        chatterList: null,
+        chatterListeners: new Set(),
+        reloadingEmotes: false,
       }
       this.rooms.set(login, room)
     }
@@ -448,6 +530,7 @@ class ChatStore {
 
       const roomId = messages.find((message) => message.roomId)?.roomId
       if (roomId) this.setRoomId(room, roomId)
+      for (const message of messages) this.observeChatters(room, message)
 
       // Flush live rows first so history lands strictly before them.
       this.flushRoom(room)
@@ -521,6 +604,7 @@ class ChatStore {
 
     const row = this.buildChatRow(room, message, historical)
     room.ids.add(row.id)
+    this.observeChatters(room, message)
     room.pending.push(row)
     this.scheduleFlush()
 
@@ -560,6 +644,61 @@ class ChatStore {
       room.rows = rows
       this.notifyRoom(room)
     }
+  }
+
+  // ---------- chatters ----------
+
+  private observeChatters(room: Room, message: TwitchChatMessage) {
+    const seenAt = timestampMs(message.receivedAt)
+    this.observeChatter(room, message.userName, message.displayName, seenAt, message.flags)
+    // Peepochat lists reply targets too, so they can be found while they lurk.
+    if (message.reply?.parentUserName) {
+      this.observeChatter(room, message.reply.parentUserName, message.reply.parentDisplayName, seenAt, null)
+    }
+  }
+
+  private observeChatter(
+    room: Room,
+    userName: string,
+    displayName: string,
+    seenAt: number,
+    flags: ChatterFlags | null
+  ) {
+    const login = userName.toLowerCase()
+    if (!login) return
+    const existing = room.chatters.get(login)
+    if (existing) {
+      // History can land after live messages; never move someone backwards.
+      if (existing.lastSeenAt > seenAt) return
+      room.chatters.delete(login)
+    }
+    room.chatters.set(login, {
+      login,
+      displayName: displayName.trim() || login,
+      lastSeenAt: seenAt,
+      isBroadcaster: flags ? flags.isBroadcaster : (existing?.isBroadcaster ?? false),
+      isModerator: flags ? flags.isModerator : (existing?.isModerator ?? false),
+      isVip: flags ? flags.isVip : (existing?.isVip ?? false),
+    })
+    if (room.chatters.size > CHATTER_CAP) {
+      const oldest = room.chatters.keys().next().value
+      if (oldest !== undefined) room.chatters.delete(oldest)
+    }
+    room.chatterList = null
+    if (room.chatterListeners.size > 0) this.scheduleChatterNotify(room)
+  }
+
+  private scheduleChatterNotify(room: Room) {
+    this.chatterDirty.add(room)
+    if (this.chatterTimer) return
+    this.chatterTimer = setTimeout(() => {
+      this.chatterTimer = null
+      const rooms = Array.from(this.chatterDirty)
+      this.chatterDirty.clear()
+      for (const dirty of rooms) {
+        for (const listener of dirty.chatterListeners) listener()
+      }
+    }, CHATTER_NOTIFY_MS)
   }
 
   /** Re-tokenize rows after emotes or badges finish loading. */
