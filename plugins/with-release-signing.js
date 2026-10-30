@@ -2,11 +2,13 @@
 // and falls back to the debug keystore otherwise.
 //
 // The keystore comes from these Gradle properties. Set them in
-// ~/.gradle/gradle.properties, or as ORG_GRADLE_PROJECT_<name> env vars in CI:
+// ~/.gradle/gradle.properties, or as ORG_GRADLE_PROJECT_<name> env vars:
 //   releaseStoreFile      absolute path to the .jks file
 //   releaseStorePassword
 //   releaseKeyAlias
 //   releaseKeyPassword
+//
+// EAS builds don't use these; they sign with the credentials stored on EAS.
 const { withAppBuildGradle } = require('expo/config-plugins')
 
 const RELEASE_SIGNING_CONFIG = `
