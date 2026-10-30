@@ -163,7 +163,228 @@ export function buildTwitchEmoteCdnUrl(
   emoteId: string,
   format: 'default' | 'static' | 'animated' = 'default',
   themeMode: 'light' | 'dark' = 'dark',
-  scale = '1.0'
+  scale = '2.0'
 ): string {
   return `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(emoteId)}/${format}/${themeMode}/${scale}`
+}
+
+async function helixGet<T>(
+  path: string,
+  accessToken: string,
+  clientId: string,
+  errorMessage: string
+): Promise<T> {
+  const response = await fetch(`https://api.twitch.tv/helix/${path}`, {
+    headers: helixHeaders(accessToken, clientId),
+  })
+  if (!response.ok) {
+    throw new TwitchApiError(errorMessage, response.status)
+  }
+  return (await response.json()) as T
+}
+
+export type TwitchBadgeImage = {
+  title: string
+  url: string
+}
+
+/** Keyed by `${setId}/${version}`. */
+export type TwitchBadgeMap = Map<string, TwitchBadgeImage>
+
+type BadgeSetsPayload = {
+  data?: {
+    set_id: string
+    versions?: { id: string; title: string; image_url_2x: string }[]
+  }[]
+}
+
+function toBadgeMap(payload: BadgeSetsPayload): TwitchBadgeMap {
+  const map: TwitchBadgeMap = new Map()
+  for (const set of payload.data ?? []) {
+    for (const version of set.versions ?? []) {
+      map.set(`${set.set_id}/${version.id}`, {
+        title: version.title,
+        url: version.image_url_2x,
+      })
+    }
+  }
+  return map
+}
+
+export async function fetchGlobalBadges(accessToken: string, clientId: string) {
+  return toBadgeMap(
+    await helixGet<BadgeSetsPayload>(
+      'chat/badges/global',
+      accessToken,
+      clientId,
+      'Could not load global chat badges.'
+    )
+  )
+}
+
+export async function fetchChannelBadges(
+  broadcasterId: string,
+  accessToken: string,
+  clientId: string
+) {
+  return toBadgeMap(
+    await helixGet<BadgeSetsPayload>(
+      `chat/badges?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+      accessToken,
+      clientId,
+      'Could not load channel chat badges.'
+    )
+  )
+}
+
+export type TwitchLiveStream = {
+  login: string
+  viewerCount: number
+  startedAt: string
+  title: string
+  gameName: string
+}
+
+/** Returns live streams for up to 100 logins. Offline channels are omitted. */
+export async function fetchLiveStreams(
+  logins: string[],
+  accessToken: string,
+  clientId: string
+): Promise<TwitchLiveStream[]> {
+  if (logins.length === 0) return []
+  const params = new URLSearchParams({ first: '100' })
+  for (const login of logins.slice(0, 100)) {
+    params.append('user_login', login)
+  }
+  const payload = await helixGet<{
+    data?: {
+      user_login: string
+      viewer_count: number
+      started_at: string
+      title: string
+      game_name: string
+    }[]
+  }>(`streams?${params.toString()}`, accessToken, clientId, 'Could not load live status.')
+
+  return (payload.data ?? []).map((stream) => ({
+    login: stream.user_login.toLowerCase(),
+    viewerCount: stream.viewer_count,
+    startedAt: stream.started_at,
+    title: stream.title,
+    gameName: stream.game_name,
+  }))
+}
+
+export type TwitchFollowedChannel = {
+  id: string
+  login: string
+  displayName: string
+}
+
+/** Every channel the user follows (needs `user:read:follows`). */
+export async function fetchFollowedChannels(
+  userId: string,
+  accessToken: string,
+  clientId: string
+): Promise<TwitchFollowedChannel[]> {
+  const channels: TwitchFollowedChannel[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams({ user_id: userId, first: '100' })
+    if (cursor) params.set('after', cursor)
+    const payload = await helixGet<{
+      data?: { broadcaster_id: string; broadcaster_login: string; broadcaster_name: string }[]
+      pagination?: { cursor?: string }
+    }>(`channels/followed?${params.toString()}`, accessToken, clientId, 'Could not load followed channels.')
+    for (const channel of payload.data ?? []) {
+      channels.push({
+        id: channel.broadcaster_id,
+        login: channel.broadcaster_login,
+        displayName: channel.broadcaster_name,
+      })
+    }
+    cursor = payload.pagination?.cursor
+    if (!cursor) break
+  }
+  return channels
+}
+
+/** Live streams among the channels the user follows (needs `user:read:follows`). */
+export async function fetchFollowedStreams(
+  userId: string,
+  accessToken: string,
+  clientId: string
+): Promise<TwitchLiveStream[]> {
+  const streams: TwitchLiveStream[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 10; page += 1) {
+    const params = new URLSearchParams({ user_id: userId, first: '100' })
+    if (cursor) params.set('after', cursor)
+    const payload = await helixGet<{
+      data?: {
+        user_login: string
+        viewer_count: number
+        started_at: string
+        title: string
+        game_name: string
+      }[]
+      pagination?: { cursor?: string }
+    }>(`streams/followed?${params.toString()}`, accessToken, clientId, 'Could not load live channels.')
+    for (const stream of payload.data ?? []) {
+      streams.push({
+        login: stream.user_login.toLowerCase(),
+        viewerCount: stream.viewer_count,
+        startedAt: stream.started_at,
+        title: stream.title,
+        gameName: stream.game_name,
+      })
+    }
+    cursor = payload.pagination?.cursor
+    if (!cursor) break
+  }
+  return streams
+}
+
+export type TwitchUserEmote = {
+  id: string
+  name: string
+  emoteType: string
+  ownerId: string
+  animated: boolean
+}
+
+/** All emotes the signed-in user can use (needs `user:read:emotes`). */
+export async function fetchUserEmotes(
+  userId: string,
+  accessToken: string,
+  clientId: string
+): Promise<TwitchUserEmote[]> {
+  const emotes: TwitchUserEmote[] = []
+  let cursor: string | undefined
+  // Large accounts can have thousands of emotes; cap the pages we walk.
+  for (let page = 0; page < 20; page += 1) {
+    const params = new URLSearchParams({ user_id: userId })
+    if (cursor) params.set('after', cursor)
+    const payload = await helixGet<{
+      data?: { id: string; name: string; emote_type: string; owner_id: string; format: string[] }[]
+      pagination?: { cursor?: string }
+    }>(
+      `chat/emotes/user?${params.toString()}`,
+      accessToken,
+      clientId,
+      'Could not load your Twitch emotes.'
+    )
+    for (const emote of payload.data ?? []) {
+      emotes.push({
+        id: emote.id,
+        name: emote.name,
+        emoteType: emote.emote_type,
+        ownerId: emote.owner_id,
+        animated: emote.format.includes('animated'),
+      })
+    }
+    cursor = payload.pagination?.cursor
+    if (!cursor) break
+  }
+  return emotes
 }

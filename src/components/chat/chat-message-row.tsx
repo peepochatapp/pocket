@@ -1,143 +1,292 @@
 import { Image } from 'expo-image'
-import { useMemo } from 'react'
-import { StyleSheet, Text, View } from 'react-native'
+import { memo, type ReactNode } from 'react'
+import { Linking, StyleSheet, Text, View } from 'react-native'
 
-import { ChatMetrics, Fonts, Spacing } from '@/constants/theme'
-import { useTheme } from '@/hooks/use-theme'
-import type { TwitchChatMessage, TwitchEmote } from '@/lib/twitch/twitch-chat'
+import { EmoteImage } from '@/components/chat/emote-image'
+import { Icon } from '@/components/ui/icon'
+import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import type { ChatMessageRow, ChatNoticeRow, ChatRow } from '@/lib/chat/chat-store'
+import type { MessageToken } from '@/lib/chat/message-tokens'
+import { readableUsernameColor } from '@/lib/chat/username-color'
 
-type Props = {
-  message: TwitchChatMessage
-  striped?: boolean
+type RowProps = {
+  row: ChatRow
+  colors: ThemeColors
+  onLongPress?: (row: ChatMessageRow) => void
 }
 
-function buildBodySegments(text: string, emotes: TwitchEmote[]) {
-  if (emotes.length === 0) {
-    return [{ type: 'text' as const, value: text }]
-  }
+function formatTimestamp(iso: string) {
+  const date = new Date(iso)
+  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+}
 
-  const segments: Array<
-    | { type: 'text'; value: string }
-    | { type: 'emote'; emote: TwitchEmote }
-  > = []
-  let cursor = 0
+function openLink(url: string) {
+  void Linking.openURL(url).catch(() => {})
+}
 
-  for (const emote of emotes) {
-    if (emote.start > cursor) {
-      segments.push({ type: 'text', value: text.slice(cursor, emote.start) })
+/**
+ * Renders tokens as children of a single <Text>. Plain words are merged into
+ * one string; emotes become inline views. Keeping a message to one text node
+ * (instead of one per word) is what keeps long lists cheap to lay out.
+ */
+function renderInline(tokens: MessageToken[], colors: ThemeColors): ReactNode[] {
+  const children: ReactNode[] = []
+  let text = ''
+
+  const flush = () => {
+    if (text) {
+      children.push(text)
+      text = ''
     }
-    segments.push({ type: 'emote', emote })
-    cursor = emote.end + 1
   }
 
-  if (cursor < text.length) {
-    segments.push({ type: 'text', value: text.slice(cursor) })
-  }
-
-  return segments
+  tokens.forEach((token, index) => {
+    const space = index > 0 ? ' ' : ''
+    switch (token.kind) {
+      case 'text':
+        text += space + token.text
+        break
+      case 'mention':
+        text += space
+        flush()
+        children.push(
+          <Text key={index} style={styles.mention}>
+            {token.text}
+          </Text>
+        )
+        break
+      case 'link':
+        text += space
+        flush()
+        children.push(
+          <Text
+            key={index}
+            style={[styles.link, { color: colors.chatLink }]}
+            onPress={() => openLink(token.url)}
+            suppressHighlighting>
+            {token.text}
+          </Text>
+        )
+        break
+      case 'emote':
+        text += space
+        flush()
+        children.push(
+          <View key={index} style={styles.inlineEmote}>
+            <EmoteImage emote={token.emote} overlays={token.overlays} />
+          </View>
+        )
+        break
+    }
+  })
+  flush()
+  return children
 }
 
-export function ChatMessageRow({ message, striped = false }: Props) {
-  const colors = useTheme()
-  const segments = useMemo(
-    () => buildBodySegments(message.text, message.emotes),
-    [message.emotes, message.text]
+function MessageRow({
+  row,
+  colors,
+  onLongPress,
+}: {
+  row: ChatMessageRow
+  colors: ThemeColors
+  onLongPress?: (row: ChatMessageRow) => void
+}) {
+  const { message } = row
+  const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
+  const isAction = message.flags.isAction
+
+  let content: ReactNode = (
+    <>
+      {message.reply ? (
+        <View style={styles.reply}>
+          <Icon name="reply" size={13} color={colors.chatTimestamp} />
+          <Text style={[styles.replyText, { color: colors.chatTimestamp }]} numberOfLines={1}>
+            Replying to{' '}
+            <Text style={styles.replyName}>@{message.reply.parentDisplayName}</Text>:{' '}
+            {message.reply.parentBody}
+          </Text>
+        </View>
+      ) : null}
+      <Text
+        style={[styles.message, { color: isAction ? nameColor : colors.chatMessage }, isAction && styles.italic]}
+        onLongPress={onLongPress ? () => onLongPress(row) : undefined}
+        suppressHighlighting>
+        <Text style={[styles.timestamp, { color: colors.chatTimestamp }]}>
+          {formatTimestamp(message.receivedAt)}{' '}
+        </Text>
+        {row.badges.map((badge, index) => (
+          <View key={`${badge.url}-${index}`} style={styles.inlineBadge}>
+            <Image
+              source={badge.url}
+              style={styles.badge}
+              cachePolicy="memory-disk"
+              transition={0}
+              accessibilityLabel={badge.title}
+            />
+          </View>
+        ))}
+        <Text style={[styles.name, { color: nameColor }]}>{message.displayName}</Text>
+        {isAction ? ' ' : <Text style={{ color: colors.chatColon }}>: </Text>}
+        {renderInline(row.tokens, colors)}
+      </Text>
+    </>
   )
 
-  const nameColor = message.color || colors.primary
-  const isDeleted = Boolean(message.deletedAt)
-  const time = new Date(message.receivedAt)
-  const timestamp = `${String(time.getHours()).padStart(2, '0')}:${String(time.getMinutes()).padStart(2, '0')}`
+  if (message.flags.isFirst && !row.historical) {
+    content = (
+      <View style={[styles.callout, { borderLeftColor: colors.chatFirstMessage }]}>
+        <Text style={[styles.calloutHeader, { color: colors.chatMessage }]}>First message</Text>
+        {content}
+      </View>
+    )
+  }
 
   return (
     <View
       style={[
         styles.row,
-        striped && { backgroundColor: colors.chatRowAlt },
-        isDeleted && styles.deleted,
+        row.mentionsSelf && {
+          backgroundColor: colors.chatMentionHighlight,
+          borderLeftColor: colors.primary,
+          borderLeftWidth: 3,
+          paddingLeft: ROW_PADDING - 3,
+        },
+        row.historical && styles.historical,
+        row.deleted && styles.deleted,
       ]}>
-      <Text style={[styles.timestamp, { color: colors.chatTimestamp }]}>
-        {timestamp}
-      </Text>
-      <Text style={[styles.name, { color: nameColor }]} numberOfLines={1}>
-        {message.displayName}
-      </Text>
-      <Text style={[styles.colon, { color: colors.chatTimestamp }]}>:</Text>
-      <View style={styles.body}>
-        {segments.map((segment, index) => {
-          if (segment.type === 'text') {
-            return (
-              <Text
-                key={`t-${index}`}
-                style={[
-                  styles.bodyText,
-                  { color: colors.text },
-                  isDeleted && styles.deletedText,
-                  message.flags.isAction && styles.action,
-                ]}>
-                {segment.value}
-              </Text>
-            )
-          }
-
-          return (
-            <Image
-              key={`e-${segment.emote.id}-${index}`}
-              source={{ uri: segment.emote.imageUrl }}
-              style={styles.emote}
-              contentFit="contain"
-            />
-          )
-        })}
-      </View>
+      {content}
     </View>
   )
 }
 
+function NoticeRow({ row, colors }: { row: ChatNoticeRow; colors: ThemeColors }) {
+  const { message } = row
+  const accent =
+    message.event === 'subscription'
+      ? colors.chatSubBorder
+      : message.event === 'raid'
+        ? colors.chatRaidBorder
+        : message.event === 'announcement'
+          ? (message.accentColor ?? colors.chatSubBorder)
+          : null
+
+  if (!accent) {
+    return (
+      <View style={styles.row}>
+        <Text style={[styles.system, { color: colors.chatTimestamp }]}>{message.text}</Text>
+      </View>
+    )
+  }
+
+  return (
+    <View style={[styles.row, styles.highlight, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
+      <Text style={[styles.highlightHeadline, { color: colors.chatMessage }]}>{message.headline}</Text>
+      {row.tokens.length > 0 ? (
+        <Text style={[styles.message, { color: colors.chatMessage }]}>{renderInline(row.tokens, colors)}</Text>
+      ) : null}
+    </View>
+  )
+}
+
+export const ChatRowView = memo(function ChatRowView({ row, colors, onLongPress }: RowProps) {
+  return row.kind === 'chat' ? (
+    <MessageRow row={row} colors={colors} onLongPress={onLongPress} />
+  ) : (
+    <NoticeRow row={row} colors={colors} />
+  )
+})
+
+const ROW_PADDING = Spacing.three - 4
+// Inline views sit on the text baseline; nudge them down so they center on
+// the line the way Peepochat's `vertical-align: middle` emotes do.
+const EMOTE_NUDGE = 5
+const BADGE_NUDGE = 3
+
 const styles = StyleSheet.create({
   row: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    paddingHorizontal: Spacing.two,
-    paddingVertical: Spacing.one,
-    columnGap: 4,
-    rowGap: 2,
+    paddingHorizontal: ROW_PADDING,
+    paddingVertical: 4,
+  },
+  // No fixed lineHeight: lines holding an emote grow to fit it, plain lines
+  // keep the font's natural height.
+  message: {
+    fontSize: ChatMetrics.fontSize,
+    fontFamily: Fonts.regular,
   },
   timestamp: {
     fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
+  inlineBadge: {
+    width: ChatMetrics.badgeSize + 4,
+    height: ChatMetrics.badgeSize,
+    transform: [{ translateY: BADGE_NUDGE }],
+  },
+  badge: {
+    width: ChatMetrics.badgeSize,
+    height: ChatMetrics.badgeSize,
+  },
+  inlineEmote: {
+    transform: [{ translateY: EMOTE_NUDGE }],
+  },
   name: {
-    fontSize: ChatMetrics.fontSize,
-    fontFamily: Fonts.bold,
-    maxWidth: 140,
+    fontFamily: Fonts.semiBold,
   },
-  colon: {
-    fontSize: ChatMetrics.fontSize,
+  mention: {
+    fontFamily: Fonts.semiBold,
   },
-  body: {
-    flexShrink: 1,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
+  link: {
+    textDecorationLine: 'underline',
   },
-  bodyText: {
-    fontSize: ChatMetrics.fontSize,
-    lineHeight: ChatMetrics.lineHeight,
-  },
-  emote: {
-    width: ChatMetrics.emoteSize,
-    height: ChatMetrics.emoteSize,
-    marginHorizontal: 1,
-  },
-  action: {
+  italic: {
     fontStyle: 'italic',
   },
-  deleted: {
-    opacity: 0.55,
+  reply: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    marginBottom: 1,
   },
-  deletedText: {
-    textDecorationLine: 'line-through',
+  replyText: {
+    flexShrink: 1,
+    fontSize: 12,
+    lineHeight: 16,
+  },
+  replyName: {
+    fontFamily: Fonts.semiBold,
+  },
+  callout: {
+    borderLeftWidth: 3,
+    paddingLeft: Spacing.two,
+    marginLeft: -ROW_PADDING,
+    paddingVertical: 2,
+  },
+  calloutHeader: {
+    fontSize: 12,
+    fontFamily: Fonts.medium,
+    marginBottom: 2,
+  },
+  historical: {
+    opacity: 0.5,
+  },
+  deleted: {
+    opacity: 0.4,
+  },
+  system: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontStyle: 'italic',
+  },
+  highlight: {
+    borderLeftWidth: 3,
+    paddingVertical: Spacing.two,
+    marginVertical: 2,
+    gap: 2,
+  },
+  highlightHeadline: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: Fonts.medium,
   },
 })

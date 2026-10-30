@@ -4,7 +4,7 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 export const PEEPOCHAT_POCKET_STORAGE_KEY = 'peepochat-pocket::config'
 export const PEEPOCHAT_POCKET_SCHEMA_VERSION = 1
-export const LIVE_MESSAGES_PER_CHANNEL_DEFAULT = 120
+export const LIVE_MESSAGES_PER_CHANNEL_DEFAULT = 200
 
 export const twitchAccountSchema = z.object({
   id: z.string(),
