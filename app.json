@@ -17,7 +17,7 @@
       },
       "predictiveBackGestureEnabled": false,
       "softwareKeyboardLayoutMode": "resize",
-      "package": "com.anonymous.peepochatpocket"
+      "package": "lol.rcw.peepochat"
     },
     "web": {
       "output": "static",
@@ -35,7 +35,10 @@
       ],
       "expo-secure-store",
       "expo-font",
-      "expo-system-ui"
+      "expo-system-ui",
+      "./plugins/with-release-signing",
+      "expo-image",
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,
