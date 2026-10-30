@@ -9,11 +9,18 @@ export type SheetMenuItem = {
   label: string
   icon: IconName
   destructive?: boolean
-  onPress: () => void
+  /** Falls back to the menu's onSelect when omitted. */
+  onPress?: () => void
 }
 
 /** A list of tappable rows for use inside a Sheet. */
-export function SheetMenu({ items }: { items: SheetMenuItem[] }) {
+export function SheetMenu({
+  items,
+  onSelect,
+}: {
+  items: SheetMenuItem[]
+  onSelect?: (key: string) => void
+}) {
   const colors = useTheme()
   return (
     <View style={styles.list}>
@@ -22,7 +29,7 @@ export function SheetMenu({ items }: { items: SheetMenuItem[] }) {
         return (
           <Pressable
             key={item.key}
-            onPress={item.onPress}
+            onPress={item.onPress ?? (() => onSelect?.(item.key))}
             accessibilityRole="button"
             android_ripple={{ color: colors.backgroundSelected }}
             style={({ pressed }) => [

@@ -213,43 +213,30 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     [channelLogin]
   )
 
-  const actions = useMemo<SheetMenuItem[]>(() => {
-    if (!selected) return []
-    const { message } = selected
-    const close = () => setSelected(null)
-    const items: SheetMenuItem[] = []
+  const actions: SheetMenuItem[] = []
+  if (selected) {
     if (canSend && !selected.deleted) {
-      items.push({
-        key: 'reply',
-        label: 'Reply',
-        icon: 'reply',
-        onPress: () => {
-          setReply({ messageId: message.id, displayName: message.displayName, text: message.text })
-          close()
-          setTimeout(() => composerRef.current?.focus(), 250)
-        },
-      })
-      items.push({
-        key: 'mention',
-        label: `Mention @${message.displayName}`,
-        icon: 'add',
-        onPress: () => {
-          composerRef.current?.insert(`@${message.displayName}`)
-          close()
-        },
-      })
+      actions.push(
+        { key: 'reply', label: 'Reply', icon: 'reply' },
+        { key: 'mention', label: `Mention @${selected.message.displayName}`, icon: 'add' }
+      )
     }
-    items.push({
-      key: 'copy',
-      label: 'Copy message',
-      icon: 'copy',
-      onPress: () => {
-        void Clipboard.setStringAsync(message.text)
-        close()
-      },
-    })
-    return items
-  }, [canSend, selected])
+    actions.push({ key: 'copy', label: 'Copy message', icon: 'copy' })
+  }
+
+  const handleAction = (key: string) => {
+    if (!selected) return
+    const { message } = selected
+    setSelected(null)
+    if (key === 'reply') {
+      setReply({ messageId: message.id, displayName: message.displayName, text: message.text })
+      setTimeout(() => composerRef.current?.focus(), 250)
+    } else if (key === 'mention') {
+      composerRef.current?.insert(`@${message.displayName}`)
+    } else if (key === 'copy') {
+      void Clipboard.setStringAsync(message.text)
+    }
+  }
 
   if (!channelLogin) {
     return (
@@ -290,7 +277,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
             </Text>
           </View>
         ) : null}
-        <SheetMenu items={actions} />
+        <SheetMenu items={actions} onSelect={handleAction} />
       </Sheet>
 
       <EmotePicker

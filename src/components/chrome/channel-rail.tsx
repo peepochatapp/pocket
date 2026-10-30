@@ -193,13 +193,17 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const dragIndex = useSharedValue(-1)
   const dragY = useSharedValue(0)
   const [dragging, setDragging] = useState(false)
+  const [orderedChannels, setOrderedChannels] = useState(channels)
 
-  // Clear drag offsets in the same commit that applies the new order, so the
+  // Clear drag state in the same commit that applies the new order, so the
   // dropped icon doesn't flash back to its old slot.
+  if (orderedChannels !== channels) {
+    setOrderedChannels(channels)
+    setDragging(false)
+  }
   useLayoutEffect(() => {
     dragIndex.set(-1)
     dragY.set(0)
-    setDragging(false)
   }, [channels, dragIndex, dragY])
 
   const handleDragStart = useCallback(() => setDragging(true), [])
