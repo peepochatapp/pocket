@@ -10,7 +10,6 @@ import {
 import {
   Alert,
   BackHandler,
-  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -30,22 +29,19 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { ChannelRail } from '@/components/chrome/channel-rail'
+import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
 import { TopBar } from '@/components/chrome/top-bar'
 import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta, useChatSession } from '@/hooks/chat/use-chat'
+import { useChatSession } from '@/hooks/chat/use-chat'
 import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { useTheme } from '@/hooks/use-theme'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
-
-function openOnTwitch(login: string) {
-  void Linking.openURL(`https://www.twitch.tv/${login}`).catch(() => {})
-}
 
 /** Refresh stored names/avatars once per session; streamers change them. */
 function useRefreshChannelProfiles() {
@@ -77,9 +73,8 @@ function useRefreshChannelProfiles() {
 
 export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
-  const { account, channels, activeChannelLogin, removeChannel } = usePeepochat()
+  const { account, channels, activeChannelLogin } = usePeepochat()
   const { signOut } = useTwitchAuth()
-  const meta = useChatMeta()
   useChatSession()
   useRefreshChannelProfiles()
 
@@ -87,7 +82,7 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [overlayMounted, setOverlayMounted] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
-  const [optionsLogin, setOptionsLogin] = useState<string | null>(null)
+  const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const progress = useSharedValue(0)
   const gestureStart = useSharedValue(0)
   const blurTarget = useRef<View>(null)
@@ -96,7 +91,7 @@ export function AppChrome({ children }: PropsWithChildren) {
     () => channels.find((channel) => channel.login === activeChannelLogin) ?? null,
     [activeChannelLogin, channels]
   )
-  const optionsChannel = channels.find((channel) => channel.login === optionsLogin) ?? null
+  const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
 
   const settle = useCallback(
     (open: boolean) => {
@@ -146,46 +141,11 @@ export function AppChrome({ children }: PropsWithChildren) {
   )
 
   const handleMenuPress = useCallback(() => setMenuOpen(true), [])
-  const handleOptions = useCallback((login: string) => setOptionsLogin(login), [])
-
-  const confirmRemove = useCallback(
-    (login: string, name: string) => {
-      Alert.alert(`Remove ${name}?`, 'You can add the channel again at any time.', [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Remove', style: 'destructive', onPress: () => removeChannel(login) },
-      ])
-    },
-    [removeChannel]
-  )
-
-  const channelItems = (login: string, name: string, close: () => void): SheetMenuItem[] => [
-    {
-      key: 'open',
-      label: 'Open on Twitch',
-      icon: 'open',
-      onPress: () => {
-        close()
-        openOnTwitch(login)
-      },
-    },
-    {
-      key: 'remove',
-      label: 'Remove channel',
-      icon: 'delete',
-      destructive: true,
-      onPress: () => {
-        close()
-        confirmRemove(login, name)
-      },
-    },
-  ]
+  const handleOptions = useCallback((login: string) => setSheetLogin(login), [])
+  const handleChannelPress = useCallback(() => setSheetLogin(activeChannelLogin), [activeChannelLogin])
+  const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
   const menuItems: SheetMenuItem[] = [
-    ...(activeChannel
-      ? channelItems(activeChannel.login, activeChannel.displayName || activeChannel.login, () =>
-          setMenuOpen(false)
-        )
-      : []),
     {
       key: 'sign-out',
       label: 'Sign out',
@@ -218,6 +178,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         channel={activeChannel}
         progress={progress}
         onToggleSidebar={toggleSidebar}
+        onChannelPress={handleChannelPress}
         onMenuPress={handleMenuPress}
       />
 
@@ -286,30 +247,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         <SheetMenu items={menuItems} />
       </Sheet>
 
-      <Sheet visible={optionsChannel !== null} onClose={() => setOptionsLogin(null)}>
-        {optionsChannel ? (
-          <>
-            <View style={styles.account}>
-              <ChannelAvatar login={optionsChannel.login} uri={optionsChannel.profileImageUrl} size={40} />
-              <View style={styles.accountText}>
-                <Text style={[styles.accountName, { color: colors.text }]} numberOfLines={1}>
-                  {optionsChannel.displayName || optionsChannel.login}
-                </Text>
-                <Text style={[styles.accountLogin, { color: colors.textSecondary }]} numberOfLines={1}>
-                  {meta.live[optionsChannel.login]?.title ?? 'Offline'}
-                </Text>
-              </View>
-            </View>
-            <SheetMenu
-              items={channelItems(
-                optionsChannel.login,
-                optionsChannel.displayName || optionsChannel.login,
-                () => setOptionsLogin(null)
-              )}
-            />
-          </>
-        ) : null}
-      </Sheet>
+      <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} />
     </GestureHandlerRootView>
   )
 }

@@ -23,6 +23,7 @@ type Props = {
   channel: TwitchChannel | null
   progress: SharedValue<number>
   onToggleSidebar: () => void
+  onChannelPress: () => void
   onMenuPress: () => void
 }
 
@@ -60,7 +61,7 @@ function ChromeButton({
   )
 }
 
-export function TopBar({ channel, progress, onToggleSidebar, onMenuPress }: Props) {
+export function TopBar({ channel, progress, onToggleSidebar, onChannelPress, onMenuPress }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const title = channel ? channel.displayName || channel.login : 'Peepochat Pocket'
@@ -94,12 +95,20 @@ export function TopBar({ channel, progress, onToggleSidebar, onMenuPress }: Prop
         </View>
 
         <View style={styles.center}>
-          {channel ? (
-            <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
-          ) : null}
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-            {title}
-          </Text>
+          <Pressable
+            disabled={!channel}
+            onPress={onChannelPress}
+            accessibilityRole="button"
+            accessibilityLabel={channel ? `Manage ${title}` : undefined}
+            hitSlop={8}
+            style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
+            {channel ? (
+              <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
+            ) : null}
+            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+              {title}
+            </Text>
+          </Pressable>
         </View>
 
         <View style={styles.slot}>
@@ -141,10 +150,18 @@ const styles = StyleSheet.create({
   },
   center: {
     flex: 1,
-    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  channelButton: {
+    maxWidth: '100%',
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.two,
+    paddingVertical: Spacing.one,
+  },
+  pressed: {
+    opacity: 0.6,
   },
   title: {
     flexShrink: 1,

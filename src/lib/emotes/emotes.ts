@@ -194,6 +194,16 @@ async function settle(task: () => Promise<EmoteEntry[]>) {
   }
 }
 
+type ProviderResult = { entries: EmoteEntry[]; ok: boolean }
+
+async function attempt(task: () => Promise<EmoteEntry[]>, fallback: EmoteEntry[] = []): Promise<ProviderResult> {
+  try {
+    return { entries: await task(), ok: true }
+  } catch {
+    return { entries: fallback, ok: false }
+  }
+}
+
 let globalEmotes: Promise<ProviderEmotes> | null = null
 const roomEmotes = new Map<string, Promise<ProviderEmotes>>()
 
@@ -217,6 +227,37 @@ export function loadRoomEmotes(roomId: string): Promise<ProviderEmotes> {
     roomEmotes.set(roomId, pending)
   }
   return pending
+}
+
+export type EmoteReloadResult = {
+  emotes: ProviderEmotes
+  /** Providers that could not be reached; their previous emotes are kept. */
+  failed: Exclude<EmoteProvider, 'twitch'>[]
+}
+
+/** Fetch a channel's emotes again, bypassing the cache. */
+export async function reloadRoomEmotes(
+  roomId: string,
+  previous: ProviderEmotes | null
+): Promise<EmoteReloadResult> {
+  const pending = Promise.all([
+    attempt(() => fetchSevenTvRoom(roomId), previous?.['7tv']),
+    attempt(() => fetchBttvRoom(roomId), previous?.bttv),
+    attempt(() => fetchFfzRoom(roomId), previous?.ffz),
+  ])
+  const emotesPromise = pending.then(([seventv, bttv, ffz]) => ({
+    '7tv': seventv.entries,
+    bttv: bttv.entries,
+    ffz: ffz.entries,
+  }))
+  roomEmotes.set(roomId, emotesPromise)
+
+  const [seventv, bttv, ffz] = await pending
+  const failed: EmoteReloadResult['failed'] = []
+  if (!seventv.ok) failed.push('7tv')
+  if (!bttv.ok) failed.push('bttv')
+  if (!ffz.ok) failed.push('ffz')
+  return { emotes: await emotesPromise, failed }
 }
 
 export function buildEmoteCatalog(
