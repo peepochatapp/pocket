@@ -21,6 +21,8 @@ export const twitchChannelSchema = z.object({
   login: z.string(),
   displayName: z.string().optional(),
   profileImageUrl: z.string().optional(),
+  /** Show the sidebar's unread dot for this channel. Mention badges always show. */
+  unreadIndicators: z.boolean().optional(),
 })
 
 const twitchSchema = z.object({

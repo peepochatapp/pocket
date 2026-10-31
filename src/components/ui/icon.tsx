@@ -31,6 +31,8 @@ const ICONS = {
   person: { ios: 'person.crop.square', android: 'account_box', web: 'account_box' },
   logs: { ios: 'scroll', android: 'receipt_long', web: 'receipt_long' },
   id: { ios: 'number', android: 'tag', web: 'tag' },
+  markRead: { ios: 'checkmark.circle', android: 'done_all', web: 'done_all' },
+  check: { ios: 'checkmark', android: 'check', web: 'check' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

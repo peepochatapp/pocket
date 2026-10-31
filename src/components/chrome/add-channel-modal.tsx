@@ -12,7 +12,7 @@ import {
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
 import { Icon } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import {
@@ -160,77 +160,79 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
         {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
       </View>
 
-      <SectionList
-        style={styles.list}
-        sections={sections}
-        keyExtractor={(item) => (item.kind === 'add' ? `add:${item.login}` : item.channel.login)}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        stickySectionHeadersEnabled={false}
-        initialNumToRender={14}
-        renderSectionHeader={({ section }) =>
-          section.title ? (
-            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
-          ) : null
-        }
-        renderItem={({ item }) => {
-          if (item.kind === 'add') {
+      <SheetScrollable>
+        <SectionList
+          style={styles.list}
+          sections={sections}
+          keyExtractor={(item) => (item.kind === 'add' ? `add:${item.login}` : item.channel.login)}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          stickySectionHeadersEnabled={false}
+          initialNumToRender={14}
+          renderSectionHeader={({ section }) =>
+            section.title ? (
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
+            ) : null
+          }
+          renderItem={({ item }) => {
+            if (item.kind === 'add') {
+              return (
+                <Pressable
+                  onPress={() => void addByLogin(item.login)}
+                  android_ripple={{ color: colors.backgroundSelected }}
+                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
+                  <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
+                    <Icon name="add" size={20} color={colors.text} />
+                  </View>
+                  <Text style={[styles.rowName, styles.rowText, { color: colors.text }]} numberOfLines={1}>
+                    Add <Text style={{ color: colors.chatLink }}>{item.login}</Text>
+                  </Text>
+                </Pressable>
+              )
+            }
+            const { channel } = item
+            const isAdded = added.has(channel.login)
             return (
               <Pressable
-                onPress={() => void addByLogin(item.login)}
+                onPress={() => open(channel.login, channel.displayName, channel.profileImageUrl)}
                 android_ripple={{ color: colors.backgroundSelected }}
                 style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
-                <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
-                  <Icon name="add" size={20} color={colors.text} />
+                <ChannelAvatar
+                  login={channel.login}
+                  uri={channel.profileImageUrl}
+                  size={36}
+                  style={channel.live ? { borderWidth: 2, borderColor: colors.live } : undefined}
+                />
+                <View style={styles.rowText}>
+                  <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+                    {channel.displayName}
+                  </Text>
+                  {channel.live ? (
+                    <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                      <Text style={{ color: colors.live }}>● </Text>
+                      {formatViewers(channel.live.viewerCount)}
+                      {channel.live.gameName ? ` · ${channel.live.gameName}` : ''}
+                    </Text>
+                  ) : null}
                 </View>
-                <Text style={[styles.rowName, styles.rowText, { color: colors.text }]} numberOfLines={1}>
-                  Add <Text style={{ color: colors.chatLink }}>{item.login}</Text>
+                <Text style={[styles.rowAction, { color: isAdded ? colors.textSecondary : colors.chatLink }]}>
+                  {isAdded ? 'Open' : 'Add'}
                 </Text>
               </Pressable>
             )
+          }}
+          ListEmptyComponent={
+            emptyMessage ? (
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
+            ) : null
           }
-          const { channel } = item
-          const isAdded = added.has(channel.login)
-          return (
-            <Pressable
-              onPress={() => open(channel.login, channel.displayName, channel.profileImageUrl)}
-              android_ripple={{ color: colors.backgroundSelected }}
-              style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
-              <ChannelAvatar
-                login={channel.login}
-                uri={channel.profileImageUrl}
-                size={36}
-                style={channel.live ? { borderWidth: 2, borderColor: colors.live } : undefined}
-              />
-              <View style={styles.rowText}>
-                <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
-                  {channel.displayName}
-                </Text>
-                {channel.live ? (
-                  <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
-                    <Text style={{ color: colors.live }}>● </Text>
-                    {formatViewers(channel.live.viewerCount)}
-                    {channel.live.gameName ? ` · ${channel.live.gameName}` : ''}
-                  </Text>
-                ) : null}
-              </View>
-              <Text style={[styles.rowAction, { color: isAdded ? colors.textSecondary : colors.chatLink }]}>
-                {isAdded ? 'Open' : 'Add'}
-              </Text>
-            </Pressable>
-          )
-        }}
-        ListEmptyComponent={
-          emptyMessage ? (
-            <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
-          ) : null
-        }
-        ListFooterComponent={
-          followed.missingScope && sections.length > 0 ? (
-            <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
-          ) : null
-        }
-      />
+          ListFooterComponent={
+            followed.missingScope && sections.length > 0 ? (
+              <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
+            ) : null
+          }
+        />
+      </SheetScrollable>
     </Sheet>
   )
 }

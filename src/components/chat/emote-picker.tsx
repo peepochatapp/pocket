@@ -12,7 +12,7 @@ import {
 } from 'react-native'
 
 import { Icon } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
@@ -121,43 +121,45 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick }: Props) {
           )}
         </View>
       ) : (
-        <SectionList
-          style={styles.list}
-          sections={sections}
-          keyExtractor={(row, index) => `${row[0]?.provider}-${row[0]?.id}-${index}`}
-          keyboardShouldPersistTaps="handled"
-          stickySectionHeadersEnabled={false}
-          initialNumToRender={12}
-          windowSize={7}
-          contentContainerStyle={styles.listContent}
-          renderSectionHeader={({ section }) => (
-            <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
-          )}
-          renderItem={({ item }) => (
-            <View style={styles.gridRow}>
-              {item.map((emote) => (
-                <Pressable
-                  key={`${emote.provider}-${emote.id}`}
-                  onPress={() => onPick(emote.code)}
-                  accessibilityRole="button"
-                  accessibilityLabel={emote.code}
-                  style={({ pressed }) => [
-                    styles.cell,
-                    pressed && { backgroundColor: colors.backgroundSelected },
-                  ]}>
-                  <Image
-                    source={emote.url}
-                    style={styles.image}
-                    contentFit="contain"
-                    cachePolicy="memory-disk"
-                    recyclingKey={emote.url}
-                    transition={0}
-                  />
-                </Pressable>
-              ))}
-            </View>
-          )}
-        />
+        <SheetScrollable>
+          <SectionList
+            style={styles.list}
+            sections={sections}
+            keyExtractor={(row, index) => `${row[0]?.provider}-${row[0]?.id}-${index}`}
+            keyboardShouldPersistTaps="handled"
+            stickySectionHeadersEnabled={false}
+            initialNumToRender={12}
+            windowSize={7}
+            contentContainerStyle={styles.listContent}
+            renderSectionHeader={({ section }) => (
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
+            )}
+            renderItem={({ item }) => (
+              <View style={styles.gridRow}>
+                {item.map((emote) => (
+                  <Pressable
+                    key={`${emote.provider}-${emote.id}`}
+                    onPress={() => onPick(emote.code)}
+                    accessibilityRole="button"
+                    accessibilityLabel={emote.code}
+                    style={({ pressed }) => [
+                      styles.cell,
+                      pressed && { backgroundColor: colors.backgroundSelected },
+                    ]}>
+                    <Image
+                      source={emote.url}
+                      style={styles.image}
+                      contentFit="contain"
+                      cachePolicy="memory-disk"
+                      recyclingKey={emote.url}
+                      transition={0}
+                    />
+                  </Pressable>
+                ))}
+              </View>
+            )}
+          />
+        </SheetScrollable>
       )}
     </Sheet>
   )

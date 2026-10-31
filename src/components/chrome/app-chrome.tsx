@@ -28,6 +28,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
+import { ChannelContextMenu, type MenuAnchor } from '@/components/chrome/channel-context-menu'
 import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
@@ -83,6 +84,7 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [addOpen, setAddOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
   const gestureStart = useSharedValue(0)
   const blurTarget = useRef<View>(null)
@@ -92,6 +94,7 @@ export function AppChrome({ children }: PropsWithChildren) {
     [activeChannelLogin, channels]
   )
   const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
+  const menuChannel = channels.find((channel) => channel.login === menu?.login) ?? null
 
   const settle = useCallback(
     (open: boolean) => {
@@ -141,7 +144,11 @@ export function AppChrome({ children }: PropsWithChildren) {
   )
 
   const handleMenuPress = useCallback(() => setMenuOpen(true), [])
-  const handleOptions = useCallback((login: string) => setSheetLogin(login), [])
+  const handleOptions = useCallback(
+    (login: string, anchor: MenuAnchor) => setMenu({ login, anchor }),
+    []
+  )
+  const closeMenu = useCallback(() => setMenu(null), [])
   const handleChannelPress = useCallback(() => setSheetLogin(activeChannelLogin), [activeChannelLogin])
   const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
@@ -248,6 +255,8 @@ export function AppChrome({ children }: PropsWithChildren) {
       </Sheet>
 
       <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} />
+
+      <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
     </GestureHandlerRootView>
   )
 }
