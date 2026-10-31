@@ -1,6 +1,6 @@
 # Peepochat Pocket
 
-An Android companion to [Peepochat](https://peepo.chat): chat in several Twitch channels at once, switching between them from a Discord-style sidebar.
+An Android companion to [Peepochat](https://chat.rcw.lol): chat in several Twitch channels at once, switching between them from a Discord-style sidebar.
 
 ## Features
 
@@ -14,14 +14,16 @@ An Android companion to [Peepochat](https://peepo.chat): chat in several Twitch 
 
 ## Setup
 
-1. Create an application in the [Twitch Developer Console](https://dev.twitch.tv/console) and enable **Device Code Grant** for it.
-2. Copy `.env.example` to `.env` and set `EXPO_PUBLIC_TWITCH_CLIENT_ID`.
-3. Install and run:
+Pocket signs in with Peepochat's Twitch application, so there's no Twitch app or client ID to set up. Twitch only redirects to HTTPS URLs, so it sends the login to [Peepochat](https://chat.rcw.lol), which hands it back to Pocket through the `peepochat://oauth` link. These tokens can't be refreshed, so you'll be asked to sign in again when one expires.
 
-   ```bash
-   npm install
-   npx expo run:android   # development build
-   ```
+To sign in through a different Peepochat instance (a canary deploy, or your dev server), copy `.env.example` to `.env` and set `EXPO_PUBLIC_PEEPOCHAT_URL`. That URL has to be registered as a redirect URL on Peepochat's Twitch app. For a local dev server, `adb reverse tcp:5173 tcp:5173` lets the phone reach `http://localhost:5173`, which Twitch allows.
+
+Install and run:
+
+```bash
+npm install
+npx expo run:android   # development build
+```
 
 `npm run typecheck` runs TypeScript.
 
@@ -32,7 +34,7 @@ An Android companion to [Peepochat](https://peepo.chat): chat in several Twitch 
 | `src/lib/chat/chat-store.ts` | The chat engine. It owns the Twitch IRC connections, batches incoming messages every 100 ms, tokenizes them once, and tracks unread, mention, and live state. Components subscribe per channel through `useSyncExternalStore`, so only the visible chat re-renders. |
 | `src/lib/chat/message-tokens.ts` | Splits messages into words, emotes, mentions, and links. |
 | `src/lib/emotes/emotes.ts` | 7TV, BTTV, and FFZ loaders, using Peepochat's provider priority. |
-| `src/lib/twitch/` | IRC client ported from Peepochat, Helix API calls, OAuth device flow with token refresh, and recent messages. |
+| `src/lib/twitch/` | IRC client ported from Peepochat, Helix API calls, Twitch login through Peepochat, and recent messages. |
 | `src/components/chrome/` | Top bar, channel rail, add-channel sheet, and the app shell with the sidebar gesture. |
 | `src/components/chat/` | Inverted message list, message rows, composer, and emote picker. |
 | `src/constants/theme.ts` | Colors converted from Peepochat's purple OKLCH palette. |

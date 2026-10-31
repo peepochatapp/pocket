@@ -1,27 +1,55 @@
-import { Linking, Platform } from 'react-native'
-import * as AuthSession from 'expo-auth-session'
+import * as Crypto from 'expo-crypto'
 import * as WebBrowser from 'expo-web-browser'
 
-WebBrowser.maybeCompleteAuthSession()
+import { getJsonItem, removeItem, setJsonItem } from '@/lib/peepochat/storage'
+
+// Pocket signs in through Peepochat's Twitch app. Twitch only accepts https
+// (or localhost) redirects, so Twitch sends the token to Peepochat, and
+// Peepochat forwards any callback whose state starts with POCKET_STATE_PREFIX
+// to TWITCH_OAUTH_CALLBACK_URL. The client ID, redirect, and scopes must
+// match Peepochat's (src/lib/twitch/auth/oauth.ts in the web app).
+export const TWITCH_CLIENT_ID = 'cegci0xp3k9pi8ex9hfzt10h9chbog'
+// Twitch matches the redirect exactly, so drop any trailing slash to match
+// Peepochat, which sends its origin.
+const PEEPOCHAT_REDIRECT_URI = (
+  process.env.EXPO_PUBLIC_PEEPOCHAT_URL?.trim() || 'https://chat.rcw.lol'
+).replace(/\/+$/, '')
+export const TWITCH_OAUTH_CALLBACK_URL = 'peepochat://oauth'
+const POCKET_STATE_PREFIX = 'pocket-'
+
+const PENDING_LOGIN_KEY = 'peepochat-pocket::pending-login'
+const PENDING_LOGIN_TTL_MS = 15 * 60 * 1000
 
 export const TWITCH_OAUTH_SCOPES = [
   'user:read:emotes',
   'user:read:chat',
   'chat:read',
   'chat:edit',
-  'user:read:follows',
-  // User card moderation: ban/timeout/pardon, and mod/VIP for broadcasters.
+  'moderation:read',
   'moderator:manage:banned_users',
+  'moderator:manage:automod',
+  'moderator:read:blocked_terms',
+  'moderator:read:unban_requests',
+  'moderator:read:moderators',
+  'moderator:read:vips',
+  'moderator:read:suspicious_users',
+  'moderator:read:warnings',
   'channel:manage:moderators',
+  'moderator:manage:announcements',
+  'moderator:manage:chat_settings',
+  'moderator:manage:chat_messages',
+  'moderator:manage:shoutouts',
+  'channel:edit:commercial',
+  'channel:manage:raids',
+  'channel:manage:broadcast',
   'channel:manage:vips',
+  'user:read:follows',
+  'user:read:blocked_users',
+  'user:manage:blocked_users',
 ] as const
 
 export type TwitchOAuthResult = {
   accessToken: string
-  refreshToken: string | null
-  expiresIn: number | null
-  scope: string[]
-  tokenType: string
 }
 
 export type TwitchOAuthError = {
@@ -29,285 +57,101 @@ export type TwitchOAuthError = {
   errorDescription: string | null
 }
 
-export type TwitchDeviceAuthorization = {
-  deviceCode: string
-  userCode: string
-  verificationUri: string
-  expiresIn: number
-  interval: number
+type PendingLogin = {
+  state: string
+  createdAt: number
 }
 
-const discovery: AuthSession.DiscoveryDocument = {
-  authorizationEndpoint: 'https://id.twitch.tv/oauth2/authorize',
-}
+/**
+ * Opens Twitch's authorize page in a Custom Tab. The state is saved so the
+ * login can still finish if Android kills Pocket while the browser is open.
+ */
+export async function openTwitchLogin(): Promise<void> {
+  const state = `${POCKET_STATE_PREFIX}${Crypto.randomUUID()}`
+  await setJsonItem(PENDING_LOGIN_KEY, {
+    state,
+    createdAt: Date.now(),
+  } satisfies PendingLogin)
 
-type DeviceCodeStartResponse = {
-  device_code: string
-  expires_in: number
-  interval: number
-  user_code: string
-  verification_uri: string
-}
-
-type DeviceCodeTokenSuccess = {
-  access_token: string
-  refresh_token?: string
-  expires_in?: number
-  scope?: string[] | string
-  token_type?: string
-}
-
-type DeviceCodeTokenPending = {
-  status?: number
-  message?: string
-}
-
-export function getTwitchClientId(): string {
-  return process.env.EXPO_PUBLIC_TWITCH_CLIENT_ID?.trim() ?? ''
-}
-
-export function isTwitchOAuthConfigured(): boolean {
-  return getTwitchClientId().length > 0
-}
-
-export function getTwitchWebRedirectUri(): string {
-  const fromEnv = process.env.EXPO_PUBLIC_TWITCH_REDIRECT_URI?.trim()
-  if (fromEnv) {
-    return fromEnv
-  }
-
-  return AuthSession.makeRedirectUri({
-    path: 'oauth',
-  })
-}
-
-function sleep(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms))
-}
-
-function normalizeScopes(scope: string[] | string | undefined): string[] {
-  if (Array.isArray(scope)) {
-    return scope.flatMap((entry) => {
-      const trimmed = entry.trim()
-      return trimmed ? [trimmed] : []
-    })
-  }
-
-  if (typeof scope === 'string') {
-    return scope.split(/[\s+]+/).flatMap((entry) => {
-      const trimmed = entry.trim()
-      return trimmed ? [trimmed] : []
-    })
-  }
-
-  return []
-}
-
-export async function startTwitchDeviceAuthorization(): Promise<
-  TwitchDeviceAuthorization | TwitchOAuthError
-> {
-  const clientId = getTwitchClientId()
-  if (!clientId) {
-    return {
-      error: 'missing_client_id',
-      errorDescription:
-        'Set EXPO_PUBLIC_TWITCH_CLIENT_ID in your environment before signing in.',
-    }
-  }
-
-  const body = new URLSearchParams({
-    client_id: clientId,
-    scopes: TWITCH_OAUTH_SCOPES.join(' '),
+  const params = new URLSearchParams({
+    client_id: TWITCH_CLIENT_ID,
+    redirect_uri: PEEPOCHAT_REDIRECT_URI,
+    response_type: 'token',
+    scope: TWITCH_OAUTH_SCOPES.join(' '),
+    state,
+    force_verify: 'true',
   })
 
-  const response = await fetch('https://id.twitch.tv/oauth2/device', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-    },
-    body: body.toString(),
-  })
+  // Same task as the app, so the callback link closes the tab on its way back.
+  await WebBrowser.openBrowserAsync(
+    `https://id.twitch.tv/oauth2/authorize?${params.toString()}`,
+    { createTask: false }
+  )
+}
 
-  if (!response.ok) {
-    const text = await response.text()
-    return {
-      error: 'device_code_failed',
-      errorDescription:
-        text ||
-        'Could not start Twitch device login. Confirm this Client ID supports Device Code Grant.',
-    }
-  }
+export function isTwitchOAuthCallbackUrl(url: string): boolean {
+  return url.startsWith(TWITCH_OAUTH_CALLBACK_URL)
+}
 
-  const payload = (await response.json()) as DeviceCodeStartResponse
-  return {
-    deviceCode: payload.device_code,
-    userCode: payload.user_code,
-    verificationUri: payload.verification_uri,
-    expiresIn: payload.expires_in,
-    interval: Math.max(payload.interval ?? 5, 1),
+function decodeParam(value: string): string {
+  try {
+    return decodeURIComponent(value.replace(/\+/g, ' '))
+  } catch {
+    return value
   }
 }
 
-export async function pollTwitchDeviceToken(
-  authorization: TwitchDeviceAuthorization,
-  options?: {
-    signal?: AbortSignal
-    onInterval?: (secondsRemaining: number) => void
+// React Native's URLSearchParams can't parse, so read the pairs by hand.
+// Accepts both the query and the fragment, wherever Twitch put the values.
+function parseCallbackParams(url: string): Map<string, string> {
+  const params = new Map<string, string>()
+  const start = url.search(/[?#]/)
+  if (start === -1) return params
+
+  for (const pair of url.slice(start + 1).split(/[&#?]/)) {
+    if (!pair) continue
+    const eq = pair.indexOf('=')
+    const key = decodeParam(eq === -1 ? pair : pair.slice(0, eq))
+    const value = decodeParam(eq === -1 ? '' : pair.slice(eq + 1))
+    if (!params.has(key)) params.set(key, value)
   }
-): Promise<TwitchOAuthResult | TwitchOAuthError> {
-  const clientId = getTwitchClientId()
-  const deadline = Date.now() + authorization.expiresIn * 1000
-  let intervalMs = authorization.interval * 1000
-
-  while (Date.now() < deadline) {
-    if (options?.signal?.aborted) {
-      return {
-        error: 'cancelled',
-        errorDescription: 'Twitch login was cancelled.',
-      }
-    }
-
-    options?.onInterval?.(
-      Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-    )
-
-    const body = new URLSearchParams({
-      client_id: clientId,
-      device_code: authorization.deviceCode,
-      grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
-      scopes: TWITCH_OAUTH_SCOPES.join(' '),
-    })
-
-    const response = await fetch('https://id.twitch.tv/oauth2/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-      },
-      body: body.toString(),
-    })
-
-    const payload = (await response.json()) as
-      | DeviceCodeTokenSuccess
-      | DeviceCodeTokenPending
-
-    if (response.ok && 'access_token' in payload && payload.access_token) {
-      return {
-        accessToken: payload.access_token,
-        refreshToken: payload.refresh_token ?? null,
-        expiresIn:
-          typeof payload.expires_in === 'number' ? payload.expires_in : null,
-        scope: normalizeScopes(payload.scope),
-        tokenType: payload.token_type ?? 'bearer',
-      }
-    }
-
-    const message =
-      'message' in payload ? (payload.message ?? '').toLowerCase() : ''
-
-    if (message.includes('authorization_pending')) {
-      await sleep(intervalMs)
-      continue
-    }
-
-    if (message.includes('slow_down')) {
-      intervalMs += 1000
-      await sleep(intervalMs)
-      continue
-    }
-
-    if (message.includes('expired_token') || message.includes('expired')) {
-      return {
-        error: 'expired',
-        errorDescription: 'The Twitch login code expired. Try again.',
-      }
-    }
-
-    if (message.includes('access_denied')) {
-      return {
-        error: 'access_denied',
-        errorDescription: 'Twitch login was denied.',
-      }
-    }
-
-    return {
-      error: 'token_poll_failed',
-      errorDescription:
-        ('message' in payload && payload.message) ||
-        'Could not finish Twitch device login.',
-    }
-  }
-
-  return {
-    error: 'expired',
-    errorDescription: 'The Twitch login code expired. Try again.',
-  }
+  return params
 }
 
-export async function openTwitchDeviceVerification(
-  verificationUri: string
-): Promise<void> {
-  const canOpen = await Linking.canOpenURL(verificationUri)
-  if (canOpen) {
-    await Linking.openURL(verificationUri)
-    return
-  }
+const handledUrls = new Set<string>()
 
-  await WebBrowser.openBrowserAsync(verificationUri)
-}
+/**
+ * Reads a peepochat://oauth callback. Returns null when it isn't for a login
+ * this device started, or was already handled.
+ */
+export async function consumeTwitchOAuthCallback(
+  url: string
+): Promise<TwitchOAuthResult | TwitchOAuthError | null> {
+  if (!isTwitchOAuthCallbackUrl(url) || handledUrls.has(url)) return null
+  handledUrls.add(url)
 
-async function promptTwitchImplicitLogin(): Promise<
-  TwitchOAuthResult | TwitchOAuthError
-> {
-  const clientId = getTwitchClientId()
-  const redirectUri = getTwitchWebRedirectUri()
+  const params = parseCallbackParams(url)
+  const pending = await getJsonItem<PendingLogin>(PENDING_LOGIN_KEY)
+  if (!pending || params.get('state') !== pending.state) return null
+  await removeItem(PENDING_LOGIN_KEY)
 
-  if (!redirectUri.startsWith('https://') && !redirectUri.startsWith('http://localhost')) {
+  if (Date.now() - pending.createdAt > PENDING_LOGIN_TTL_MS) {
     return {
-      error: 'invalid_redirect',
-      errorDescription:
-        `Twitch requires an HTTPS redirect URI. Current value: "${redirectUri}". Set EXPO_PUBLIC_TWITCH_REDIRECT_URI.`,
+      error: 'expired',
+      errorDescription: 'That sign-in took too long. Please try again.',
     }
   }
 
-  const request = new AuthSession.AuthRequest({
-    clientId,
-    redirectUri,
-    scopes: [...TWITCH_OAUTH_SCOPES],
-    responseType: AuthSession.ResponseType.Token,
-    usePKCE: false,
-    extraParams: {
-      force_verify: 'true',
-    },
-  })
-
-  const result = await request.promptAsync(discovery)
-
-  if (result.type === 'cancel' || result.type === 'dismiss') {
+  const error = params.get('error')
+  if (error) {
     return {
-      error: 'cancelled',
-      errorDescription: 'Twitch login was cancelled.',
+      // Twitch reports its Cancel button as access_denied.
+      error: error === 'access_denied' ? 'cancelled' : error,
+      errorDescription: params.get('error_description') || null,
     }
   }
 
-  if (result.type === 'error') {
-    return {
-      error: result.error?.code ?? 'oauth_error',
-      errorDescription:
-        result.error?.message ??
-        result.params.error_description ??
-        'Twitch login failed.',
-    }
-  }
-
-  if (result.type !== 'success') {
-    return {
-      error: 'unexpected_response',
-      errorDescription: 'Unexpected Twitch login response.',
-    }
-  }
-
-  const accessToken =
-    result.authentication?.accessToken ?? result.params.access_token
+  const accessToken = params.get('access_token')
   if (!accessToken) {
     return {
       error: 'missing_token',
@@ -315,105 +159,15 @@ async function promptTwitchImplicitLogin(): Promise<
     }
   }
 
-  const expiresRaw =
-    result.authentication?.expiresIn?.toString() ?? result.params.expires_in
-  const expiresIn = expiresRaw ? Number.parseInt(expiresRaw, 10) : null
-  const authScope = result.authentication?.scope
-  const scopeRaw = Array.isArray(authScope)
-    ? authScope.join(' ')
-    : typeof authScope === 'string'
-      ? authScope
-      : (result.params.scope ?? '')
-
-  return {
-    accessToken,
-    refreshToken: null,
-    expiresIn: Number.isFinite(expiresIn) ? expiresIn : null,
-    scope: normalizeScopes(scopeRaw),
-    tokenType:
-      result.authentication?.tokenType ?? result.params.token_type ?? 'bearer',
-  }
-}
-
-export async function promptTwitchLogin(options?: {
-  signal?: AbortSignal
-  onDeviceAuthorization?: (authorization: TwitchDeviceAuthorization) => void
-}): Promise<TwitchOAuthResult | TwitchOAuthError> {
-  if (!isTwitchOAuthConfigured()) {
-    return {
-      error: 'missing_client_id',
-      errorDescription:
-        'Set EXPO_PUBLIC_TWITCH_CLIENT_ID in your environment before signing in.',
-    }
-  }
-
-  if (Platform.OS === 'web') {
-    return promptTwitchImplicitLogin()
-  }
-
-  const authorization = await startTwitchDeviceAuthorization()
-  if (isTwitchOAuthError(authorization)) {
-    return authorization
-  }
-
-  options?.onDeviceAuthorization?.(authorization)
-  await openTwitchDeviceVerification(authorization.verificationUri)
-  return pollTwitchDeviceToken(authorization, { signal: options?.signal })
+  return { accessToken }
 }
 
 export function formatTwitchOAuthError(error: TwitchOAuthError): string {
-  if (error.error === 'redirect_mismatch') {
-    const registered = getTwitchWebRedirectUri()
-    return (
-      error.errorDescription ??
-      `Redirect URI mismatch. Pocket is using "${registered}". Add that exact HTTPS URL in the Twitch Developer Console.`
-    )
-  }
-
   return error.errorDescription ?? error.error ?? 'Twitch login failed.'
 }
 
 export function isTwitchOAuthError(
-  value: TwitchOAuthResult | TwitchOAuthError | TwitchDeviceAuthorization
+  value: TwitchOAuthResult | TwitchOAuthError
 ): value is TwitchOAuthError {
   return 'error' in value
-}
-
-/**
- * Device Code Grant issues public-client tokens, so refreshing only needs the
- * client ID and refresh token. Returns null if Twitch rejects the refresh.
- */
-export async function refreshTwitchToken(
-  refreshToken: string
-): Promise<TwitchOAuthResult | null> {
-  const clientId = getTwitchClientId()
-  if (!clientId || !refreshToken) return null
-
-  const body = new URLSearchParams({
-    client_id: clientId,
-    grant_type: 'refresh_token',
-    refresh_token: refreshToken,
-  })
-
-  try {
-    const response = await fetch('https://id.twitch.tv/oauth2/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: body.toString(),
-    })
-    if (!response.ok) return null
-
-    const payload = (await response.json()) as DeviceCodeTokenSuccess
-    if (!payload.access_token) return null
-
-    return {
-      accessToken: payload.access_token,
-      refreshToken: payload.refresh_token ?? refreshToken,
-      expiresIn: typeof payload.expires_in === 'number' ? payload.expires_in : null,
-      scope: normalizeScopes(payload.scope),
-      tokenType: payload.token_type ?? 'bearer',
-    }
-  } catch {
-    return null
-  }
 }
