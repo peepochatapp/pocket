@@ -3,7 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
 import { Icon } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChannelChatter } from '@/lib/chat/chat-store'
@@ -184,20 +184,22 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
           <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{empty}</Text>
         </View>
       ) : (
-        <FlatList
-          style={styles.list}
-          data={rows}
-          keyExtractor={(row) => row.key}
-          renderItem={renderItem}
-          getItemLayout={getItemLayout}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag"
-          initialNumToRender={20}
-          maxToRenderPerBatch={20}
-          windowSize={7}
-          removeClippedSubviews
-          contentContainerStyle={styles.listContent}
-        />
+        <SheetScrollable>
+          <FlatList
+            style={styles.list}
+            data={rows}
+            keyExtractor={(row) => row.key}
+            renderItem={renderItem}
+            getItemLayout={getItemLayout}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="on-drag"
+            initialNumToRender={20}
+            maxToRenderPerBatch={20}
+            windowSize={7}
+            removeClippedSubviews
+            contentContainerStyle={styles.listContent}
+          />
+        </SheetScrollable>
       )}
 
       {/* Rendered inside this sheet so it stacks on top of it (iOS can't show sibling modals). */}

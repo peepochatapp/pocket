@@ -13,6 +13,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
+import type { MenuAnchor } from '@/components/chrome/channel-context-menu'
 import {
   CHANNEL_GAP,
   CHANNEL_ICON_SIZE,
@@ -36,7 +37,8 @@ const SPRING = { damping: 18, stiffness: 260, mass: 0.6 }
 type Props = {
   onSelectChannel: () => void
   onAddChannel: () => void
-  onChannelOptions: (login: string) => void
+  /** Long press without dragging; `anchor` is the icon's window position. */
+  onChannelOptions: (login: string, anchor: MenuAnchor) => void
 }
 
 type ItemProps = {
@@ -53,7 +55,7 @@ type ItemProps = {
   onDrop: (from: number, to: number) => void
   onDragStart: () => void
   onDragCancel: () => void
-  onOptions: (login: string) => void
+  onOptions: (login: string, anchor: MenuAnchor) => void
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -83,6 +85,11 @@ function RailItem({
 }: ItemProps) {
   const colors = useTheme()
   const login = channel.login
+  const [tile, setTile] = useState<View | null>(null)
+
+  const openOptions = useCallback(() => {
+    tile?.measureInWindow((x, y, width, height) => onOptions(login, { x, y, width, height }))
+  }, [login, onOptions, tile])
 
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
@@ -106,7 +113,7 @@ function RailItem({
         dragIndex.set(-1)
         dragY.set(0)
         scheduleOnRN(onDragCancel)
-        if (!moved) scheduleOnRN(onOptions, login)
+        if (!moved) scheduleOnRN(openOptions)
       })
       .onFinalize((_event, success) => {
         if (!success && dragIndex.get() === index) {
@@ -123,7 +130,7 @@ function RailItem({
       })
 
     return Gesture.Exclusive(pan, tap)
-  }, [count, dragIndex, dragY, index, login, onDragCancel, onDragStart, onDrop, onOptions, onSelect])
+  }, [count, dragIndex, dragY, index, login, onDragCancel, onDragStart, onDrop, onSelect, openOptions])
 
   const itemStyle = useAnimatedStyle(() => {
     const from = dragIndex.get()
@@ -165,7 +172,7 @@ function RailItem({
         accessibilityState={{ selected: active }}
         accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}>
         <Animated.View style={[styles.pill, { backgroundColor: colors.sidebarText }, pillStyle]} />
-        <View>
+        <View ref={setTile} collapsable={false}>
           <Animated.View style={[styles.tile, { backgroundColor: colors.backgroundElement }, tileStyle]}>
             <ChannelAvatar login={login} uri={channel.profileImageUrl} size={CHANNEL_ICON_SIZE} style={styles.square} />
           </Animated.View>
@@ -245,7 +252,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
               index={index}
               count={channels.length}
               active={channel.login === activeChannelLogin}
-              unread={Boolean(activity?.unread)}
+              unread={Boolean(activity?.unread) && channel.unreadIndicators !== false}
               mentions={activity?.mentions ?? 0}
               live={Boolean(meta.live[channel.login])}
               dragIndex={dragIndex}

@@ -15,7 +15,7 @@ import {
   type CardStatus,
 } from '@/components/cards/card-parts'
 import { renderInline } from '@/components/chat/chat-message-row'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -290,92 +290,94 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   return (
     <Sheet visible={target !== null} onClose={onClose} maxHeight="90%" background={banner}>
       {page === 'main' ? (
-        <ScrollView style={styles.scroll} contentContainerStyle={styles.main} bounces={false}>
-          <View style={styles.header}>
-            <View style={styles.identity}>
-              {profile?.profileImageUrl ? (
-                <Image
-                  source={profile.profileImageUrl}
-                  style={[styles.avatar, { borderColor: colors.background }]}
-                  cachePolicy="memory-disk"
-                  transition={120}
-                />
-              ) : (
-                <View
-                  style={[
-                    styles.avatar,
-                    styles.avatarFallback,
-                    { borderColor: colors.background, backgroundColor: colors.backgroundSelected },
-                  ]}>
-                  <Text style={[styles.avatarInitials, { color: colors.text }]}>
-                    {displayName.slice(0, 2).toUpperCase()}
-                  </Text>
+        <SheetScrollable>
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.main} bounces={false}>
+            <View style={styles.header}>
+              <View style={styles.identity}>
+                {profile?.profileImageUrl ? (
+                  <Image
+                    source={profile.profileImageUrl}
+                    style={[styles.avatar, { borderColor: colors.background }]}
+                    cachePolicy="memory-disk"
+                    transition={120}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatar,
+                      styles.avatarFallback,
+                      { borderColor: colors.background, backgroundColor: colors.backgroundSelected },
+                    ]}>
+                    <Text style={[styles.avatarInitials, { color: colors.text }]}>
+                      {displayName.slice(0, 2).toUpperCase()}
+                    </Text>
+                  </View>
+                )}
+                <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                  {displayName}
+                </Text>
+              </View>
+              <View style={styles.headerActions}>
+                <CircleButton icon="search" label="Messages from this user" onPress={() => setPage('messages')} />
+                <CircleButton icon="more" label="More options" onPress={() => setPage('more')} />
+              </View>
+            </View>
+
+            {card.profileError && !profile ? (
+              <View style={styles.errorBlock}>
+                <StatusNote status={{ tone: 'error', text: card.profileError }} />
+                <CardButton label="Try again" icon="refresh" onPress={card.reload} />
+              </View>
+            ) : (
+              <>
+                {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
+                <View style={styles.pair}>
+                  <InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} style={styles.half} />
+                  <InfoTile label="Subscription" value={subscriptionLabel(card)} style={styles.half} />
                 </View>
-              )}
-              <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-                {displayName}
-              </Text>
-            </View>
-            <View style={styles.headerActions}>
-              <CircleButton icon="search" label="Messages from this user" onPress={() => setPage('messages')} />
-              <CircleButton icon="more" label="More options" onPress={() => setPage('more')} />
-            </View>
-          </View>
+              </>
+            )}
 
-          {card.profileError && !profile ? (
-            <View style={styles.errorBlock}>
-              <StatusNote status={{ tone: 'error', text: card.profileError }} />
-              <CardButton label="Try again" icon="refresh" onPress={card.reload} />
-            </View>
-          ) : (
-            <>
-              {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
-              <View style={styles.pair}>
-                <InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} style={styles.half} />
-                <InfoTile label="Subscription" value={subscriptionLabel(card)} style={styles.half} />
+            {status ? <StatusNote status={status} /> : null}
+
+            {access.canBan ? (
+              <View style={styles.section}>
+                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Moderation actions</Text>
+                <CardButton
+                  label="Timeout user"
+                  icon="timer"
+                  trailing="chevronRight"
+                  pending={pending === 'timeout'}
+                  onPress={() => setPage('timeout')}
+                />
+                <View style={styles.pair}>
+                  <CardButton
+                    label="Ban user"
+                    icon="ban"
+                    destructive
+                    pending={pending === 'ban'}
+                    onPress={confirmBan}
+                    style={styles.half}
+                  />
+                  <CardButton
+                    label="Pardon user"
+                    icon="pardon"
+                    pending={pending === 'pardon'}
+                    onPress={pardon}
+                    style={styles.half}
+                  />
+                </View>
               </View>
-            </>
-          )}
-
-          {status ? <StatusNote status={status} /> : null}
-
-          {access.canBan ? (
-            <View style={styles.section}>
-              <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Moderation actions</Text>
-              <CardButton
-                label="Timeout user"
-                icon="timer"
-                trailing="chevronRight"
-                pending={pending === 'timeout'}
-                onPress={() => setPage('timeout')}
+            ) : access.needsReauth ? (
+              <StatusNote
+                status={{
+                  tone: 'info',
+                  text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
+                }}
               />
-              <View style={styles.pair}>
-                <CardButton
-                  label="Ban user"
-                  icon="ban"
-                  destructive
-                  pending={pending === 'ban'}
-                  onPress={confirmBan}
-                  style={styles.half}
-                />
-                <CardButton
-                  label="Pardon user"
-                  icon="pardon"
-                  pending={pending === 'pardon'}
-                  onPress={pardon}
-                  style={styles.half}
-                />
-              </View>
-            </View>
-          ) : access.needsReauth ? (
-            <StatusNote
-              status={{
-                tone: 'info',
-                text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
-              }}
-            />
-          ) : null}
-        </ScrollView>
+            ) : null}
+          </ScrollView>
+        </SheetScrollable>
       ) : null}
 
       {page === 'timeout' ? (
@@ -459,36 +461,38 @@ function UserMessages({
           />
         </View>
       ) : null}
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.messageList}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag">
-        {filtered.length === 0 ? (
-          <Text style={[styles.empty, { color: colors.textSecondary }]}>
-            {rows.length === 0
-              ? `${displayName} hasn't said anything in the loaded chat history.`
-              : 'No messages match that search.'}
-          </Text>
-        ) : (
-          filtered.map((row) => (
-            <View
-              key={row.id}
-              style={[
-                styles.message,
-                { backgroundColor: colors.backgroundElement },
-                row.deleted && styles.deleted,
-              ]}>
-              <Text style={[styles.messageText, { color: colors.chatMessage }]}>
-                <Text style={[styles.messageTime, { color: colors.chatTimestamp }]}>
-                  {formatTime(row.message.receivedAt)}{' '}
+      <SheetScrollable>
+        <ScrollView
+          style={styles.scroll}
+          contentContainerStyle={styles.messageList}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag">
+          {filtered.length === 0 ? (
+            <Text style={[styles.empty, { color: colors.textSecondary }]}>
+              {rows.length === 0
+                ? `${displayName} hasn't said anything in the loaded chat history.`
+                : 'No messages match that search.'}
+            </Text>
+          ) : (
+            filtered.map((row) => (
+              <View
+                key={row.id}
+                style={[
+                  styles.message,
+                  { backgroundColor: colors.backgroundElement },
+                  row.deleted && styles.deleted,
+                ]}>
+                <Text style={[styles.messageText, { color: colors.chatMessage }]}>
+                  <Text style={[styles.messageTime, { color: colors.chatTimestamp }]}>
+                    {formatTime(row.message.receivedAt)}{' '}
+                  </Text>
+                  {renderInline(row.tokens, colors)}
                 </Text>
-                {renderInline(row.tokens, colors)}
-              </Text>
-            </View>
-          ))
-        )}
-      </ScrollView>
+              </View>
+            ))
+          )}
+        </ScrollView>
+      </SheetScrollable>
     </View>
   )
 }

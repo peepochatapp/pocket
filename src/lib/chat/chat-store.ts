@@ -279,6 +279,12 @@ class ChatStore {
   setActiveChannel(login: string) {
     const normalized = normalizeChannelLogin(login)
     this.activeChannel = normalized
+    this.markRead(normalized)
+  }
+
+  /** Clears the channel's unread dot and mention count. */
+  markRead(login: string) {
+    const normalized = normalizeChannelLogin(login)
     if (this.meta.activity[normalized]?.unread || this.meta.activity[normalized]?.mentions) {
       this.updateMeta({
         activity: {
