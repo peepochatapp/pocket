@@ -1,15 +1,27 @@
 import { Image } from 'expo-image'
 import { memo, type ReactNode } from 'react'
-import { Linking, StyleSheet, Text, View } from 'react-native'
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon } from '@/components/ui/icon'
 import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import type { ChatMessageRow, ChatNoticeRow, ChatRow } from '@/lib/chat/chat-store'
 import type { MessageToken } from '@/lib/chat/message-tokens'
+import {
+  userTargetFromLogin,
+  userTargetFromMessage,
+  type UserCardTarget,
+} from '@/lib/chat/user-card'
 import { readableUsernameColor } from '@/lib/chat/username-color'
+import type { EmoteEntry } from '@/lib/emotes/emotes'
 
-type RowProps = {
+/** Taps on names, mentions and emotes. Keep these stable; rows are memoized. */
+export type ChatPressHandlers = {
+  onUserPress?: (target: UserCardTarget) => void
+  onEmotePress?: (emote: EmoteEntry) => void
+}
+
+type RowProps = ChatPressHandlers & {
   row: ChatRow
   colors: ThemeColors
   onLongPress?: (row: ChatMessageRow) => void
@@ -29,7 +41,12 @@ function openLink(url: string) {
  * one string; emotes become inline views. Keeping a message to one text node
  * (instead of one per word) is what keeps long lists cheap to lay out.
  */
-function renderInline(tokens: MessageToken[], colors: ThemeColors): ReactNode[] {
+export function renderInline(
+  tokens: MessageToken[],
+  colors: ThemeColors,
+  handlers: ChatPressHandlers & { onLongPress?: () => void } = {}
+): ReactNode[] {
+  const { onUserPress, onEmotePress, onLongPress } = handlers
   const children: ReactNode[] = []
   let text = ''
 
@@ -50,7 +67,12 @@ function renderInline(tokens: MessageToken[], colors: ThemeColors): ReactNode[] 
         text += space
         flush()
         children.push(
-          <Text key={index} style={styles.mention}>
+          <Text
+            key={index}
+            style={styles.mention}
+            onPress={onUserPress ? () => onUserPress(userTargetFromLogin(token.login)) : undefined}
+            onLongPress={onLongPress}
+            suppressHighlighting>
             {token.text}
           </Text>
         )
@@ -63,6 +85,7 @@ function renderInline(tokens: MessageToken[], colors: ThemeColors): ReactNode[] 
             key={index}
             style={[styles.link, { color: colors.chatLink }]}
             onPress={() => openLink(token.url)}
+            onLongPress={onLongPress}
             suppressHighlighting>
             {token.text}
           </Text>
@@ -72,9 +95,21 @@ function renderInline(tokens: MessageToken[], colors: ThemeColors): ReactNode[] 
         text += space
         flush()
         children.push(
-          <View key={index} style={styles.inlineEmote}>
-            <EmoteImage emote={token.emote} overlays={token.overlays} />
-          </View>
+          onEmotePress ? (
+            <Pressable
+              key={index}
+              style={styles.inlineEmote}
+              onPress={() => onEmotePress(token.emote)}
+              onLongPress={onLongPress}
+              accessibilityRole="button"
+              accessibilityLabel={token.emote.code}>
+              <EmoteImage emote={token.emote} overlays={token.overlays} />
+            </Pressable>
+          ) : (
+            <View key={index} style={styles.inlineEmote}>
+              <EmoteImage emote={token.emote} overlays={token.overlays} />
+            </View>
+          )
         )
         break
     }
@@ -87,12 +122,11 @@ function MessageRow({
   row,
   colors,
   onLongPress,
-}: {
-  row: ChatMessageRow
-  colors: ThemeColors
-  onLongPress?: (row: ChatMessageRow) => void
-}) {
+  onUserPress,
+  onEmotePress,
+}: RowProps & { row: ChatMessageRow }) {
   const { message } = row
+  const longPress = onLongPress ? () => onLongPress(row) : undefined
   const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
   const isAction = message.flags.isAction
 
@@ -103,14 +137,27 @@ function MessageRow({
           <Icon name="reply" size={13} color={colors.chatTimestamp} />
           <Text style={[styles.replyText, { color: colors.chatTimestamp }]} numberOfLines={1}>
             Replying to{' '}
-            <Text style={styles.replyName}>@{message.reply.parentDisplayName}</Text>:{' '}
+            <Text
+              style={styles.replyName}
+              onPress={
+                onUserPress && message.reply
+                  ? () =>
+                      onUserPress(
+                        userTargetFromLogin(message.reply!.parentUserName, message.reply!.parentDisplayName)
+                      )
+                  : undefined
+              }
+              suppressHighlighting>
+              @{message.reply.parentDisplayName}
+            </Text>
+            :{' '}
             {message.reply.parentBody}
           </Text>
         </View>
       ) : null}
       <Text
         style={[styles.message, { color: isAction ? nameColor : colors.chatMessage }, isAction && styles.italic]}
-        onLongPress={onLongPress ? () => onLongPress(row) : undefined}
+        onLongPress={longPress}
         suppressHighlighting>
         <Text style={[styles.timestamp, { color: colors.chatTimestamp }]}>
           {formatTimestamp(message.receivedAt)}{' '}
@@ -126,9 +173,15 @@ function MessageRow({
             />
           </View>
         ))}
-        <Text style={[styles.name, { color: nameColor }]}>{message.displayName}</Text>
+        <Text
+          style={[styles.name, { color: nameColor }]}
+          onPress={onUserPress ? () => onUserPress(userTargetFromMessage(message)) : undefined}
+          onLongPress={longPress}
+          suppressHighlighting>
+          {message.displayName}
+        </Text>
         {isAction ? ' ' : <Text style={{ color: colors.chatColon }}>: </Text>}
-        {renderInline(row.tokens, colors)}
+        {renderInline(row.tokens, colors, { onUserPress, onEmotePress, onLongPress: longPress })}
       </Text>
     </>
   )
@@ -160,7 +213,12 @@ function MessageRow({
   )
 }
 
-function NoticeRow({ row, colors }: { row: ChatNoticeRow; colors: ThemeColors }) {
+function NoticeRow({
+  row,
+  colors,
+  onUserPress,
+  onEmotePress,
+}: ChatPressHandlers & { row: ChatNoticeRow; colors: ThemeColors }) {
   const { message } = row
   const accent =
     message.event === 'subscription'
@@ -183,17 +241,31 @@ function NoticeRow({ row, colors }: { row: ChatNoticeRow; colors: ThemeColors })
     <View style={[styles.row, styles.highlight, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
       <Text style={[styles.highlightHeadline, { color: colors.chatMessage }]}>{message.headline}</Text>
       {row.tokens.length > 0 ? (
-        <Text style={[styles.message, { color: colors.chatMessage }]}>{renderInline(row.tokens, colors)}</Text>
+        <Text style={[styles.message, { color: colors.chatMessage }]}>
+          {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+        </Text>
       ) : null}
     </View>
   )
 }
 
-export const ChatRowView = memo(function ChatRowView({ row, colors, onLongPress }: RowProps) {
+export const ChatRowView = memo(function ChatRowView({
+  row,
+  colors,
+  onLongPress,
+  onUserPress,
+  onEmotePress,
+}: RowProps) {
   return row.kind === 'chat' ? (
-    <MessageRow row={row} colors={colors} onLongPress={onLongPress} />
+    <MessageRow
+      row={row}
+      colors={colors}
+      onLongPress={onLongPress}
+      onUserPress={onUserPress}
+      onEmotePress={onEmotePress}
+    />
   ) : (
-    <NoticeRow row={row} colors={colors} />
+    <NoticeRow row={row} colors={colors} onUserPress={onUserPress} onEmotePress={onEmotePress} />
   )
 })
 

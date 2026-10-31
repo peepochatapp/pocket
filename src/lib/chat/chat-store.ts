@@ -9,6 +9,7 @@ import {
   type EmoteEntry,
   type ProviderEmotes,
 } from '@/lib/emotes/emotes'
+import type { SelfChannelRole } from '@/lib/chat/moderation'
 import type { TwitchAccount } from '@/lib/peepochat/config'
 import {
   fetchChannelBadges,
@@ -71,6 +72,8 @@ export type ChatMeta = {
   hasConnected: boolean
   activity: Record<string, ChannelActivity>
   live: Record<string, TwitchLiveStream>
+  /** The signed-in user's role in each channel, once Twitch has told us. */
+  roles: Record<string, SelfChannelRole>
 }
 
 type Room = {
@@ -156,6 +159,7 @@ class ChatStore {
     hasConnected: false,
     activity: {},
     live: {},
+    roles: {},
   }
   private metaDirty = false
   private metaListeners = new Set<() => void>()
@@ -201,6 +205,7 @@ class ChatStore {
     if (token !== this.senderToken) {
       this.senderToken = token
       this.sender?.close()
+      if (Object.keys(this.meta.roles).length > 0) this.updateMeta({ roles: {} })
       if (account && token) {
         this.sender?.openSendSession({ accessToken: token, nick: account.login })
       }
@@ -240,14 +245,17 @@ class ChatStore {
     if (same) return
 
     const removed = this.channels.filter((login) => !next.includes(login))
+    const added = next.filter((login) => !this.channels.includes(login))
     this.channels = next
+    if (added.length > 0 && this.sender?.isConnected) this.sender.probeSendStatus(added)
 
     for (const login of removed) {
       this.rooms.delete(login)
-      if (this.meta.activity[login] || this.meta.live[login]) {
+      if (this.meta.activity[login] || this.meta.live[login] || this.meta.roles[login]) {
         const { [login]: _activity, ...activity } = this.meta.activity
         const { [login]: _live, ...live } = this.meta.live
-        this.updateMeta({ activity, live })
+        const { [login]: _role, ...roles } = this.meta.roles
+        this.updateMeta({ activity, live, roles })
       }
     }
 
@@ -364,6 +372,21 @@ class ChatStore {
     }
   }
 
+  getRoomId(login: string): string | null {
+    return this.rooms.get(normalizeChannelLogin(login))?.roomId ?? null
+  }
+
+  /** A user's messages still held in a channel's buffer, newest first. */
+  getUserRows(channelLogin: string, userLogin: string): ChatMessageRow[] {
+    const room = this.rooms.get(normalizeChannelLogin(channelLogin))
+    if (!room) return []
+    const target = userLogin.toLowerCase()
+    // Pending rows are oldest first and haven't been flushed yet.
+    return [...[...room.pending].reverse(), ...room.rows].filter(
+      (row): row is ChatMessageRow => row.kind === 'chat' && row.message.userName.toLowerCase() === target
+    )
+  }
+
   getEmoteCatalog(login: string): EmoteCatalog | null {
     return this.rooms.get(normalizeChannelLogin(login))?.catalog ?? this.globalCatalog
   }
@@ -466,10 +489,29 @@ class ChatStore {
   }
 
   private handleSenderEvent(event: TwitchChatEvent) {
-    // The sender only matters when Twitch rejects something we sent
-    // (slow mode, bans, rate limits); surface those in the channel.
-    if (event.type === 'system' && event.message.channel) {
-      this.pushNotice(normalizeChannelLogin(event.message.channel), event.message)
+    switch (event.type) {
+      case 'connected':
+        // Briefly join each channel so Twitch reports whether we're a mod there.
+        this.sender?.probeSendStatus(this.channels)
+        break
+      case 'self-state': {
+        const login = normalizeChannelLogin(event.state.channel)
+        const current = this.meta.roles[login]
+        const next = { isBroadcaster: event.state.isBroadcaster, isModerator: event.state.isModerator }
+        if (current?.isBroadcaster !== next.isBroadcaster || current?.isModerator !== next.isModerator) {
+          this.updateMeta({ roles: { ...this.meta.roles, [login]: next } })
+        }
+        break
+      }
+      case 'system':
+        // Twitch rejected something we sent (slow mode, bans, rate limits);
+        // surface it in the channel.
+        if (event.message.channel) {
+          this.pushNotice(normalizeChannelLogin(event.message.channel), event.message)
+        }
+        break
+      default:
+        break
     }
   }
 

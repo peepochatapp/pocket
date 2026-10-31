@@ -15,12 +15,14 @@ import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller
 import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
+import { UserCardSheet } from '@/components/cards/user-card-sheet'
 import {
   ChatComposer,
   type ChatComposerHandle,
   type ComposerReply,
 } from '@/components/chat/chat-composer'
-import { ChatRowView } from '@/components/chat/chat-message-row'
+import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { Icon } from '@/components/ui/icon'
 import { Sheet } from '@/components/ui/sheet'
@@ -29,6 +31,8 @@ import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme
 import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
+import type { UserCardTarget } from '@/lib/chat/user-card'
+import type { EmoteEntry } from '@/lib/emotes/emotes'
 
 // How far from the newest message the user can drift before chat pauses.
 const PAUSE_OFFSET = 48
@@ -46,7 +50,9 @@ function ChatMessages({
   channelLogin,
   colors,
   onLongPress,
-}: {
+  onUserPress,
+  onEmotePress,
+}: ChatPressHandlers & {
   channelLogin: string
   colors: ThemeColors
   onLongPress: (row: ChatMessageRow) => void
@@ -84,9 +90,15 @@ function ChatMessages({
 
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
-      <ChatRowView row={item} colors={colors} onLongPress={onLongPress} />
+      <ChatRowView
+        row={item}
+        colors={colors}
+        onLongPress={onLongPress}
+        onUserPress={onUserPress}
+        onEmotePress={onEmotePress}
+      />
     ),
-    [colors, onLongPress]
+    [colors, onLongPress, onUserPress, onEmotePress]
   )
 
   return (
@@ -191,17 +203,25 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const [reply, setReply] = useState<ComposerReply | null>(null)
   const [selected, setSelected] = useState<ChatMessageRow | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
+  const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
   const [replyChannel, setReplyChannel] = useState(channelLogin)
 
   // A reply only makes sense in the channel it was started in.
   if (replyChannel !== channelLogin) {
     setReplyChannel(channelLogin)
     setReply(null)
+    setUserCard(null)
+    setEmoteCard(null)
   }
 
   const handleLongPress = useCallback((row: ChatMessageRow) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     setSelected(row)
+  }, [])
+
+  const handleMention = useCallback((displayName: string) => {
+    composerRef.current?.insert(`@${displayName}`)
   }, [])
 
   const handleSend = useCallback(
@@ -257,6 +277,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         channelLogin={channelLogin}
         colors={colors}
         onLongPress={handleLongPress}
+        onUserPress={setUserCard}
+        onEmotePress={setEmoteCard}
       />
       <ChatComposer
         ref={composerRef}
@@ -279,6 +301,14 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         ) : null}
         <SheetMenu items={actions} onSelect={handleAction} />
       </Sheet>
+
+      <UserCardSheet
+        target={userCard}
+        channelLogin={channelLogin}
+        onClose={() => setUserCard(null)}
+        onMention={canSend ? handleMention : undefined}
+      />
+      <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
 
       <EmotePicker
         visible={pickerOpen}

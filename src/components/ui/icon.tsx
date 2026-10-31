@@ -19,6 +19,18 @@ const ICONS = {
   refresh: { ios: 'arrow.triangle.2.circlepath', android: 'sync', web: 'sync' },
   sortAlpha: { ios: 'textformat', android: 'sort_by_alpha', web: 'sort_by_alpha' },
   clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
+  timer: { ios: 'timer', android: 'timer', web: 'timer' },
+  ban: { ios: 'nosign', android: 'block', web: 'block' },
+  pardon: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
+  chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
+  mention: { ios: 'at', android: 'alternate_email', web: 'alternate_email' },
+  addMod: { ios: 'shield', android: 'add_moderator', web: 'add_moderator' },
+  removeMod: { ios: 'shield.slash', android: 'remove_moderator', web: 'remove_moderator' },
+  vip: { ios: 'diamond', android: 'diamond', web: 'diamond' },
+  person: { ios: 'person.crop.square', android: 'account_box', web: 'account_box' },
+  logs: { ios: 'scroll', android: 'receipt_long', web: 'receipt_long' },
+  id: { ios: 'number', android: 'tag', web: 'tag' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

@@ -388,3 +388,121 @@ export async function fetchUserEmotes(
   }
   return emotes
 }
+
+/** Twitch puts a readable reason in `message`; prefer it over our fallback. */
+async function throwHelixError(response: Response, fallback: string): Promise<never> {
+  let message = fallback
+  try {
+    const payload = (await response.json()) as { message?: string }
+    if (payload.message?.trim()) message = payload.message.trim()
+  } catch {
+    // Keep the fallback when the body isn't JSON.
+  }
+  throw new TwitchApiError(message, response.status)
+}
+
+export async function fetchTwitchUsersById(
+  ids: string[],
+  accessToken: string,
+  clientId: string
+): Promise<TwitchUser[]> {
+  const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
+  if (unique.length === 0) return []
+  const params = new URLSearchParams()
+  for (const id of unique) params.append('id', id)
+  const payload = await helixGet<{ data?: TwitchUserPayload[] }>(
+    `users?${params.toString()}`,
+    accessToken,
+    clientId,
+    'Could not load Twitch user.'
+  )
+  return (payload.data ?? []).map(parseTwitchUser)
+}
+
+type ModerationAuth = {
+  broadcasterId: string
+  userId: string
+  accessToken: string
+  clientId: string
+}
+
+/** Bans a user, or times them out when `durationSeconds` is set. */
+export async function banTwitchUser({
+  broadcasterId,
+  moderatorId,
+  userId,
+  accessToken,
+  clientId,
+  durationSeconds,
+  reason,
+}: ModerationAuth & { moderatorId: string; durationSeconds?: number; reason?: string }) {
+  const params = new URLSearchParams({ broadcaster_id: broadcasterId, moderator_id: moderatorId })
+  const data: { user_id: string; duration?: number; reason?: string } = { user_id: userId }
+  if (durationSeconds && durationSeconds > 0) data.duration = Math.floor(durationSeconds)
+  if (reason?.trim()) data.reason = reason.trim()
+
+  const response = await fetch(`https://api.twitch.tv/helix/moderation/bans?${params.toString()}`, {
+    method: 'POST',
+    headers: { ...helixHeaders(accessToken, clientId), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ data }),
+  })
+  if (!response.ok) {
+    await throwHelixError(response, durationSeconds ? 'Could not time out user.' : 'Could not ban user.')
+  }
+}
+
+/** Lifts a ban or timeout. */
+export async function unbanTwitchUser({
+  broadcasterId,
+  moderatorId,
+  userId,
+  accessToken,
+  clientId,
+}: ModerationAuth & { moderatorId: string }) {
+  const params = new URLSearchParams({
+    broadcaster_id: broadcasterId,
+    moderator_id: moderatorId,
+    user_id: userId,
+  })
+  const response = await fetch(`https://api.twitch.tv/helix/moderation/bans?${params.toString()}`, {
+    method: 'DELETE',
+    headers: helixHeaders(accessToken, clientId),
+  })
+  if (!response.ok) {
+    await throwHelixError(response, 'Could not pardon user.')
+  }
+}
+
+export async function setTwitchModerator({
+  broadcasterId,
+  userId,
+  accessToken,
+  clientId,
+  moderator,
+}: ModerationAuth & { moderator: boolean }) {
+  const params = new URLSearchParams({ broadcaster_id: broadcasterId, user_id: userId })
+  const response = await fetch(`https://api.twitch.tv/helix/moderation/moderators?${params.toString()}`, {
+    method: moderator ? 'POST' : 'DELETE',
+    headers: helixHeaders(accessToken, clientId),
+  })
+  if (!response.ok) {
+    await throwHelixError(response, moderator ? 'Could not add moderator.' : 'Could not remove moderator.')
+  }
+}
+
+export async function setTwitchVip({
+  broadcasterId,
+  userId,
+  accessToken,
+  clientId,
+  vip,
+}: ModerationAuth & { vip: boolean }) {
+  const params = new URLSearchParams({ broadcaster_id: broadcasterId, user_id: userId })
+  const response = await fetch(`https://api.twitch.tv/helix/channels/vips?${params.toString()}`, {
+    method: vip ? 'POST' : 'DELETE',
+    headers: helixHeaders(accessToken, clientId),
+  })
+  if (!response.ok) {
+    await throwHelixError(response, vip ? 'Could not add VIP.' : 'Could not remove VIP.')
+  }
+}
