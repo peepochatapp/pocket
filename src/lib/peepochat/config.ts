@@ -13,7 +13,6 @@ export const twitchAccountSchema = z.object({
   profileImageUrl: z.string(),
   bannerImageUrl: z.string(),
   accessToken: z.string(),
-  refreshToken: z.string().nullable().default(null),
   clientId: z.string(),
   scopes: z.array(z.string()).default([]),
 })

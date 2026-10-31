@@ -3,33 +3,14 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Radius, Spacing, Fonts } from '@/constants/theme'
-import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
+import { useTwitchSignIn } from '@/hooks/twitch/use-twitch-sign-in'
 import { useTheme } from '@/hooks/use-theme'
-import {
-  isTwitchOAuthConfigured,
-  openTwitchDeviceVerification,
-} from '@/lib/twitch/twitch-oauth'
 
 export function SignInScreen() {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const {
-    signIn,
-    cancelSignIn,
-    isAuthenticating,
-    deviceAuth,
-    error,
-    isHydrating,
-  } = useTwitchAuth()
-  const configured = isTwitchOAuthConfigured()
-
-  if (isHydrating) {
-    return (
-      <View style={[styles.centered, { backgroundColor: colors.chatBackground }]}>
-        <ActivityIndicator color={colors.primary} />
-      </View>
-    )
-  }
+  const { signIn, status, error } = useTwitchSignIn()
+  const busy = status !== 'idle'
 
   return (
     <View
@@ -53,84 +34,34 @@ export function SignInScreen() {
       </View>
 
       <View style={styles.actions}>
-        {deviceAuth ? (
-          <View
-            style={[
-              styles.deviceCard,
-              {
-                backgroundColor: colors.background,
-                borderColor: colors.chromeButtonBorder,
-              },
-            ]}>
-            <Text style={[styles.deviceLabel, { color: colors.textSecondary }]}>
-              Enter this code on Twitch
+        <Pressable
+          onPress={() => {
+            void signIn()
+          }}
+          disabled={busy}
+          style={({ pressed }) => [
+            styles.button,
+            {
+              backgroundColor: colors.shineBase,
+              borderColor: colors.shine,
+              experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+              opacity: pressed || busy ? 0.75 : 1,
+            },
+          ]}>
+          {busy ? (
+            <ActivityIndicator color={colors.primaryForeground} />
+          ) : (
+            <Text style={[styles.buttonLabel, { color: colors.primaryForeground }]}>
+              Sign in with Twitch
             </Text>
-            <Text style={[styles.deviceCode, { color: colors.text }]}>
-              {deviceAuth.userCode}
-            </Text>
-            <Text style={[styles.deviceHint, { color: colors.textSecondary }]}>
-              Waiting for approval in your browser…
-            </Text>
-            <Pressable
-              onPress={() => {
-                void openTwitchDeviceVerification(deviceAuth.verificationUri)
-              }}
-              style={({ pressed }) => [
-                styles.secondaryButton,
-                {
-                  borderColor: colors.border,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}>
-              <Text style={[styles.secondaryLabel, { color: colors.text }]}>
-                Open Twitch again
-              </Text>
-            </Pressable>
-            <Pressable onPress={cancelSignIn} style={styles.cancel}>
-              <Text style={[styles.cancelLabel, { color: colors.destructive }]}>
-                Cancel
-              </Text>
-            </Pressable>
-          </View>
-        ) : (
-          <Pressable
-            onPress={() => {
-              void signIn()
-            }}
-            disabled={isAuthenticating || !configured}
-            style={({ pressed }) => [
-              styles.button,
-              {
-                backgroundColor: colors.shineBase,
-                borderColor: colors.shine,
-                experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-                opacity: pressed || isAuthenticating || !configured ? 0.75 : 1,
-              },
-            ]}>
-            {isAuthenticating ? (
-              <ActivityIndicator color={colors.primaryForeground} />
-            ) : (
-              <Text
-                style={[
-                  styles.buttonLabel,
-                  { color: colors.primaryForeground },
-                ]}>
-                Sign in with Twitch
-              </Text>
-            )}
-          </Pressable>
-        )}
+          )}
+        </Pressable>
 
-        {!configured ? (
-          <Text style={[styles.hint, { color: colors.destructive }]}>
-            Set EXPO_PUBLIC_TWITCH_CLIENT_ID to enable login.
-          </Text>
-        ) : (
-          <Text style={[styles.hint, { color: colors.textSecondary }]}>
-            You’ll approve Pocket on twitch.tv with a short code. Nothing is
-            stored except on this device.
-          </Text>
-        )}
+        <Text style={[styles.hint, { color: colors.textSecondary }]}>
+          {status === 'finishing'
+            ? 'Signing you in…'
+            : 'Pocket signs in through Peepochat, so Twitch will ask you to authorize Peepochat. Nothing is stored except on this device.'}
+        </Text>
 
         {error ? (
           <Text style={[styles.error, { color: colors.destructive }]}>
@@ -147,11 +78,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingHorizontal: Spacing.four,
     justifyContent: 'space-between',
-  },
-  centered: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   hero: {
     gap: Spacing.two,
@@ -188,46 +114,6 @@ const styles = StyleSheet.create({
   buttonLabel: {
     fontSize: 16,
     fontFamily: Fonts.bold,
-  },
-  deviceCard: {
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.lg,
-    padding: Spacing.four,
-    gap: Spacing.two,
-    alignItems: 'center',
-  },
-  deviceLabel: {
-    fontSize: 13,
-    fontFamily: Fonts.semiBold,
-  },
-  deviceCode: {
-    fontSize: 36,
-    fontFamily: Fonts.extraBold,
-    letterSpacing: 4,
-    fontVariant: ['tabular-nums'],
-  },
-  deviceHint: {
-    fontSize: 13,
-    textAlign: 'center',
-    fontFamily: Fonts.regular,
-  },
-  secondaryButton: {
-    marginTop: Spacing.two,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-  },
-  secondaryLabel: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
-  },
-  cancel: {
-    paddingVertical: Spacing.two,
-  },
-  cancelLabel: {
-    fontFamily: Fonts.semiBold,
-    fontSize: 14,
   },
   hint: {
     fontSize: 12,

@@ -27,7 +27,8 @@ import {
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 const ACCESS_TOKEN_KEY = 'twitch_access_token'
-const REFRESH_TOKEN_KEY = 'twitch_refresh_token'
+// Left over from the device code login, which could refresh tokens.
+const LEGACY_REFRESH_TOKEN_KEY = 'twitch_refresh_token'
 const SAVE_DEBOUNCE_MS = 250
 
 type PeepochatContextValue = {
@@ -62,17 +63,17 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     let cancelled = false
 
     void (async () => {
-      const [stored, token, refreshToken] = await Promise.all([
+      const [stored, token] = await Promise.all([
         getJsonItem<unknown>(PEEPOCHAT_POCKET_STORAGE_KEY),
         getSecureItem(ACCESS_TOKEN_KEY),
-        getSecureItem(REFRESH_TOKEN_KEY),
+        setSecureItem(LEGACY_REFRESH_TOKEN_KEY, null),
       ])
       if (cancelled) return
 
       const parsed = parseAppConfig(stored) ?? createDefaultConfig()
       parsed.twitch.account =
         parsed.twitch.account && token
-          ? { ...parsed.twitch.account, accessToken: token, refreshToken }
+          ? { ...parsed.twitch.account, accessToken: token }
           : null
 
       hydrated.current = true
@@ -95,9 +96,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
         updatedAt: new Date().toISOString(),
         twitch: {
           ...config.twitch,
-          account: account
-            ? { ...account, accessToken: '', refreshToken: null }
-            : null,
+          account: account ? { ...account, accessToken: '' } : null,
         },
       } satisfies AppConfig)
     }, SAVE_DEBOUNCE_MS)
@@ -105,10 +104,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
   }, [config])
 
   const setAccount = useCallback(async (account: TwitchAccount | null) => {
-    await Promise.all([
-      setSecureItem(ACCESS_TOKEN_KEY, account?.accessToken || null),
-      setSecureItem(REFRESH_TOKEN_KEY, account?.accessToken ? account.refreshToken : null),
-    ])
+    await setSecureItem(ACCESS_TOKEN_KEY, account?.accessToken || null)
     setConfig((prev) => withTwitch(prev, { account }))
   }, [])
 
