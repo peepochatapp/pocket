@@ -23,6 +23,8 @@ type Props = {
   fill?: boolean
   /** Runs once the sheet has finished animating out. */
   onDismissed?: () => void
+  /** Drawn behind the grabber and content, clipped to the sheet's corners. */
+  background?: ReactNode
 }
 
 const OPEN_MS = 260
@@ -36,6 +38,7 @@ export function Sheet({
   maxHeight = '70%',
   fill = false,
   onDismissed,
+  background,
 }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
@@ -113,6 +116,11 @@ export function Sheet({
             },
             panelStyle,
           ]}>
+          {background ? (
+            <View style={styles.background} pointerEvents="none">
+              {background}
+            </View>
+          ) : null}
           <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
           {children}
         </Animated.View>
@@ -135,6 +143,13 @@ const styles = StyleSheet.create({
     borderWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 0,
     paddingTop: Spacing.two,
+    overflow: 'hidden',
+  },
+  background: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
   grabber: {
     alignSelf: 'center',

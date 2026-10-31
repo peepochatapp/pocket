@@ -10,6 +10,10 @@ export const TWITCH_OAUTH_SCOPES = [
   'chat:read',
   'chat:edit',
   'user:read:follows',
+  // User card moderation: ban/timeout/pardon, and mod/VIP for broadcasters.
+  'moderator:manage:banned_users',
+  'channel:manage:moderators',
+  'channel:manage:vips',
 ] as const
 
 export type TwitchOAuthResult = {

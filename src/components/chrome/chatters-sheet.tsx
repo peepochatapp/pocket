@@ -1,11 +1,13 @@
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
+import { UserCardSheet } from '@/components/cards/user-card-sheet'
 import { Icon } from '@/components/ui/icon'
 import { Sheet } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChannelChatter } from '@/lib/chat/chat-store'
+import type { UserCardTarget } from '@/lib/chat/user-card'
 
 type Sort = 'alpha' | 'recency'
 
@@ -64,11 +66,13 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
   const [shownLogin, setShownLogin] = useState(login)
   const [query, setQuery] = useState('')
   const [sort, setSort] = useState<Sort>('alpha')
+  const [card, setCard] = useState<UserCardTarget | null>(null)
 
   // Keep the list on screen while the sheet animates out.
   if (login && login !== shownLogin) {
     setShownLogin(login)
     setQuery('')
+    setCard(null)
   }
 
   // Only listen to the store while the sheet is open; while it animates out,
@@ -112,9 +116,22 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
           {item.label} <Text style={styles.groupCount}>— {item.count}</Text>
         </Text>
       ) : (
-        <Text style={[styles.chatter, { color: colors.text }]} numberOfLines={1}>
-          {item.chatter.displayName}
-        </Text>
+        <Pressable
+          onPress={() =>
+            setCard({
+              login: item.chatter.login,
+              displayName: item.chatter.displayName,
+              userId: null,
+              isModerator: item.chatter.isModerator,
+              isVip: item.chatter.isVip,
+            })
+          }
+          accessibilityRole="button"
+          style={({ pressed }) => pressed && { backgroundColor: colors.backgroundElement }}>
+          <Text style={[styles.chatter, { color: colors.text }]} numberOfLines={1}>
+            {item.chatter.displayName}
+          </Text>
+        </Pressable>
       ),
     [colors]
   )
@@ -182,6 +199,11 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
           contentContainerStyle={styles.listContent}
         />
       )}
+
+      {/* Rendered inside this sheet so it stacks on top of it (iOS can't show sibling modals). */}
+      {shownLogin ? (
+        <UserCardSheet target={card} channelLogin={shownLogin} onClose={() => setCard(null)} />
+      ) : null}
     </Sheet>
   )
 }
