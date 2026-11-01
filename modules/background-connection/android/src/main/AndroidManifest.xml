@@ -1,0 +1,18 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+  <application>
+    <!--
+      Keeps the process alive so the chat sockets (owned by JS) stay open.
+      remoteMessaging has no daily time limit, unlike dataSync on Android 15+.
+      stopWithTask is false so onTaskRemoved runs when the app is swiped away.
+    -->
+    <service
+      android:name=".BackgroundConnectionService"
+      android:exported="false"
+      android:stopWithTask="false"
+      android:foregroundServiceType="remoteMessaging" />
+  </application>
+</manifest>

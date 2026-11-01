@@ -39,7 +39,6 @@ import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatSession } from '@/hooks/chat/use-chat'
 import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { useTheme } from '@/hooks/use-theme'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
@@ -78,7 +77,6 @@ export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
   const { account, channels, activeChannelLogin } = usePeepochat()
   const { signOut } = useTwitchAuth()
-  useChatSession()
   useRefreshChannelProfiles()
 
   const [sidebarOpen, setSidebarOpen] = useState(false)

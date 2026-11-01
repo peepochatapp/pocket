@@ -205,6 +205,10 @@ export type TwitchChatEvent =
       type: "connected";
     }
   | {
+      /** The socket answered the check `verifyConnection()` started. */
+      type: "verified";
+    }
+  | {
       type: "connection-lost";
       reason: string;
     }
@@ -255,23 +259,51 @@ export type TwitchChatEvent =
 export type TwitchChatEventHandler = (event: TwitchChatEvent) => void;
 const TWITCH_WS_URL = "wss://irc-ws.chat.twitch.tv:443";
 const ANONYMOUS_NICK = `justinfan${Math.floor(10000 + Math.random() * 90000)}`;
-const HEARTBEAT_INTERVAL_MS = 5000;
+const DEFAULT_HEARTBEAT_INTERVAL_MS = 5000;
 const HEARTBEAT_PONG_TIMEOUT_MS = 4000;
+/** How long a PONG may take when checking a socket after the app comes back. */
+const VERIFY_PONG_TIMEOUT_MS = 10_000;
+const CONNECT_TIMEOUT_MS = 15_000;
+/**
+ * A PONG this overdue means we weren't running (process frozen, or no tick
+ * for a while), not that Twitch didn't answer. Longer than the background
+ * service's 15s tick, so a dead socket is still caught while hidden.
+ */
+const FROZEN_AFTER_MS = 60_000;
 const RECONNECT_DELAY_MS = 1000;
+const MAX_RECONNECT_DELAY_MS = 30_000;
+/** How often the client checks its deadlines while JS timers are running. */
+const PUMP_INTERVAL_MS = 1000;
 export type TwitchChatConnectOptions = {
   accessToken?: string;
   nick?: string;
 };
 export type TwitchChatClientMode = "read" | "send";
+/**
+ * One Twitch IRC connection.
+ *
+ * Heartbeats, PONG timeouts and reconnects are deadlines checked by `pump()`
+ * rather than JS timers, because Android pauses JS timers while the app is in
+ * the background. A 1s timer pumps while timers run; in the background the
+ * chat store pumps from the native service's tick and from incoming lines.
+ */
 export class TwitchChatClient {
   private ws: WebSocket | null = null;
   private desiredChannels = new Set<string>();
   private joinedChannels = new Set<string>();
   private connectOptions: TwitchChatConnectOptions = {};
   private handler: TwitchChatEventHandler;
-  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
-  private heartbeatPongTimer: ReturnType<typeof setTimeout> | null = null;
-  private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private pumpTimer: ReturnType<typeof setInterval> | null = null;
+  private heartbeatIntervalMs = DEFAULT_HEARTBEAT_INTERVAL_MS;
+  private lastPingAt = 0;
+  /** When our unanswered PING went out, or null when nothing is outstanding. */
+  private pingSentAt: number | null = null;
+  private pongTimeoutMs = HEARTBEAT_PONG_TIMEOUT_MS;
+  private connectStartedAt = 0;
+  private reconnectAt: number | null = null;
+  private reconnectAttempts = 0;
+  /** A `verifyConnection()` PING is out and nothing has come back yet. */
+  private verifying = false;
   private intentionalClose = false;
   private sessionOpen = false;
   private welcomeReceived = false;
@@ -372,6 +404,22 @@ export class TwitchChatClient {
   get isConnected() {
     return this.ws?.readyState === WebSocket.OPEN;
   }
+  /** Signed in and ready for commands (Twitch sent its welcome). */
+  get isReady() {
+    return this.isConnected && this.welcomeReceived;
+  }
+  /** Checking whether a socket that looks open is really alive. */
+  get isVerifying() {
+    return this.verifying;
+  }
+  /** Wants to be connected, i.e. connected or on its way there. */
+  get isSessionOpen() {
+    return this.sessionOpen && !this.intentionalClose;
+  }
+  /** How often to PING while idle. Long in the background to save battery. */
+  setHeartbeatInterval(ms: number) {
+    this.heartbeatIntervalMs = Math.max(1000, ms);
+  }
   probeSendStatus(channels: string[]) {
     if (
       this.mode !== "send" ||
@@ -425,7 +473,14 @@ export class TwitchChatClient {
   private openWebSocket(options: TwitchChatConnectOptions) {
     const ws = new WebSocket(TWITCH_WS_URL);
     this.ws = ws;
+    this.connectStartedAt = Date.now();
+    this.pingSentAt = null;
+    this.reconnectAt = null;
+    this.startPumping();
     ws.addEventListener("open", () => {
+      if (ws !== this.ws) {
+        return;
+      }
       const token = options.accessToken?.trim();
       const nick = options.nick?.trim().toLowerCase();
       const pass = token ? `oauth:${token}` : "oauth:anonymous";
@@ -435,6 +490,9 @@ export class TwitchChatClient {
       ws.send(`NICK ${resolvedNick}`);
     });
     ws.addEventListener("message", (event) => {
+      if (ws !== this.ws) {
+        return;
+      }
       const raw = event.data as string;
       for (const line of raw.split("\r\n")) {
         if (line.length > 0) {
@@ -446,24 +504,8 @@ export class TwitchChatClient {
       if (ws !== this.ws) {
         return;
       }
-      this.clearTimers();
-      this.welcomeReceived = false;
-      if (this.mode === "read") {
-        const parted = [...this.joinedChannels];
-        this.joinedChannels.clear();
-        for (const channel of parted) {
-          this.emit({ type: "channel-parted", channel });
-        }
-      }
-      if (!this.intentionalClose && this.sessionOpen) {
-        this.emit({
-          type: "disconnected",
-          reason: event.reason || "Connection lost",
-        });
-        this.scheduleReconnect();
-      } else {
-        this.emit({ type: "disconnected", reason: null });
-      }
+      this.ws = null;
+      this.handleSocketGone(event.reason || "Connection lost");
     });
     ws.addEventListener("error", () => {
       if (ws !== this.ws) {
@@ -472,17 +514,145 @@ export class TwitchChatClient {
       this.emit({ type: "error", text: "WebSocket error" });
     });
   }
+  /** The current socket closed or was given up on. */
+  private handleSocketGone(reason: string) {
+    this.welcomeReceived = false;
+    this.pingSentAt = null;
+    this.verifying = false;
+    if (this.mode === "read") {
+      const parted = [...this.joinedChannels];
+      this.joinedChannels.clear();
+      for (const channel of parted) {
+        this.emit({ type: "channel-parted", channel });
+      }
+    } else {
+      this.joinedChannels.clear();
+      this.statusProbeChannels.clear();
+    }
+    if (!this.intentionalClose && this.sessionOpen) {
+      this.emit({ type: "disconnected", reason });
+      this.scheduleReconnect();
+    } else {
+      this.clearTimers();
+      this.emit({ type: "disconnected", reason: null });
+    }
+  }
+  /**
+   * Stop waiting on the current socket and start over. A socket can look open
+   * while dead (e.g. after the network changed in the background), and closing
+   * it can take a long time, so it's detached first.
+   */
+  private dropSocket(reason: string, reconnectNow: boolean) {
+    const ws = this.ws;
+    this.ws = null;
+    if (ws) {
+      try {
+        ws.close(4000, reason);
+      } catch {
+        // Already closed.
+      }
+    }
+    this.emit({ type: "connection-lost", reason });
+    if (reconnectNow) {
+      this.reconnectAttempts = 0;
+    }
+    this.handleSocketGone(reason);
+    if (reconnectNow) {
+      this.reconnectAt = Date.now();
+      this.pump();
+    }
+  }
   forceReconnect(reason = "Connection lost") {
     if (!this.sessionOpen || this.intentionalClose) {
       return;
     }
-    this.emit({ type: "connection-lost", reason });
-    if (this.ws) {
-      this.ws.close(4000, reason);
+    this.dropSocket(reason, true);
+  }
+  /**
+   * Make sure the socket is really alive: PING and expect a PONG within 10s,
+   * otherwise reconnect. Used when the app returns to the foreground.
+   */
+  verifyConnection() {
+    if (!this.sessionOpen || this.intentionalClose) {
       return;
     }
-    this.emit({ type: "disconnected", reason });
-    this.scheduleReconnect();
+    const now = Date.now();
+    if (!this.ws) {
+      // Waiting out a reconnect delay; skip it.
+      this.reconnectAttempts = 0;
+      this.reconnectAt = now;
+      this.pump(now);
+      return;
+    }
+    if (this.ws.readyState !== WebSocket.OPEN || !this.welcomeReceived) {
+      // Still connecting; the connect timeout covers a hang.
+      return;
+    }
+    this.sendPing(now, VERIFY_PONG_TIMEOUT_MS);
+    this.verifying = this.pingSentAt !== null;
+  }
+  /** Run anything that's due. Safe to call often. */
+  pump(now = Date.now()) {
+    if (!this.sessionOpen || this.intentionalClose) {
+      return;
+    }
+    if (!this.ws) {
+      if (this.reconnectAt !== null && now >= this.reconnectAt) {
+        this.reconnectAt = null;
+        this.reconnect();
+      }
+      return;
+    }
+    const state = this.ws.readyState;
+    if (state === WebSocket.CONNECTING || (state === WebSocket.OPEN && !this.welcomeReceived)) {
+      if (now - this.connectStartedAt > CONNECT_TIMEOUT_MS) {
+        this.dropSocket("Connection timed out", false);
+      }
+      return;
+    }
+    if (state !== WebSocket.OPEN) {
+      return;
+    }
+    if (this.pingSentAt !== null) {
+      const waited = now - this.pingSentAt;
+      if (waited <= this.pongTimeoutMs) {
+        return;
+      }
+      if (waited > FROZEN_AFTER_MS) {
+        // We were frozen (screen off, Doze) rather than unanswered; ask again.
+        this.sendPing(now, VERIFY_PONG_TIMEOUT_MS);
+        return;
+      }
+      this.emit({ type: "error", text: "No PONG from Twitch - reconnecting" });
+      this.dropSocket("No PONG from Twitch", false);
+      return;
+    }
+    if (now - this.lastPingAt >= this.heartbeatIntervalMs) {
+      this.sendPing(now, HEARTBEAT_PONG_TIMEOUT_MS);
+    }
+  }
+  private sendPing(now: number, timeoutMs: number) {
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+      return;
+    }
+    try {
+      this.ws.send("PING :tmi.twitch.tv");
+    } catch {
+      this.dropSocket("Couldn't reach Twitch", false);
+      return;
+    }
+    this.lastPingAt = now;
+    this.pingSentAt = now;
+    this.pongTimeoutMs = timeoutMs;
+  }
+  private reconnect() {
+    this.welcomeReceived = false;
+    if (this.mode === "send") {
+      this.openSendSession(this.connectOptions);
+      return;
+    }
+    this.joinedChannels.clear();
+    this.open(this.connectOptions);
   }
   private syncJoins() {
     const desired = this.desiredChannels;
@@ -529,7 +699,12 @@ export class TwitchChatClient {
     if (ircLogging) {
       devChatLogger.debug("irc:line", raw);
     }
-    this.clearHeartbeatPongTimer();
+    // Any line proves the socket is alive.
+    this.pingSentAt = null;
+    if (this.verifying) {
+      this.verifying = false;
+      this.emit({ type: "verified" });
+    }
     if (raw.startsWith("PING")) {
       if (ircLogging) {
         devChatLogger.debug("irc:kind", "ping");
@@ -543,7 +718,6 @@ export class TwitchChatClient {
       if (ircLogging) {
         devChatLogger.debug("irc:kind", "pong");
       }
-      this.clearHeartbeatPongTimer();
       return;
     }
     if (isIrcWelcomeLine(rest)) {
@@ -551,7 +725,8 @@ export class TwitchChatClient {
         devChatLogger.debug("irc:kind", "welcome");
       }
       this.welcomeReceived = true;
-      this.startHeartbeat();
+      this.reconnectAttempts = 0;
+      this.lastPingAt = Date.now();
       this.emit({ type: "connected" });
       if (this.mode === "read") {
         this.syncJoins();
@@ -667,73 +842,34 @@ export class TwitchChatClient {
     }
     devChatLogger.warn("irc:unhandled", raw);
   }
-  private startHeartbeat() {
-    this.stopHeartbeat();
-    this.sendHeartbeatPing();
-    this.heartbeatTimer = setInterval(() => {
-      this.sendHeartbeatPing();
-    }, HEARTBEAT_INTERVAL_MS);
-  }
-  private stopHeartbeat() {
-    if (this.heartbeatTimer) {
-      clearInterval(this.heartbeatTimer);
-      this.heartbeatTimer = null;
-    }
-    this.clearHeartbeatPongTimer();
-  }
-  private clearHeartbeatPongTimer() {
-    if (this.heartbeatPongTimer) {
-      clearTimeout(this.heartbeatPongTimer);
-      this.heartbeatPongTimer = null;
-    }
-  }
-  private sendHeartbeatPing() {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+  private startPumping() {
+    if (this.pumpTimer) {
       return;
     }
-    if (this.heartbeatPongTimer) {
-      return;
-    }
-    this.ws.send("PING :tmi.twitch.tv");
-    this.heartbeatPongTimer = setTimeout(() => {
-      this.heartbeatPongTimer = null;
-      this.emit({
-        type: "connection-lost",
-        reason: "No PONG from Twitch",
-      });
-      this.emit({
-        type: "error",
-        text: "No PONG from Twitch - reconnecting",
-      });
-      this.ws?.close();
-    }, HEARTBEAT_PONG_TIMEOUT_MS);
+    this.pumpTimer = setInterval(() => this.pump(), PUMP_INTERVAL_MS);
   }
   private scheduleReconnect() {
-    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
     if (!this.sessionOpen || this.intentionalClose) return;
     if (this.mode === "read" && this.desiredChannels.size === 0) return;
+    const delay = Math.min(
+      RECONNECT_DELAY_MS * 2 ** this.reconnectAttempts,
+      MAX_RECONNECT_DELAY_MS,
+    );
+    this.reconnectAttempts += 1;
+    this.reconnectAt = Date.now() + delay;
+    this.startPumping();
     this.emit({
       type: "log",
-      text: `Reconnecting in ${RECONNECT_DELAY_MS / 1000}s...`,
+      text: `Reconnecting in ${Math.round(delay / 1000)}s...`,
     });
-    this.reconnectTimer = setTimeout(() => {
-      this.welcomeReceived = false;
-      if (this.mode === "read") {
-        this.joinedChannels.clear();
-      }
-      if (this.mode === "send") {
-        this.openSendSession(this.connectOptions);
-        return;
-      }
-      this.open(this.connectOptions);
-    }, RECONNECT_DELAY_MS);
   }
   private clearTimers() {
-    this.stopHeartbeat();
-    if (this.reconnectTimer) {
-      clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+    if (this.pumpTimer) {
+      clearInterval(this.pumpTimer);
+      this.pumpTimer = null;
     }
+    this.reconnectAt = null;
+    this.pingSentAt = null;
   }
 }
 export function parseIrcPrivmsg(raw: string): TwitchChatMessage | null {
@@ -1349,6 +1485,7 @@ function summarizeChatEvent(event: TwitchChatEvent): Record<string, unknown> {
     case "disconnected":
       return { type: event.type, reason: event.reason };
     case "connected":
+    case "verified":
       return { type: event.type };
     case "log":
     case "error":

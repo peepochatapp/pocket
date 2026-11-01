@@ -1,3 +1,5 @@
+import { getJson, HttpError } from '@/lib/net/http'
+
 export type TwitchValidatedToken = {
   clientId: string
   login: string
@@ -174,13 +176,15 @@ async function helixGet<T>(
   clientId: string,
   errorMessage: string
 ): Promise<T> {
-  const response = await fetch(`https://api.twitch.tv/helix/${path}`, {
-    headers: helixHeaders(accessToken, clientId),
-  })
-  if (!response.ok) {
-    throw new TwitchApiError(errorMessage, response.status)
+  // XHR-based so live polling still completes while Pocket is in the background.
+  try {
+    return await getJson<T>(`https://api.twitch.tv/helix/${path}`, {
+      Authorization: `Bearer ${accessToken}`,
+      'Client-Id': clientId,
+    })
+  } catch (error) {
+    throw new TwitchApiError(errorMessage, error instanceof HttpError ? error.status : 0)
   }
-  return (await response.json()) as T
 }
 
 export type TwitchBadgeImage = {

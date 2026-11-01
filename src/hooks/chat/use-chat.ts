@@ -4,11 +4,17 @@ import { AppState } from 'react-native'
 import { usePeepochat } from '@/context/peepochat-context'
 import { chatStore, type ChatMeta, type ChatRow, type ChatStoreOptions } from '@/lib/chat/chat-store'
 
-/** Keeps the chat store in sync with config. Mount once inside the app shell. */
+/**
+ * Keeps the chat store in sync with config. Mount once at the app root, after
+ * config has loaded. It lives above the screens so Android recreating the
+ * activity (which unmounts React) never drops the connections: only signing
+ * out does.
+ */
 export function useChatSession() {
   const { account, channels, activeChannelLogin, config } = usePeepochat()
   const { chat, highlights } = config
   const maxRows = chat.maxLiveMessagesPerChannel
+  const signedIn = Boolean(account?.accessToken)
 
   const options = useMemo<ChatStoreOptions>(
     () => ({
@@ -36,28 +42,28 @@ export function useChatSession() {
   )
 
   useEffect(() => {
+    if (!signedIn) {
+      chatStore.signOut()
+      return
+    }
     chatStore.configure({
       channels: channels.map((channel) => channel.login),
       account,
       maxRows,
       options,
     })
-  }, [account, channels, maxRows, options])
+  }, [account, channels, maxRows, options, signedIn])
 
   useEffect(() => {
     chatStore.setActiveChannel(activeChannelLogin)
   }, [activeChannelLogin])
 
-  // Leaving the app shell (sign-out) should drop the Twitch connections.
+  // Background mode: keep reading chat but skip rendering work while hidden.
+  // On return: render from memory, verify the sockets, then fill any gap.
   useEffect(() => {
-    return () => {
-      chatStore.disconnect()
-    }
-  }, [])
-
-  useEffect(() => {
+    chatStore.setForeground(AppState.currentState === 'active')
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') chatStore.resume()
+      chatStore.setForeground(state === 'active')
     })
     return () => subscription.remove()
   }, [])
