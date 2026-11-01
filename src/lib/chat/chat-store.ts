@@ -10,7 +10,7 @@ import {
   type ProviderEmotes,
 } from '@/lib/emotes/emotes'
 import type { SelfChannelRole } from '@/lib/chat/moderation'
-import type { TwitchAccount } from '@/lib/peepochat/config'
+import type { PingRule, TwitchAccount } from '@/lib/peepochat/config'
 import {
   fetchChannelBadges,
   fetchGlobalBadges,
@@ -40,6 +40,8 @@ export type ChatMessageRow = {
   mentionsSelf: boolean
   historical: boolean
   deleted: boolean
+  /** Position in the channel's history; neighbours differ by one. */
+  seq: number
 }
 
 export type ChatNoticeRow = {
@@ -47,6 +49,7 @@ export type ChatNoticeRow = {
   id: string
   message: TwitchSystemMessage
   tokens: MessageToken[]
+  seq: number
 }
 
 export type ChatRow = ChatMessageRow | ChatNoticeRow
@@ -96,6 +99,41 @@ type Room = {
   chatterList: ChannelChatter[] | null
   chatterListeners: Set<() => void>
   reloadingEmotes: boolean
+  /** Last seq handed to a live row; counts up. */
+  liveSeq: number
+  /** Next seq for a history row; counts down, so history sits below live rows. */
+  historySeq: number
+}
+
+/** Settings the store applies while building rows. */
+export type ChatStoreOptions = {
+  recentMessages: boolean
+  clearChat: boolean
+  providers: { bttv: boolean; ffz: boolean; '7tv': boolean }
+  zeroWidth: boolean
+  mentionPings: boolean
+  pingRules: PingRule[]
+}
+
+const DEFAULT_OPTIONS: ChatStoreOptions = {
+  recentMessages: true,
+  clearChat: true,
+  providers: { bttv: true, ffz: true, '7tv': true },
+  zeroWidth: true,
+  mentionPings: true,
+  pingRules: [],
+}
+
+function compilePingRules(rules: PingRule[]): RegExp[] {
+  return rules.flatMap((rule) => {
+    const pattern = rule.pattern.trim()
+    if (!rule.enabled || !pattern) return []
+    try {
+      return [new RegExp(pattern, 'i')]
+    } catch {
+      return []
+    }
+  })
 }
 
 type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVip'>
@@ -137,6 +175,8 @@ class ChatStore {
   private activeChannel = ''
   private account: TwitchAccount | null = null
   private maxRows = 200
+  private options = DEFAULT_OPTIONS
+  private pingPatterns: RegExp[] = []
 
   private reader: TwitchChatClient | null = null
   private sender: TwitchChatClient | null = null
@@ -170,11 +210,54 @@ class ChatStore {
     channels: string[]
     account: TwitchAccount | null
     maxRows: number
+    options: ChatStoreOptions
   }) {
     this.maxRows = options.maxRows
+    this.setOptions(options.options)
     this.ensureClients()
     this.setAccount(options.account)
     this.setChannels(options.channels)
+  }
+
+  private setOptions(options: ChatStoreOptions) {
+    const previous = this.options
+    this.options = options
+    const providersChanged =
+      previous.providers.bttv !== options.providers.bttv ||
+      previous.providers.ffz !== options.providers.ffz ||
+      previous.providers['7tv'] !== options.providers['7tv']
+    const pingsChanged =
+      previous.mentionPings !== options.mentionPings || previous.pingRules !== options.pingRules
+    if (pingsChanged) this.pingPatterns = compilePingRules(options.pingRules)
+    if (options.recentMessages && !previous.recentMessages) {
+      for (const room of this.rooms.values()) {
+        if (room.historyRequested) continue
+        room.historyRequested = true
+        void this.loadHistory(room)
+      }
+    }
+    if (!providersChanged && !pingsChanged && previous.zeroWidth === options.zeroWidth) return
+
+    if (providersChanged) {
+      this.globalCatalog = this.globalEmotes ? this.buildCatalog(null) : null
+      for (const room of this.rooms.values()) room.catalog = this.buildCatalog(room.roomEmotes)
+    }
+    for (const room of this.rooms.values()) this.rehydrate(room)
+  }
+
+  /** Drop emotes from providers the user turned off. */
+  private filterProviders(emotes: ProviderEmotes | null): ProviderEmotes | null {
+    if (!emotes) return null
+    const { providers } = this.options
+    return {
+      '7tv': providers['7tv'] ? emotes['7tv'] : [],
+      bttv: providers.bttv ? emotes.bttv : [],
+      ffz: providers.ffz ? emotes.ffz : [],
+    }
+  }
+
+  private buildCatalog(roomEmotes: ProviderEmotes | null): EmoteCatalog {
+    return buildEmoteCatalog(this.filterProviders(roomEmotes), this.filterProviders(this.globalEmotes))
   }
 
   /** Leave every channel and close both connections. */
@@ -189,9 +272,9 @@ class ChatStore {
     this.sender = new TwitchChatClient((event) => this.handleSenderEvent(event), 'send')
     void loadGlobalEmotes().then((emotes) => {
       this.globalEmotes = emotes
-      this.globalCatalog = buildEmoteCatalog(null, emotes)
+      this.globalCatalog = this.buildCatalog(null)
       for (const room of this.rooms.values()) {
-        room.catalog = buildEmoteCatalog(room.roomEmotes, emotes)
+        room.catalog = this.buildCatalog(room.roomEmotes)
         this.rehydrate(room)
       }
     })
@@ -261,7 +344,7 @@ class ChatStore {
 
     for (const login of next) {
       const room = this.ensureRoom(login)
-      if (!room.historyRequested) {
+      if (!room.historyRequested && this.options.recentMessages) {
         room.historyRequested = true
         void this.loadHistory(room)
       }
@@ -363,7 +446,7 @@ class ChatStore {
       const { emotes, failed } = await reloadRoomEmotes(room.roomId, room.roomEmotes)
       if (this.rooms.get(room.login) !== room) return
       room.roomEmotes = emotes
-      room.catalog = buildEmoteCatalog(emotes, this.globalEmotes)
+      room.catalog = this.buildCatalog(emotes)
       this.rehydrate(room)
 
       let text = 'Emotes reloaded.'
@@ -398,11 +481,11 @@ class ChatStore {
   }
 
   getChannelEmotes(login: string): ProviderEmotes | null {
-    return this.rooms.get(normalizeChannelLogin(login))?.roomEmotes ?? null
+    return this.filterProviders(this.rooms.get(normalizeChannelLogin(login))?.roomEmotes ?? null)
   }
 
   getGlobalEmotes(): ProviderEmotes | null {
-    return this.globalEmotes
+    return this.filterProviders(this.globalEmotes)
   }
 
   /** Twitch emotes the signed-in user can send (subs, follower, global). */
@@ -485,6 +568,14 @@ class ChatStore {
           const notice = createClearChatModActionMessage(event.event)
           if (notice) this.pushNotice(channel, notice)
         } else {
+          // Moderators keep their view, like in Peepochat.
+          const role = this.meta.roles[channel]
+          const room = this.rooms.get(channel)
+          if (this.options.clearChat && room && !role?.isModerator && !role?.isBroadcaster) {
+            this.flushRoom(room)
+            room.rows = EMPTY_ROWS
+            this.notifyRoom(room)
+          }
           this.pushNotice(channel, systemNotice(channel, 'Chat was cleared by a moderator.'))
         }
         break
@@ -542,6 +633,8 @@ class ChatStore {
         chatterList: null,
         chatterListeners: new Set(),
         reloadingEmotes: false,
+        liveSeq: 0,
+        historySeq: 0,
       }
       this.rooms.set(login, room)
     }
@@ -554,7 +647,7 @@ class ChatStore {
     void loadRoomEmotes(roomId).then((emotes) => {
       if (this.rooms.get(room.login) !== room) return
       room.roomEmotes = emotes
-      room.catalog = buildEmoteCatalog(emotes, this.globalEmotes)
+      room.catalog = this.buildCatalog(emotes)
       this.rehydrate(room)
     })
     this.loadChannelBadges(room)
@@ -587,7 +680,7 @@ class ChatStore {
         const message = messages[index]!
         if (room.ids.has(message.id)) continue
         room.ids.add(message.id)
-        history.push(this.buildChatRow(room, message, true))
+        history.push(this.buildChatRow(room, message, true, room.historySeq--))
       }
       this.replaceRows(room, [...room.rows, ...history])
       this.notifyRoom(room)
@@ -596,14 +689,23 @@ class ChatStore {
     }
   }
 
-  private buildChatRow(room: Room, message: TwitchChatMessage, historical: boolean): ChatMessageRow {
+  private buildChatRow(
+    room: Room,
+    message: TwitchChatMessage,
+    historical: boolean,
+    seq: number
+  ): ChatMessageRow {
     const self = this.account?.login ?? null
     const { tokens, mentionsSelf } = tokenizeMessage(
       message.text,
       message.emotes,
       room.catalog ?? this.globalCatalog,
-      self
+      self,
+      this.options.zeroWidth
     )
+    const pinged =
+      (this.options.mentionPings && mentionsSelf) ||
+      this.pingPatterns.some((pattern) => pattern.test(message.text))
     // Replies start with "@parent", which the reply header already shows.
     const first = tokens[0]
     if (
@@ -625,22 +727,24 @@ class ChatStore {
       message,
       tokens,
       badges,
-      mentionsSelf: mentionsSelf && message.userName.toLowerCase() !== self,
+      mentionsSelf: pinged && message.userName.toLowerCase() !== self,
       historical,
       deleted: message.deletedAt !== null,
+      seq,
     }
   }
 
-  private buildNoticeRow(room: Room, message: TwitchSystemMessage): ChatNoticeRow {
+  private buildNoticeRow(room: Room, message: TwitchSystemMessage, seq: number): ChatNoticeRow {
     const tokens = message.details
       ? tokenizeMessage(
           message.details,
           message.detailsEmotes ?? [],
           room.catalog ?? this.globalCatalog,
-          null
+          null,
+          this.options.zeroWidth
         ).tokens
       : []
-    return { kind: 'notice', id: message.id, message, tokens }
+    return { kind: 'notice', id: message.id, message, tokens, seq }
   }
 
   private ingestMessage(message: TwitchChatMessage, historical: boolean) {
@@ -650,7 +754,7 @@ class ChatStore {
     if (room.ids.has(message.id)) return
     if (message.roomId && !room.roomId) this.setRoomId(room, message.roomId)
 
-    const row = this.buildChatRow(room, message, historical)
+    const row = this.buildChatRow(room, message, historical, ++room.liveSeq)
     room.ids.add(row.id)
     this.observeChatters(room, message)
     room.pending.push(row)
@@ -674,7 +778,7 @@ class ChatStore {
     const room = this.ensureRoom(login)
     if (room.ids.has(message.id)) return
     room.ids.add(message.id)
-    room.pending.push(this.buildNoticeRow(room, message))
+    room.pending.push(this.buildNoticeRow(room, message, ++room.liveSeq))
     this.scheduleFlush()
   }
 
@@ -755,10 +859,10 @@ class ChatStore {
     if (room.rows.length === 0) return
     room.rows = room.rows.map((row) => {
       if (row.kind === 'chat') {
-        const rebuilt = this.buildChatRow(room, row.message, row.historical)
+        const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
         return row.deleted ? { ...rebuilt, deleted: true } : rebuilt
       }
-      return this.buildNoticeRow(room, row.message)
+      return this.buildNoticeRow(room, row.message, row.seq)
     })
     this.notifyRoom(room)
   }

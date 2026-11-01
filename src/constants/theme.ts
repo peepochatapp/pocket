@@ -37,6 +37,8 @@ export const Colors = {
     live: '#EB0400',
     ping: '#F23F43',
     overlay: 'rgba(20, 8, 22, 0.35)',
+    card: '#FFFFFF',
+    cardBorder: '#EDE1ED',
   },
   dark: {
     text: '#FAFAFA',
@@ -70,6 +72,8 @@ export const Colors = {
     live: '#EB0400',
     ping: '#F23F43',
     overlay: 'rgba(0, 0, 0, 0.35)',
+    card: '#1D181F',
+    cardBorder: '#2A252C',
   },
 } as const
 

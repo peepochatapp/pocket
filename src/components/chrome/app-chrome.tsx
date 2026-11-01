@@ -34,6 +34,7 @@ import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
 import { TopBar } from '@/components/chrome/top-bar'
+import { SettingsScreen } from '@/components/settings/settings-screen'
 import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { Fonts, Spacing } from '@/constants/theme'
@@ -84,6 +85,7 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [overlayMounted, setOverlayMounted] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
@@ -178,7 +180,18 @@ export function AppChrome({ children }: PropsWithChildren) {
   const handleChannelPress = useCallback(() => setSheetLogin(activeChannelLogin), [activeChannelLogin])
   const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
+  const closeSettings = useCallback(() => setSettingsOpen(false), [])
+
   const menuItems: SheetMenuItem[] = [
+    {
+      key: 'settings',
+      label: 'Settings',
+      icon: 'settings',
+      onPress: () => {
+        setMenuOpen(false)
+        setSettingsOpen(true)
+      },
+    },
     {
       key: 'sign-out',
       label: 'Sign out',
@@ -283,6 +296,8 @@ export function AppChrome({ children }: PropsWithChildren) {
       <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} />
 
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
+
+      <SettingsScreen visible={settingsOpen} onClose={closeSettings} />
     </GestureHandlerRootView>
   )
 }

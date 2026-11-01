@@ -33,6 +33,23 @@ const ICONS = {
   id: { ios: 'number', android: 'tag', web: 'tag' },
   markRead: { ios: 'checkmark.circle', android: 'done_all', web: 'done_all' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
+  palette: { ios: 'paintpalette', android: 'palette', web: 'palette' },
+  chat: { ios: 'text.bubble', android: 'chat', web: 'chat' },
+  plug: { ios: 'powerplug', android: 'power', web: 'power' },
+  bell: { ios: 'bell', android: 'notifications', web: 'notifications' },
+  bellBadge: { ios: 'bell.badge', android: 'notifications_active', web: 'notifications_active' },
+  pencil: { ios: 'pencil', android: 'edit', web: 'edit' },
+  battery: { ios: 'battery.100.bolt', android: 'battery_charging_full', web: 'battery_charging_full' },
+  database: { ios: 'cylinder.split.1x2', android: 'database', web: 'database' },
+  info: { ios: 'info.circle', android: 'info', web: 'info' },
+  system: { ios: 'iphone', android: 'smartphone', web: 'smartphone' },
+  sun: { ios: 'sun.max', android: 'light_mode', web: 'light_mode' },
+  moon: { ios: 'moon', android: 'dark_mode', web: 'dark_mode' },
+  share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
+  save: { ios: 'square.and.arrow.down', android: 'download', web: 'download' },
+  restore: { ios: 'arrow.counterclockwise', android: 'restore', web: 'restore' },
+  reset: { ios: 'arrow.uturn.backward', android: 'settings_backup_restore', web: 'settings_backup_restore' },
+  settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

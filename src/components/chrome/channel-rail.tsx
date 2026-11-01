@@ -210,7 +210,8 @@ function RailItem({
 export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const { channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
+  const { config, channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
+  const { highlights } = config
   const meta = useChatMeta()
   const dragIndex = useSharedValue(-1)
   const dragY = useSharedValue(0)
@@ -267,9 +268,9 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
               index={index}
               count={channels.length}
               active={channel.login === activeChannelLogin}
-              unread={Boolean(activity?.unread) && channel.unreadIndicators !== false}
+              unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
               mentions={activity?.mentions ?? 0}
-              live={Boolean(meta.live[channel.login])}
+              live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
               dragIndex={dragIndex}
               dragY={dragY}
               onSelect={handleSelect}

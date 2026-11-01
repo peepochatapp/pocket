@@ -40,7 +40,8 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
-  const { updateChannel, removeChannel } = usePeepochat()
+  const { config, updateChannel, removeChannel } = usePeepochat()
+  const unreadByDefault = config.highlights.unreadIndicatorsEnabled
   const meta = useChatMeta()
   const [menuHeight, setMenuHeight] = useState(0)
 
@@ -50,7 +51,8 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const name = channel.displayName || login
   const activity = meta.activity[login]
   const hasUnread = Boolean(activity?.unread || activity?.mentions)
-  const unreadIndicators = channel.unreadIndicators !== false
+  // A per-channel choice overrides the global setting until it matches it again.
+  const unreadIndicators = channel.unreadIndicators ?? unreadByDefault
 
   // Centre the menu on the icon, kept inside the safe area.
   const anchorMid = anchor.y + anchor.height / 2
@@ -68,7 +70,8 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
 
   const toggleUnread = () => {
     void Haptics.selectionAsync()
-    updateChannel(login, { unreadIndicators: !unreadIndicators })
+    const next = !unreadIndicators
+    updateChannel(login, { unreadIndicators: next === unreadByDefault ? undefined : next })
   }
 
   const confirmRemove = () => {

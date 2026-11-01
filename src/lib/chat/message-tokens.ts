@@ -40,7 +40,9 @@ export function tokenizeMessage(
   text: string,
   twitchEmotes: readonly TwitchEmote[],
   catalog: EmoteCatalog | null,
-  selfLogin: string | null
+  selfLogin: string | null,
+  /** Stack zero-width emotes on the emote before them. Off renders them inline. */
+  zeroWidth = true
 ): TokenizedMessage {
   const tokens: MessageToken[] = []
   const self = selfLogin?.toLowerCase() ?? null
@@ -48,7 +50,7 @@ export function tokenizeMessage(
 
   const pushEmote = (emote: EmoteEntry) => {
     const previous = tokens[tokens.length - 1]
-    if (emote.zeroWidth && previous?.kind === 'emote') {
+    if (zeroWidth && emote.zeroWidth && previous?.kind === 'emote') {
       previous.overlays = [...(previous.overlays ?? []), emote]
       return
     }
