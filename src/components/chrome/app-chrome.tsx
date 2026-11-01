@@ -20,11 +20,12 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-g
 import Animated, {
   Easing,
   interpolate,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
@@ -86,6 +87,9 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
+  /** Where the sidebar is headed. Lives on the UI thread so taps and drags can't disagree. */
+  const target = useSharedValue(0)
+  const dragging = useSharedValue(false)
   const gestureStart = useSharedValue(0)
   const blurTarget = useRef<View>(null)
 
@@ -96,30 +100,48 @@ export function AppChrome({ children }: PropsWithChildren) {
   const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
   const menuChannel = channels.find((channel) => channel.login === menu?.login) ?? null
 
-  const settle = useCallback(
-    (open: boolean) => {
-      setSidebarOpen(open)
-      if (open) setOverlayMounted(true)
-      progress.set(
-        withTiming(open ? 1 : 0, TIMING, (finished) => {
-          if (finished && !open) scheduleOnRN(setOverlayMounted, false)
-        })
-      )
-    },
-    [progress]
+  // React only mirrors the UI thread: `sidebarOpen` drives the tap-to-close
+  // overlay and back button, `overlayMounted` keeps the blur up while visible.
+  useAnimatedReaction(
+    () => target.get() === 1,
+    (open, previous) => {
+      if (open !== previous) scheduleOnRN(setSidebarOpen, open)
+    }
+  )
+  useAnimatedReaction(
+    () => target.get() === 1 || dragging.get() || progress.get() > 0,
+    (shown, previous) => {
+      if (shown !== previous) scheduleOnRN(setOverlayMounted, shown)
+    }
   )
 
-  const toggleSidebar = useCallback(() => settle(!sidebarOpen), [settle, sidebarOpen])
-  const closeSidebar = useCallback(() => settle(false), [settle])
+  const settle = useCallback(
+    (open: boolean) => {
+      'worklet'
+      target.set(open ? 1 : 0)
+      progress.set(withTiming(open ? 1 : 0, TIMING))
+    },
+    [progress, target]
+  )
+
+  const toggleSidebar = useCallback(
+    () =>
+      scheduleOnUI(() => {
+        'worklet'
+        settle(target.get() !== 1)
+      }),
+    [settle, target]
+  )
+  const closeSidebar = useCallback(() => scheduleOnUI(settle, false), [settle])
 
   useEffect(() => {
     if (!sidebarOpen) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      settle(false)
+      closeSidebar()
       return true
     })
     return () => subscription.remove()
-  }, [settle, sidebarOpen])
+  }, [closeSidebar, sidebarOpen])
 
   // Horizontal drags on the chat open/close the sidebar; vertical drags
   // still scroll chat.
@@ -129,18 +151,22 @@ export function AppChrome({ children }: PropsWithChildren) {
         .activeOffsetX([-18, 18])
         .failOffsetY([-14, 14])
         .onStart(() => {
+          dragging.set(true)
           gestureStart.set(progress.get())
-          scheduleOnRN(setOverlayMounted, true)
         })
         .onUpdate((event) => {
           const next = gestureStart.get() + event.translationX / SIDEBAR_RAIL_WIDTH
           progress.set(Math.min(1, Math.max(0, next)))
         })
-        .onEnd((event) => {
+        // Finalize also runs when the drag is cancelled (e.g. a sheet opens
+        // mid-swipe), so the sidebar never strands half-open.
+        .onFinalize((event) => {
+          if (!dragging.get()) return
+          dragging.set(false)
           const projected = progress.get() + (event.velocityX / SIDEBAR_RAIL_WIDTH) * 0.08
-          scheduleOnRN(settle, projected > 0.5)
+          settle(projected > 0.5)
         }),
-    [gestureStart, progress, settle]
+    [dragging, gestureStart, progress, settle]
   )
 
   const handleMenuPress = useCallback(() => setMenuOpen(true), [])
