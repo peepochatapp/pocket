@@ -11,6 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import {
+  Keyboard,
   Modal,
   Pressable,
   StyleSheet,
@@ -26,11 +27,14 @@ import {
   GestureHandlerRootView,
   type NativeGesture,
 } from 'react-native-gesture-handler'
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
   Easing,
+  measure,
   scrollTo,
   useAnimatedRef,
   useAnimatedStyle,
+  useScrollOffset,
   useSharedValue,
   withSpring,
   withTiming,
@@ -53,6 +57,8 @@ type Props = {
   fill?: boolean
   /** Let the sheet be dragged up to full height. Defaults to `fill`. */
   expandable?: boolean
+  /** Runs once the sheet has finished animating in. */
+  onOpened?: () => void
   /** Runs once the sheet has finished animating out. */
   onDismissed?: () => void
   /** Drawn behind the grabber and content, clipped to the sheet's corners. */
@@ -65,6 +71,8 @@ const SPRING = { damping: 26, stiffness: 260, mass: 0.8 }
 /** Drag past this share of the sheet's height to dismiss it. */
 const DISMISS_FRACTION = 0.3
 const DISMISS_VELOCITY = 900
+/** A fast flick only dismisses once the sheet has visibly moved this far. */
+const FLICK_MIN_PULL = 48
 
 type ScrollBinding = {
   gesture: NativeGesture
@@ -89,21 +97,23 @@ export function Sheet({
   maxHeight = '70%',
   fill = false,
   expandable = fill,
+  onOpened,
   onDismissed,
   background,
 }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
+  const keyboard = useReanimatedKeyboardAnimation()
   const [closing, setClosing] = useState(false)
   const [wasVisible, setWasVisible] = useState(visible)
+  const onOpenedRef = useRef(onOpened)
   const onDismissedRef = useRef(onDismissed)
   const onCloseRef = useRef(onClose)
-  // Bumped by the drag-to-dismiss gesture; the effect below forwards it to onClose.
-  const [closeRequest, setCloseRequest] = useState(0)
+  const visibleRef = useRef(visible)
   // The close animation also runs on mount; only report a dismissal after a show.
   const shownRef = useRef(false)
-  const pendingOpen = useRef(false)
+  const pendingOpen = useRef<(() => void) | null>(null)
 
   /** Pixels the panel is pushed down from its resting spot. */
   const offset = useSharedValue(window.height)
@@ -113,69 +123,111 @@ export function Sheet({
   const rootHeight = useSharedValue(window.height)
   const lastY = useSharedValue(0)
   const lockY = useSharedValue(0)
+  /** The current drag is scrolling the list, so the sheet stays put until release. */
+  const listOwns = useSharedValue(false)
+  /** The current touch landed on the scroll view. */
   const touchInScroll = useSharedValue(false)
+  /** Drag-to-dismiss exit: 0 none, 1 animating, 2 finished. */
+  const dragPhase = useSharedValue(0)
 
   const scrollRef = useAnimatedRef<any>()
+  const panelRef = useAnimatedRef<any>()
   const scrollY = useSharedValue(0)
   const scrollMounted = useSharedValue(false)
 
   const restFraction = Math.min(1, Math.max(0, parseFloat(maxHeight) / 100))
   const topGap = insets.top + Spacing.two
+  const bottomPad = Math.max(insets.bottom, Spacing.three)
 
   useEffect(() => {
+    onOpenedRef.current = onOpened
     onDismissedRef.current = onDismissed
     onCloseRef.current = onClose
-  }, [onClose, onDismissed])
+    visibleRef.current = visible
+  }, [onClose, onDismissed, onOpened, visible])
 
+  // Bumped by the drag-to-dismiss gesture; the effect forwards it to onClose.
+  const [closeRequest, setCloseRequest] = useState(0)
   useEffect(() => {
     if (closeRequest > 0) onCloseRef.current()
   }, [closeRequest])
-
   const requestClose = useCallback(() => setCloseRequest((count) => count + 1), [])
 
-  // Track the visible -> hidden edge during render so the modal stays up
-  // while the exit animation runs.
+  const finishClose = useCallback(() => {
+    // Reopened while the exit animation was finishing.
+    if (visibleRef.current) return
+    dragPhase.set(0)
+    setClosing(false)
+    expansion.set(0)
+    if (shownRef.current) {
+      shownRef.current = false
+      onDismissedRef.current?.()
+    }
+  }, [dragPhase, expansion])
+
+  // Bumped when a drag-dismiss exit lands. If the parent already hid the sheet,
+  // finish now; otherwise the visibility effect will.
+  const [dragDone, setDragDone] = useState(0)
+  useEffect(() => {
+    if (dragDone > 0) finishClose()
+  }, [dragDone, finishClose])
+  const markDragDone = useCallback(() => setDragDone((count) => count + 1), [])
+
+  // Track visibility edges during render so the modal stays up while the exit
+  // animation runs, and a sheet reopened mid-exit doesn't stay stuck "closing".
   if (wasVisible !== visible) {
     setWasVisible(visible)
-    if (!visible) setClosing(true)
+    setClosing(!visible)
   }
 
   useEffect(() => {
-    const finishClose = () => {
-      setClosing(false)
-      expansion.set(0)
-      if (shownRef.current) {
-        shownRef.current = false
-        onDismissedRef.current?.()
-      }
+    const finishOpen = () => {
+      if (visibleRef.current) onOpenedRef.current?.()
     }
-    if (visible) {
-      shownRef.current = true
-      // The open animation starts once the panel has been measured.
-      if (panelHeight.get() > 0) {
-        offset.set(withTiming(0, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) }))
-      } else {
-        pendingOpen.current = true
-      }
-    } else {
-      pendingOpen.current = false
-      const to = (panelHeight.get() || rootHeight.get()) + 24
+    const animateOpen = () => {
       offset.set(
-        withTiming(to, { duration: CLOSE_MS, easing: Easing.in(Easing.cubic) }, (finished) => {
-          if (finished) scheduleOnRN(finishClose)
+        withTiming(0, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) }, (finished) => {
+          if (finished) scheduleOnRN(finishOpen)
         })
       )
     }
-  }, [expansion, offset, panelHeight, rootHeight, visible])
+    if (visible) {
+      shownRef.current = true
+      dragPhase.set(0)
+      // The open animation starts once the panel has been measured.
+      if (panelHeight.get() > 0) {
+        animateOpen()
+      } else {
+        pendingOpen.current = animateOpen
+      }
+    } else {
+      pendingOpen.current = null
+      // Let the keyboard drop with the sheet instead of after the modal is gone.
+      if (shownRef.current) Keyboard.dismiss()
+      const phase = dragPhase.get()
+      if (phase === 2) {
+        finishClose()
+      } else if (phase !== 1) {
+        const to = (panelHeight.get() || rootHeight.get()) + 24
+        offset.set(
+          withTiming(to, { duration: CLOSE_MS, easing: Easing.in(Easing.cubic) }, (finished) => {
+            if (finished) scheduleOnRN(finishClose)
+          })
+        )
+      }
+      // phase 1: the drag's own exit is still running and reports back via markDragDone.
+    }
+  }, [dragPhase, finishClose, offset, panelHeight, rootHeight, visible])
 
   const handlePanelLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height
       panelHeight.set(height)
-      if (pendingOpen.current) {
-        pendingOpen.current = false
+      const open = pendingOpen.current
+      if (open) {
+        pendingOpen.current = null
         offset.set(height + 24)
-        offset.set(withTiming(0, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) }))
+        open()
       }
     },
     [offset, panelHeight]
@@ -186,24 +238,16 @@ export function Sheet({
     [rootHeight]
   )
 
-  const scrollGesture = useMemo(
-    () =>
-      Gesture.Native()
-        .onBegin(() => {
-          touchInScroll.set(true)
-        })
-        .onFinalize(() => {
-          touchInScroll.set(false)
-        }),
-    [touchInScroll]
-  )
+  // Only here so the list and the sheet's pan can run together.
+  const scrollGesture = useMemo(() => Gesture.Native(), [])
 
+  const keyboardHeight = keyboard.height
   const pan = useMemo(() => {
     const maxExpansion = () => {
       'worklet'
       if (!expandable) return 0
-      const root = rootHeight.get()
-      return Math.max(0, root - topGap - root * restFraction)
+      const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
+      return Math.max(0, available - rest)
     }
 
     return Gesture.Pan()
@@ -211,6 +255,25 @@ export function Sheet({
       .activeOffsetY([-8, 8])
       .failOffsetX([-16, 16])
       .simultaneousWithExternalGesture(scrollGesture)
+      // measure() runs on the UI thread at touch-down, not during render.
+      // eslint-disable-next-line react-hooks/refs
+      .onBegin((event) => {
+        // Decide at touch-down, before this drag has scrolled anything.
+        let inList = false
+        if (scrollMounted.get()) {
+          // event.y is relative to the panel, so compare against the list's
+          // offset within the panel.
+          const list = measure(scrollRef)
+          const panel = measure(panelRef)
+          if (list && panel) {
+            const top = list.pageY - panel.pageY
+            inList = event.y >= top && event.y <= top + list.height
+          }
+        }
+        touchInScroll.set(inList)
+        // A drag that starts on a scrolled list belongs to the list until release.
+        listOwns.set(inList && scrollY.get() > 1)
+      })
       .onStart(() => {
         lastY.set(0)
         lockY.set(scrollY.get())
@@ -218,7 +281,8 @@ export function Sheet({
       .onUpdate((event) => {
         const delta = event.translationY - lastY.get()
         lastY.set(event.translationY)
-        const inScroll = scrollMounted.get() && touchInScroll.get()
+        if (listOwns.get()) return
+        const inScroll = touchInScroll.get()
         let moved = false
 
         if (delta < 0) {
@@ -237,7 +301,7 @@ export function Sheet({
             expansion.set(Math.min(limit, grown + up))
             moved = true
           }
-        } else if (delta > 0 && !(inScroll && scrollY.get() > 0.5)) {
+        } else if (delta > 0) {
           // Finger moving down with the list at its top: shrink, then pull down.
           let down = delta
           const grown = expansion.get()
@@ -251,18 +315,42 @@ export function Sheet({
         }
 
         if (inScroll) {
-          // Hold the list still while the sheet itself is moving.
-          if (moved) scrollTo(scrollRef, 0, lockY.get(), false)
-          else lockY.set(scrollY.get())
+          if (moved) {
+            // Hold the list still while the sheet itself is moving.
+            scrollTo(scrollRef, 0, lockY.get(), false)
+          } else {
+            lockY.set(scrollY.get())
+            // The list took over (e.g. the sheet hit full height). Keep it the
+            // list's so scrolling back to the top doesn't pull the sheet down.
+            if (scrollY.get() > 1) listOwns.set(true)
+          }
         }
       })
+      .onFinalize(() => {
+        touchInScroll.set(false)
+      })
       .onEnd((event) => {
+        if (listOwns.get()) return
         const velocity = event.velocityY
         const pulled = offset.get()
         if (pulled > 0) {
           const height = panelHeight.get()
           const far = pulled > height * DISMISS_FRACTION && velocity > -300
-          if (far || velocity > DISMISS_VELOCITY) {
+          const flick = pulled > FLICK_MIN_PULL && velocity > DISMISS_VELOCITY
+          if (far || flick) {
+            // Carry the finger's speed straight into the exit on the UI thread
+            // instead of waiting for React to hide the sheet.
+            const to = height + 24
+            const speed = Math.max(velocity, 1200)
+            const duration = Math.min(280, Math.max(140, ((2 * (to - pulled)) / speed) * 1000))
+            dragPhase.set(1)
+            offset.set(
+              withTiming(to, { duration, easing: Easing.out(Easing.quad) }, (finished) => {
+                if (!finished) return
+                dragPhase.set(2)
+                scheduleOnRN(markDragDone)
+              })
+            )
             scheduleOnRN(requestClose)
           } else {
             offset.set(withSpring(0, SPRING))
@@ -276,12 +364,16 @@ export function Sheet({
         }
       })
   }, [
+    dragPhase,
     expandable,
     expansion,
     lastY,
+    listOwns,
     lockY,
+    markDragDone,
     offset,
     panelHeight,
+    panelRef,
     requestClose,
     restFraction,
     rootHeight,
@@ -306,10 +398,16 @@ export function Sheet({
   })
 
   const panelStyle = useAnimatedStyle(() => {
-    const cap = rootHeight.get() * restFraction + expansion.get()
+    const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
+    const cap = Math.min(available, rest + expansion.get())
+    // Pad the content above the keyboard rather than lifting the panel, so a
+    // full sheet's top edge stays put as the keyboard comes and goes.
+    const keyboard = -keyboardHeight.get()
+    const paddingBottom = keyboard > 0 ? Math.max(bottomPad, keyboard + Spacing.two) : bottomPad
+    const transform = [{ translateY: offset.get() }]
     return fill
-      ? { height: cap, maxHeight: cap, transform: [{ translateY: offset.get() }] }
-      : { maxHeight: cap, transform: [{ translateY: offset.get() }] }
+      ? { height: cap, maxHeight: cap, paddingBottom, transform }
+      : { maxHeight: cap, paddingBottom, transform }
   })
 
   if (!visible && !closing) return null
@@ -333,13 +431,13 @@ export function Sheet({
         </Animated.View>
         <GestureDetector gesture={pan}>
           <Animated.View
+            ref={panelRef}
             onLayout={handlePanelLayout}
             style={[
               styles.panel,
               {
                 backgroundColor: colors.background,
                 borderColor: colors.chromeButtonBorder,
-                paddingBottom: Math.max(insets.bottom, Spacing.three),
               },
               panelStyle,
             ]}>
@@ -357,6 +455,13 @@ export function Sheet({
   )
 }
 
+/** `available` is the tallest the sheet may get, `rest` its normal height. */
+function sheetBounds(root: number, restFraction: number, topGap: number) {
+  'worklet'
+  const available = Math.max(0, root - topGap)
+  return { available, rest: Math.min(available, root * restFraction) }
+}
+
 type ScrollableProps = {
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void
 }
@@ -368,6 +473,8 @@ type ScrollableProps = {
  */
 export function SheetScrollable({ children }: { children: ReactElement<ScrollableProps> }) {
   const binding = useContext(SheetScrollContext)
+  // Tracked on the UI thread; a busy JS thread (heavy chat) would report it late.
+  useScrollOffset(binding?.ref ?? null, binding?.scrollY)
 
   useEffect(() => {
     if (!binding) return
@@ -382,10 +489,8 @@ export function SheetScrollable({ children }: { children: ReactElement<Scrollabl
   if (!binding) return children
 
   const childOnScroll = children.props.onScroll
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    binding.scrollY.set(event.nativeEvent.contentOffset.y)
-    childOnScroll?.(event)
-  }
+  // Always pass an onScroll so native scroll events are emitted.
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => childOnScroll?.(event)
 
   return (
     <GestureDetector gesture={binding.gesture}>

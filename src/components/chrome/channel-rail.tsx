@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
@@ -153,15 +153,30 @@ function RailItem({
     }
   })
 
+  // Animate shared values from effects rather than inside the style
+  // updaters: updaters rebuilt on every re-render (each chat message) could
+  // leave a tile stuck looking active.
   const showDot = unread && !active
+  const pillTarget = active ? PILL_ACTIVE_HEIGHT : showDot ? UNREAD_DOT : 0
+  const pillHeight = useSharedValue(pillTarget)
+  const pillOpacity = useSharedValue(pillTarget > 0 ? 1 : 0)
+  const radius = useSharedValue(active ? Radius.lg : ROUND)
+
+  useEffect(() => {
+    pillHeight.set(withSpring(pillTarget, SPRING))
+    pillOpacity.set(withTiming(pillTarget > 0 ? 1 : 0, { duration: 150 }))
+  }, [pillHeight, pillOpacity, pillTarget])
+
+  useEffect(() => {
+    radius.set(withTiming(active ? Radius.lg : ROUND, { duration: 200 }))
+  }, [active, radius])
+
   const pillStyle = useAnimatedStyle(() => ({
-    height: withSpring(active ? PILL_ACTIVE_HEIGHT : showDot ? UNREAD_DOT : 0, SPRING),
-    opacity: withTiming(active || showDot ? 1 : 0, { duration: 150 }),
+    height: Math.max(0, pillHeight.get()),
+    opacity: pillOpacity.get(),
   }))
 
-  const tileStyle = useAnimatedStyle(() => ({
-    borderRadius: withTiming(active ? Radius.lg : ROUND, { duration: 200 }),
-  }))
+  const tileStyle = useAnimatedStyle(() => ({ borderRadius: radius.get() }))
 
   return (
     <GestureDetector gesture={gesture}>

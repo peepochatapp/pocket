@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -39,6 +39,9 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
+  const inputRef = useRef<TextInput>(null)
+  // Bumped on close so a lookup that finishes afterwards is ignored.
+  const session = useRef(0)
 
   const needle = normalizeChannelLogin(query)
   const added = useMemo(() => new Set(channels.map((channel) => channel.login)), [channels])
@@ -79,6 +82,7 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   }, [followed.rows, needle])
 
   const close = () => {
+    session.current += 1
     setQuery('')
     setError(null)
     onClose()
@@ -96,17 +100,19 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
 
   const addByLogin = async (login: string) => {
     if (!account || adding) return
+    const started = session.current
     setAdding(true)
     setError(null)
     try {
       const [user] = await fetchTwitchUsersByLogin([login], account.accessToken, account.clientId)
+      if (started !== session.current) return
       if (!user) {
         setError(`No Twitch channel named "${login}".`)
         return
       }
       open(user.login, user.displayName, user.profileImageUrl)
     } catch {
-      setError('Could not reach Twitch. Try again.')
+      if (started === session.current) setError('Could not reach Twitch. Try again.')
     } finally {
       setAdding(false)
     }
@@ -133,12 +139,18 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
           : "You don't follow any channels yet. Type a channel name to add it."
 
   return (
-    <Sheet visible={visible} onClose={close} maxHeight="85%" fill>
+    <Sheet
+      visible={visible}
+      onClose={close}
+      onOpened={() => inputRef.current?.focus()}
+      maxHeight="85%"
+      fill>
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Add a channel</Text>
         <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
           <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
+            ref={inputRef}
             value={query}
             onChangeText={(value) => {
               setQuery(value)
