@@ -1,3 +1,4 @@
+import { getJson } from '@/lib/net/http'
 export type EmoteProvider = 'twitch' | 'bttv' | 'ffz' | '7tv'
 
 export type EmoteEntry = {
@@ -34,22 +35,13 @@ export function twitchEmoteUrl(id: string, animated = true) {
   return `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(id)}/${animated ? 'default' : 'static'}/dark/2.0`
 }
 
-export async function fetchJson<T>(
+/** Background-safe JSON GET (see `getJson`). */
+export function fetchJson<T>(
   url: string,
-  init?: RequestInit,
+  headers?: Record<string, string>,
   timeoutMs = FETCH_TIMEOUT_MS
 ): Promise<T> {
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), timeoutMs)
-  try {
-    const response = await fetch(url, { ...init, signal: controller.signal })
-    if (!response.ok) {
-      throw new Error(`Request failed (${response.status}): ${url}`)
-    }
-    return (await response.json()) as T
-  } finally {
-    clearTimeout(timer)
-  }
+  return getJson<T>(url, headers, timeoutMs)
 }
 
 // ---------- BTTV ----------

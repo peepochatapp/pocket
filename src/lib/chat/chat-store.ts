@@ -1,4 +1,14 @@
-import { tokenizeMessage, type MessageToken } from '@/lib/chat/message-tokens'
+import { chatEvents } from '@/lib/chat/chat-events'
+import {
+  clearChatCache,
+  deleteChannelCache,
+  loadChannelCaches,
+  saveChannelCache,
+  type CachedItem,
+  type ChannelCache,
+} from '@/lib/chat/chat-cache'
+import { textMentionsLogin, tokenizeMessage, type MessageToken } from '@/lib/chat/message-tokens'
+import { devChatLogger } from '@/lib/dev-logger'
 import {
   buildEmoteCatalog,
   loadGlobalEmotes,
@@ -59,6 +69,8 @@ export type ChatMessageRow = {
   deleted: boolean
   /** Position in the channel's history; neighbours differ by one. */
   seq: number
+  /** Built in the background without tokens or badges; rebuilt before it's shown. */
+  unprepared?: true
 }
 
 export type ChatNoticeRow = {
@@ -67,6 +79,7 @@ export type ChatNoticeRow = {
   message: TwitchSystemMessage
   tokens: MessageToken[]
   seq: number
+  unprepared?: true
 }
 
 export type ChatRow = ChatMessageRow | ChatNoticeRow
@@ -130,6 +143,15 @@ type Room = {
   catalog: EmoteCatalog | null
   badges: TwitchBadgeMap | null
   historyRequested: boolean
+  historyLoading: boolean
+  /** When recent-messages last filled this room, to avoid hammering it on flaky connections. */
+  historyFilledAt: number
+  /** Rows changed since the last save to disk. */
+  cacheDirty: boolean
+  /** Rows changed while hidden; listeners hear about it when the app comes back. */
+  notifyPending: boolean
+  /** Some rows need tokens and badges: 'some' rows built while hidden, or 'all' after emotes changed. */
+  unprepared: 'none' | 'some' | 'all'
   listeners: Set<() => void>
   /** Ordered oldest to newest by last message, so the first key is evicted first. */
   chatters: Map<string, ChannelChatter>
@@ -183,6 +205,23 @@ type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVi
 
 const FLUSH_INTERVAL_MS = 100
 const LIVE_POLL_MS = 60_000
+/** Runs `pump()` while JS timers work; the native service's tick takes over in the background. */
+const PUMP_INTERVAL_MS = 5_000
+/** Incoming chat pumps too, but at most this often. */
+const PUMP_THROTTLE_MS = 1_000
+const FOREGROUND_HEARTBEAT_MS = 5_000
+// Twitch PINGs us every ~5 minutes anyway; this only catches dead sockets sooner.
+const BACKGROUND_HEARTBEAT_MS = 120_000
+const FOREGROUND_SAVE_MS = 5 * 60_000
+const BACKGROUND_SAVE_MS = 2 * 60_000
+/** After this long away, live status is refreshed as soon as the app returns. */
+const LIVE_STALE_MS = 30_000
+const HISTORY_LIMIT = 150
+const GAP_FILL_LIMIT = 100
+const GAP_FILL_MIN_INTERVAL_MS = 20_000
+/** Messages typed while reconnecting go out once connected, if that's within this long. */
+const QUEUED_SEND_MS = 30_000
+const MAX_QUEUED_SENDS = 5
 const EMPTY_ROWS: ChatRow[] = []
 const EMPTY_CHATTERS: ChannelChatter[] = []
 // Per channel. Peepochat keeps 4096; a phone only needs a busy chat's regulars.
@@ -197,6 +236,32 @@ const PENDING_SEND_MS = 5_000
 function timestampMs(value: string) {
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : Date.now()
+}
+
+type QueuedSend = {
+  channel: string
+  body: string
+  isAction: boolean
+  replyParentMessageId: string | null
+  at: number
+}
+
+function rowTime(row: ChatRow) {
+  return timestampMs(row.message.receivedAt)
+}
+
+/** Merges two newest-first lists, keeping each list's own order. */
+function mergeNewestFirst(existing: ChatRow[], incoming: ChatRow[]): ChatRow[] {
+  const merged: ChatRow[] = []
+  let i = 0
+  let j = 0
+  while (i < existing.length && j < incoming.length) {
+    if (rowTime(incoming[j]!) > rowTime(existing[i]!)) merged.push(incoming[j++]!)
+    else merged.push(existing[i++]!)
+  }
+  while (i < existing.length) merged.push(existing[i++]!)
+  while (j < incoming.length) merged.push(incoming[j++]!)
+  return merged
 }
 
 function systemNotice(
@@ -242,10 +307,28 @@ class ChatStore {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private chatterTimer: ReturnType<typeof setTimeout> | null = null
   private chatterDirty = new Set<Room>()
-  private livePollTimer: ReturnType<typeof setInterval> | null = null
+  private pumpTimer: ReturnType<typeof setInterval> | null = null
+  private lastPumpAt = 0
+
+  /** Whether Pocket is on screen. Hidden, the store skips rendering work. */
+  private foreground = true
+  private hiddenAt = 0
+
+  private lastLivePollAt = 0
+  private livePolling = false
+  /** Channels covered by the last successful live poll, so only real offline→live changes fire. */
+  private liveKnown = new Set<string>()
+
+  /** Saved chat from disk, waiting for its room. Null until loaded. */
+  private cached: Map<string, ChannelCache> | null = null
+  private cacheLoad: Promise<void> | null = null
+  private lastSaveAt = Date.now()
+  /** Set when the reader has connected before, so the next connect is a reconnect. */
+  private readerHasConnected = false
 
   private rateLimiter = new ChatRateLimiter()
   private pendingSend: { channel: string; at: number } | null = null
+  private queuedSends: QueuedSend[] = []
   private outcomeListeners = new Set<(outcome: SendOutcome) => void>()
 
   private meta: ChatMeta = {
@@ -272,6 +355,7 @@ class ChatStore {
     this.ensureClients()
     this.setAccount(options.account)
     this.setChannels(options.channels)
+    this.pumpTimer ??= setInterval(() => this.pump(), PUMP_INTERVAL_MS)
   }
 
   private setOptions(options: ChatStoreOptions) {
@@ -288,7 +372,7 @@ class ChatStore {
       for (const room of this.rooms.values()) {
         if (room.historyRequested) continue
         room.historyRequested = true
-        void this.loadHistory(room)
+        void this.loadHistory(room, HISTORY_LIMIT)
       }
     }
     if (!providersChanged && !pingsChanged && previous.zeroWidth === options.zeroWidth) return
@@ -319,12 +403,34 @@ class ChatStore {
   disconnect() {
     this.setAccount(null)
     this.setChannels([])
+    this.queuedSends = []
+  }
+
+  /** Signed out: drop the connections and forget saved chat. */
+  signOut() {
+    this.disconnect()
+    this.cached = new Map()
+    clearChatCache()
+  }
+
+  /**
+   * Close the sockets but keep chat in memory, e.g. when the background
+   * service is stopped while Pocket is hidden. Coming back reconnects.
+   */
+  suspend() {
+    this.saveCache(true)
+    this.reader?.close()
+    this.sender?.close()
+    if (this.meta.connected) this.updateMeta({ connected: false })
   }
 
   private ensureClients() {
     if (this.reader) return
     this.reader = new TwitchChatClient((event) => this.handleReaderEvent(event), 'read')
     this.sender = new TwitchChatClient((event) => this.handleSenderEvent(event), 'send')
+    const heartbeat = this.foreground ? FOREGROUND_HEARTBEAT_MS : BACKGROUND_HEARTBEAT_MS
+    this.reader.setHeartbeatInterval(heartbeat)
+    this.sender.setHeartbeatInterval(heartbeat)
     void loadGlobalEmotes().then((emotes) => {
       this.globalEmotes = emotes
       this.globalCatalog = this.buildCatalog(null)
@@ -371,7 +477,10 @@ class ChatStore {
     }
 
     if (previousLogin !== (account?.login ?? null)) {
+      this.liveKnown.clear()
       this.restartLivePolling()
+      // Mention highlights depend on who's signed in (saved chat loads before that's known).
+      for (const room of this.rooms.values()) this.rehydrate(room)
     }
   }
 
@@ -391,6 +500,8 @@ class ChatStore {
       const room = this.rooms.get(login)
       if (room?.blockTimer) clearTimeout(room.blockTimer)
       this.rooms.delete(login)
+      this.liveKnown.delete(login)
+      deleteChannelCache(login)
       if (this.meta.activity[login] || this.meta.live[login] || this.meta.roles[login] || this.meta.modes[login]) {
         const { [login]: _activity, ...activity } = this.meta.activity
         const { [login]: _live, ...live } = this.meta.live
@@ -404,9 +515,10 @@ class ChatStore {
       const room = this.ensureRoom(login)
       if (!room.historyRequested && this.options.recentMessages) {
         room.historyRequested = true
-        void this.loadHistory(room)
+        void this.loadHistory(room, HISTORY_LIMIT)
       }
     }
+    this.dropUnusedCache()
 
     if (next.length === 0) {
       this.reader?.close()
@@ -436,19 +548,81 @@ class ChatStore {
     }
   }
 
-  /** Called when the app returns to the foreground. */
-  resume() {
-    if (this.channels.length > 0 && this.reader && !this.reader.isConnected) {
-      this.reader.forceReconnect('Resuming')
+  /**
+   * Pocket came on screen or went away. Hidden, the store keeps reading chat,
+   * spotting mentions and tracking live status, but skips rendering work.
+   */
+  setForeground(active: boolean) {
+    const now = Date.now()
+    const changed = active !== this.foreground
+    this.foreground = active
+    const heartbeat = active ? FOREGROUND_HEARTBEAT_MS : BACKGROUND_HEARTBEAT_MS
+    this.reader?.setHeartbeatInterval(heartbeat)
+    this.sender?.setHeartbeatInterval(heartbeat)
+
+    if (!active) {
+      if (changed) this.hiddenAt = now
+      this.flushAll()
+      this.saveCache(true)
+      return
     }
-    if (this.sender && this.senderToken && !this.sender.isConnected && this.account) {
-      this.sender.close()
-      this.sender.openSendSession({
-        accessToken: this.senderToken,
-        nick: this.account.login,
-      })
+
+    // 1. Show what's in memory right away.
+    if (changed) {
+      this.flushAll()
+      for (const room of this.rooms.values()) {
+        if (!room.notifyPending) continue
+        room.notifyPending = false
+        this.notifyRoom(room)
+      }
+      if (this.metaDirty) {
+        this.metaDirty = false
+        for (const listener of this.metaListeners) listener()
+      }
     }
-    void this.pollLive()
+    // 2. Make sure the sockets are alive; gaps fill once the reader reconnects.
+    this.reconnectIfNecessary()
+    if (now - this.lastLivePollAt > LIVE_STALE_MS) void this.pollLive()
+    devChatLogger.debug('background:resume', { awayMs: changed && this.hiddenAt ? now - this.hiddenAt : 0 })
+  }
+
+  /** Reopen closed connections and check open ones with a PING. */
+  private reconnectIfNecessary() {
+    const reader = this.reader
+    const sender = this.sender
+    if (reader && this.channels.length > 0) {
+      if (reader.isSessionOpen) reader.verifyConnection()
+      else reader.setChannels(this.channels)
+    }
+    if (sender && this.senderToken && this.account) {
+      if (sender.isSessionOpen) sender.verifyConnection()
+      else sender.openSendSession({ accessToken: this.senderToken, nick: this.account.login })
+    }
+  }
+
+  /**
+   * Does whatever is due: heartbeats, reconnects, flushing, live polling and
+   * saving. JS timers stop in the background on Android, so this runs from a
+   * timer while visible and from the native service's tick (and incoming
+   * chat) while hidden.
+   */
+  pump(now = Date.now()) {
+    this.lastPumpAt = now
+    this.reader?.pump(now)
+    this.sender?.pump(now)
+    this.flushAll()
+    this.expireQueuedSends(now)
+    if (this.account && this.channels.length > 0 && now - this.lastLivePollAt >= LIVE_POLL_MS) {
+      void this.pollLive()
+    }
+    if (now - this.lastSaveAt >= (this.foreground ? FOREGROUND_SAVE_MS : BACKGROUND_SAVE_MS)) {
+      this.saveCache(false)
+    }
+  }
+
+  private maybePump() {
+    const now = Date.now()
+    if (now - this.lastPumpAt >= PUMP_THROTTLE_MS) this.pump(now)
   }
 
   // ---------- subscriptions ----------
@@ -461,8 +635,13 @@ class ChatStore {
     }
   }
 
-  getRows = (login: string): ChatRow[] =>
-    this.rooms.get(normalizeChannelLogin(login))?.rows ?? EMPTY_ROWS
+  getRows = (login: string): ChatRow[] => {
+    const room = this.rooms.get(normalizeChannelLogin(login))
+    if (!room) return EMPTY_ROWS
+    // Rows built while hidden get their tokens and badges on first read.
+    if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
+    return room.rows
+  }
 
   subscribeMeta = (listener: () => void) => {
     this.metaListeners.add(listener)
@@ -570,6 +749,7 @@ class ChatStore {
   getUserRows(channelLogin: string, userLogin: string): ChatMessageRow[] {
     const room = this.rooms.get(normalizeChannelLogin(channelLogin))
     if (!room) return []
+    if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
     const target = userLogin.toLowerCase()
     // Pending rows are oldest first and haven't been flushed yet.
     return [...[...room.pending].reverse(), ...room.rows].filter(
@@ -630,7 +810,8 @@ class ChatStore {
       reason: 'not_connected',
       message: 'Not connected to Twitch yet. Try again in a moment.',
     }
-    if (!this.sender?.isConnected) return notConnected
+    const sender = this.sender
+    if (!sender) return notConnected
 
     const block = this.getComposerState(channel).block
     if (block?.kind === 'ban') return { ok: false, reason: 'blocked', message: block.message }
@@ -638,15 +819,64 @@ class ChatStore {
     const limit = this.rateLimiter.check(channel, this.isPrivileged(channel))
     if (limit !== 'ok') return { ok: false, reason: limit, message: RATE_LIMIT_MESSAGES[limit] }
 
-    const sent = this.sender.sendMessage(channel, body, {
+    const queued: QueuedSend = {
+      channel,
+      body,
       isAction: options.isAction ?? false,
       replyParentMessageId: options.replyParentMessageId ?? null,
-    })
-    if (!sent) return notConnected
+      at: Date.now(),
+    }
 
+    // Reconnecting, or checking the socket after coming back from the
+    // background: hold the message and send it once the connection is
+    // known to be alive, rather than lose it on a dead socket.
+    if (!sender.isReady || sender.isVerifying) {
+      if (!sender.isSessionOpen || this.queuedSends.length >= MAX_QUEUED_SENDS) return notConnected
+      this.queuedSends.push(queued)
+      this.rateLimiter.record(channel)
+      if (!sender.isConnected) sender.verifyConnection()
+      return { ok: true }
+    }
+
+    if (!this.transmit(queued)) return notConnected
     this.rateLimiter.record(channel)
-    this.pendingSend = { channel, at: Date.now() }
     return { ok: true }
+  }
+
+  private transmit(send: QueuedSend): boolean {
+    const sent = this.sender?.sendMessage(send.channel, send.body, {
+      isAction: send.isAction,
+      replyParentMessageId: send.replyParentMessageId,
+    })
+    if (!sent) return false
+    this.pendingSend = { channel: send.channel, at: Date.now() }
+    return true
+  }
+
+  private flushQueuedSends() {
+    const queue = this.queuedSends
+    this.queuedSends = []
+    this.expireQueuedSends(Date.now(), queue)
+    for (const send of queue) {
+      if (!this.transmit(send)) this.failQueuedSend(send)
+    }
+  }
+
+  /** Drops queued messages that waited too long, telling the composer. */
+  private expireQueuedSends(now: number, queue = this.queuedSends) {
+    for (let index = queue.length - 1; index >= 0; index -= 1) {
+      const send = queue[index]!
+      if (now - send.at < QUEUED_SEND_MS) continue
+      queue.splice(index, 1)
+      this.failQueuedSend(send)
+    }
+  }
+
+  private failQueuedSend(send: QueuedSend) {
+    this.rateLimiter.unrecordLast(send.channel)
+    const message = "Couldn't reach Twitch, so your message wasn't sent."
+    this.pushComposerNotice(send.channel, { id: `${send.channel}:send-not_connected`, message })
+    this.emitOutcome({ type: 'rejected', channel: send.channel, message })
   }
 
   /** The broadcaster, mods and VIPs get Twitch's higher rate limit. */
@@ -661,9 +891,14 @@ class ChatStore {
   // ---------- event handling ----------
 
   private handleReaderEvent(event: TwitchChatEvent) {
+    // Chat arriving in the background is also a chance to do overdue work.
+    if (!this.foreground) this.maybePump()
     switch (event.type) {
       case 'connected':
         this.updateMeta({ connected: true, hasConnected: true })
+        // 3. Fill whatever we missed while disconnected.
+        if (this.readerHasConnected) this.fillGaps()
+        this.readerHasConnected = true
         break
       case 'disconnected':
       case 'connection-lost':
@@ -703,6 +938,7 @@ class ChatStore {
           if (this.options.clearChat && room && !role?.isModerator && !role?.isBroadcaster) {
             this.flushRoom(room)
             room.rows = EMPTY_ROWS
+            room.cacheDirty = true
             this.notifyRoom(room)
           }
           this.pushNotice(channel, systemNotice(channel, 'Chat was cleared by a moderator.'))
@@ -719,8 +955,12 @@ class ChatStore {
       case 'connected':
         // A fresh session starts unblocked; Twitch will say again if we're banned.
         for (const room of this.rooms.values()) this.setSendBlock(room, null)
+        this.flushQueuedSends()
         // Briefly join each channel so Twitch reports whether we're a mod there.
         this.sender?.probeSendStatus(this.channels)
+        break
+      case 'verified':
+        this.flushQueuedSends()
         break
       case 'self-state': {
         const login = normalizeChannelLogin(event.state.channel)
@@ -765,6 +1005,11 @@ class ChatStore {
         catalog: this.globalCatalog,
         badges: null,
         historyRequested: false,
+        historyLoading: false,
+        historyFilledAt: 0,
+        cacheDirty: false,
+        notifyPending: false,
+        unprepared: 'none',
         listeners: new Set(),
         chatters: new Map(),
         chatterList: null,
@@ -778,6 +1023,7 @@ class ChatStore {
         historySeq: 0,
       }
       this.rooms.set(login, room)
+      this.applyCache(room)
     }
     return room
   }
@@ -805,28 +1051,200 @@ class ChatStore {
       .catch(() => {})
   }
 
-  private async loadHistory(room: Room) {
+  /**
+   * Fill a room from recent-messages. Optional: it's often down, so it only
+   * ever adds messages we don't already have and never blocks or replaces
+   * what's in memory.
+   */
+  private async loadHistory(room: Room, limit: number) {
+    if (!this.options.recentMessages || room.historyLoading) return
+    room.historyLoading = true
+    // Anything newer than this was missed. Taken now, before live chat resumes.
+    const gapAfter = this.newestChatTime(room)
     try {
-      const messages = await fetchRecentMessages(room.login, Math.min(this.maxRows, 150))
+      const messages = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
       if (this.rooms.get(room.login) !== room || messages.length === 0) return
+      room.historyFilledAt = Date.now()
 
       const roomId = messages.find((message) => message.roomId)?.roomId
       if (roomId) this.setRoomId(room, roomId)
-      for (const message of messages) this.observeChatters(room, message)
-
-      // Flush live rows first so history lands strictly before them.
-      this.flushRoom(room)
-      const history: ChatRow[] = []
-      for (let index = messages.length - 1; index >= 0; index -= 1) {
-        const message = messages[index]!
-        if (room.ids.has(message.id)) continue
-        room.ids.add(message.id)
-        history.push(this.buildChatRow(room, message, true, room.historySeq--))
-      }
-      this.replaceRows(room, [...room.rows, ...history])
-      this.notifyRoom(room)
+      this.mergeItems(
+        room,
+        messages.map((message) => ({ kind: 'chat', message, historical: true, deleted: false })),
+        gapAfter
+      )
     } catch {
       // History is a nice-to-have; live chat still works without it.
+    } finally {
+      room.historyLoading = false
+    }
+  }
+
+  /** After a reconnect, fetch what each channel said while we were away. */
+  private fillGaps() {
+    if (!this.options.recentMessages) return
+    const now = Date.now()
+    for (const login of this.channels) {
+      const room = this.rooms.get(login)
+      if (!room || now - room.historyFilledAt < GAP_FILL_MIN_INTERVAL_MS) continue
+      void this.loadHistory(room, GAP_FILL_LIMIT)
+    }
+  }
+
+  /**
+   * Slot saved or fetched messages into the room by time, skipping ones we
+   * already have. Messages newer than `gapAfter` were missed while
+   * disconnected: they count as unread and can fire mention events.
+   */
+  private mergeItems(room: Room, items: CachedItem[], gapAfter: number | null) {
+    this.flushRoom(room)
+
+    const fresh: ChatRow[] = []
+    for (const item of items) {
+      if (room.ids.has(item.message.id)) continue
+      room.ids.add(item.message.id)
+      if (item.kind === 'chat') {
+        this.observeChatters(room, item.message)
+        const row = this.buildChatRow(room, item.message, item.historical, 0)
+        fresh.push(item.deleted ? { ...row, deleted: true } : row)
+      } else {
+        fresh.push(this.buildNoticeRow(room, item.message, 0))
+      }
+    }
+    if (fresh.length === 0) return
+    fresh.sort((a, b) => rowTime(b) - rowTime(a))
+
+    if (gapAfter !== null) this.noteGap(room, fresh, gapAfter)
+
+    // Renumber so neighbours still differ by one, keeping the newest seq.
+    const merged = mergeNewestFirst(room.rows, fresh)
+    const top = room.liveSeq
+    for (let index = 0; index < merged.length; index += 1) {
+      const row = merged[index]!
+      const seq = top - index
+      if (row.seq !== seq) merged[index] = { ...row, seq }
+    }
+    room.historySeq = top - merged.length
+    this.replaceRows(room, merged)
+    this.notifyRoom(room)
+  }
+
+  private newestChatTime(room: Room): number | null {
+    this.flushRoom(room)
+    const newest = room.rows.find((row) => row.kind === 'chat')
+    return newest ? rowTime(newest) : null
+  }
+
+  /** Messages that arrived while we were disconnected: unread dots and mention events. */
+  private noteGap(room: Room, rows: ChatRow[], after: number) {
+    let unread = false
+    let mentions = 0
+    for (const row of rows) {
+      if (row.kind !== 'chat' || rowTime(row) <= after) continue
+      unread = true
+      if (!row.mentionsSelf) continue
+      mentions += 1
+      this.emitMention(room.login, row.message, 'gap')
+    }
+    if (!unread || room.login === this.activeChannel) return
+    const current = this.meta.activity[room.login]
+    this.updateMeta({
+      activity: {
+        ...this.meta.activity,
+        [room.login]: { unread: true, mentions: (current?.mentions ?? 0) + mentions },
+      },
+    })
+  }
+
+  /** Mentions or a custom ping, from someone other than the user. */
+  private isPing(message: TwitchChatMessage) {
+    const self = this.account?.login.toLowerCase() ?? null
+    if (message.userName.toLowerCase() === self) return false
+    return (
+      (this.options.mentionPings && textMentionsLogin(message.text, self)) ||
+      this.pingPatterns.some((pattern) => pattern.test(message.text))
+    )
+  }
+
+  // NOTIFICATION HOOK: mention notifications will subscribe to `chatEvents`.
+  private emitMention(channel: string, message: TwitchChatMessage, source: 'live' | 'gap') {
+    const event = {
+      channel,
+      message,
+      source,
+      inBackground: !this.foreground,
+      activeChannel: this.activeChannel,
+    }
+    devChatLogger.debug('notify:mention', {
+      channel,
+      from: message.userName,
+      text: message.text.slice(0, 80),
+      source,
+      inBackground: event.inBackground,
+    })
+    chatEvents.emit('mention', event)
+  }
+
+  // ---------- saved chat ----------
+
+  /** Read saved chat from disk. Call early on cold start so chat shows before the network. */
+  restoreCache(): Promise<void> {
+    this.cacheLoad ??= loadChannelCaches().then((caches) => {
+      // Signed out while loading.
+      if (this.cached) return
+      this.cached = new Map(caches.map((cache) => [cache.login, cache]))
+      for (const room of this.rooms.values()) this.applyCache(room)
+      this.dropUnusedCache()
+    })
+    return this.cacheLoad
+  }
+
+  private applyCache(room: Room) {
+    const cache = this.cached?.get(room.login)
+    if (!cache) return
+    this.cached!.delete(room.login)
+    if (cache.roomId) this.setRoomId(room, cache.roomId)
+    // Saved chat is from an earlier run, so it shows dimmed like history
+    // rather than as if Pocket never closed.
+    const items = cache.items
+      .slice(-this.maxRows)
+      .flatMap((item): CachedItem[] => (item.kind === 'chat' ? [{ ...item, historical: true }] : []))
+    this.mergeItems(room, items, null)
+    // What's on screen already matches the file.
+    room.cacheDirty = false
+  }
+
+  /** Forget saved chat for channels no longer in the list. */
+  private dropUnusedCache() {
+    if (!this.cached || this.channels.length === 0) return
+    for (const login of this.cached.keys()) {
+      if (this.channels.includes(login)) continue
+      this.cached.delete(login)
+      deleteChannelCache(login)
+    }
+  }
+
+  /** Write changed rooms to disk. */
+  saveCache(force: boolean) {
+    const now = Date.now()
+    if (!force && now - this.lastSaveAt < 1000) return
+    this.lastSaveAt = now
+    for (const login of this.channels) {
+      const room = this.rooms.get(login)
+      if (!room) continue
+      this.flushRoom(room)
+      if (!room.cacheDirty) continue
+      room.cacheDirty = false
+      // Only chat messages. System notices (chat mode summaries, mod actions,
+      // command feedback) have per-run ids, so the next run would show them
+      // again next to the fresh ones Twitch sends on join.
+      const items: CachedItem[] = []
+      for (let index = room.rows.length - 1; index >= 0; index -= 1) {
+        const row = room.rows[index]!
+        if (row.kind !== 'chat') continue
+        items.push({ kind: 'chat', message: row.message, historical: row.historical, deleted: row.deleted })
+      }
+      saveChannelCache({ login, roomId: room.roomId, savedAt: now, items })
     }
   }
 
@@ -836,17 +1254,29 @@ class ChatStore {
     historical: boolean,
     seq: number
   ): ChatMessageRow {
-    const self = this.account?.login ?? null
-    const { tokens, mentionsSelf } = tokenizeMessage(
+    const mentionsSelf = this.isPing(message)
+    const base = {
+      kind: 'chat' as const,
+      id: message.id,
+      message,
+      mentionsSelf,
+      historical,
+      deleted: message.deletedAt !== null,
+      seq,
+    }
+    // Hidden: skip tokens and badges until someone looks.
+    if (!this.foreground) {
+      if (room.unprepared === 'none') room.unprepared = 'some'
+      return { ...base, tokens: [], badges: [], unprepared: true }
+    }
+
+    const { tokens } = tokenizeMessage(
       message.text,
       message.emotes,
       room.catalog ?? this.globalCatalog,
-      self,
+      this.account?.login ?? null,
       this.options.zeroWidth
     )
-    const pinged =
-      (this.options.mentionPings && mentionsSelf) ||
-      this.pingPatterns.some((pattern) => pattern.test(message.text))
     // Replies start with "@parent", which the reply header already shows.
     const first = tokens[0]
     if (
@@ -862,20 +1292,14 @@ class ChatStore {
       const image = room.badges?.get(key) ?? this.globalBadges?.get(key)
       if (image) badges.push(image)
     }
-    return {
-      kind: 'chat',
-      id: message.id,
-      message,
-      tokens,
-      badges,
-      mentionsSelf: pinged && message.userName.toLowerCase() !== self,
-      historical,
-      deleted: message.deletedAt !== null,
-      seq,
-    }
+    return { ...base, tokens, badges }
   }
 
   private buildNoticeRow(room: Room, message: TwitchSystemMessage, seq: number): ChatNoticeRow {
+    if (!this.foreground && message.details) {
+      if (room.unprepared === 'none') room.unprepared = 'some'
+      return { kind: 'notice', id: message.id, message, tokens: [], seq, unprepared: true }
+    }
     const tokens = message.details
       ? tokenizeMessage(
           message.details,
@@ -886,6 +1310,20 @@ class ChatStore {
         ).tokens
       : []
     return { kind: 'notice', id: message.id, message, tokens, seq }
+  }
+
+  /** Give rows built while hidden (or all rows, after emotes changed) their tokens and badges. */
+  private prepareRows(room: Room) {
+    const all = room.unprepared === 'all'
+    room.unprepared = 'none'
+    room.rows = room.rows.map((row) => {
+      if (!all && !row.unprepared) return row
+      if (row.kind === 'chat') {
+        const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
+        return row.deleted ? { ...rebuilt, deleted: true } : rebuilt
+      }
+      return this.buildNoticeRow(room, row.message, row.seq)
+    })
   }
 
   private ingestMessage(message: TwitchChatMessage, historical: boolean) {
@@ -905,6 +1343,8 @@ class ChatStore {
       if (this.pendingSend?.channel === login) this.pendingSend = null
       this.emitOutcome({ type: 'echo', channel: login, text: message.text, isAction: message.flags.isAction })
     }
+
+    if (!historical && row.mentionsSelf) this.emitMention(login, message, 'live')
 
     if (!historical && login !== this.activeChannel) {
       const current = this.meta.activity[login]
@@ -940,6 +1380,7 @@ class ChatStore {
     })
     if (changed) {
       room.rows = rows
+      room.cacheDirty = true
       this.notifyRoom(room)
     }
   }
@@ -1091,33 +1532,37 @@ class ChatStore {
   private rehydrate(room: Room) {
     this.flushRoom(room)
     if (room.rows.length === 0) return
-    room.rows = room.rows.map((row) => {
-      if (row.kind === 'chat') {
-        const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
-        return row.deleted ? { ...rebuilt, deleted: true } : rebuilt
-      }
-      return this.buildNoticeRow(room, row.message, row.seq)
-    })
+    room.unprepared = 'all'
+    if (!this.foreground) {
+      room.notifyPending = true
+      return
+    }
+    this.prepareRows(room)
     this.notifyRoom(room)
   }
 
   // ---------- flushing ----------
 
   private scheduleFlush() {
-    if (this.flushTimer) return
+    // Timers don't run in the background; `pump()` flushes instead.
+    if (this.flushTimer || !this.foreground) return
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      for (const room of this.rooms.values()) {
-        if (room.pending.length > 0) {
-          this.flushRoom(room)
-          this.notifyRoom(room)
-        }
-      }
-      if (this.metaDirty) {
-        this.metaDirty = false
-        for (const listener of this.metaListeners) listener()
-      }
+      this.flushAll()
     }, FLUSH_INTERVAL_MS)
+  }
+
+  private flushAll() {
+    for (const room of this.rooms.values()) {
+      if (room.pending.length > 0) {
+        this.flushRoom(room)
+        this.notifyRoom(room)
+      }
+    }
+    if (this.metaDirty && this.foreground) {
+      this.metaDirty = false
+      for (const listener of this.metaListeners) listener()
+    }
   }
 
   private flushRoom(room: Room) {
@@ -1133,37 +1578,60 @@ class ChatStore {
       rows = rows.slice(0, this.maxRows)
     }
     room.rows = rows
+    room.cacheDirty = true
   }
 
   private notifyRoom(room: Room) {
+    // Nobody's looking; say so when the app comes back.
+    if (!this.foreground) {
+      room.notifyPending = true
+      return
+    }
     for (const listener of room.listeners) listener()
   }
 
   private updateMeta(patch: Partial<ChatMeta>) {
     this.meta = { ...this.meta, ...patch }
+    if (!this.foreground) {
+      this.metaDirty = true
+      return
+    }
     for (const listener of this.metaListeners) listener()
   }
 
   // ---------- live status ----------
 
+  /** Poll now; `pump()` keeps polling every minute after. */
   private restartLivePolling() {
-    if (this.livePollTimer) clearInterval(this.livePollTimer)
-    this.livePollTimer = null
+    this.lastLivePollAt = 0
     if (!this.account || this.channels.length === 0) return
     void this.pollLive()
-    this.livePollTimer = setInterval(() => void this.pollLive(), LIVE_POLL_MS)
   }
 
   private async pollLive() {
     const account = this.account
-    if (!account || this.channels.length === 0) return
+    if (!account || this.channels.length === 0 || this.livePolling) return
+    this.livePolling = true
+    this.lastLivePollAt = Date.now()
+    const channels = [...this.channels]
     try {
-      const streams = await fetchLiveStreams(this.channels, account.accessToken, account.clientId)
+      const streams = await fetchLiveStreams(channels, account.accessToken, account.clientId)
+      if (this.account !== account) return
       const live: Record<string, TwitchLiveStream> = {}
       for (const stream of streams) live[stream.login] = stream
+
+      // NOTIFICATION HOOK: go-live notifications will subscribe to `chatEvents`.
+      for (const stream of streams) {
+        if (!this.liveKnown.has(stream.login) || this.meta.live[stream.login]) continue
+        devChatLogger.debug('notify:live', { channel: stream.login, title: stream.title, inBackground: !this.foreground })
+        chatEvents.emit('live', { channel: stream.login, stream, inBackground: !this.foreground })
+      }
+      for (const login of channels) this.liveKnown.add(login)
       this.updateMeta({ live })
     } catch {
       // Keep the last known state on network errors.
+    } finally {
+      this.livePolling = false
     }
   }
 }

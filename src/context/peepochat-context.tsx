@@ -11,6 +11,7 @@ import {
 
 import { Appearance } from 'react-native'
 
+import { chatStore } from '@/lib/chat/chat-store'
 import { applyBackup, type ParsedBackup } from '@/lib/peepochat/backup'
 import {
   createDefaultConfig,
@@ -91,6 +92,10 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
         parsed.twitch.account && token
           ? { ...parsed.twitch.account, accessToken: token }
           : null
+
+      // Saved chat loads before the splash hides, so chat shows before any network call.
+      if (parsed.twitch.account) await chatStore.restoreCache()
+      if (cancelled) return
 
       hydrated.current = true
       setConfig(normalizeConfig(parsed))

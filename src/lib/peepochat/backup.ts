@@ -280,5 +280,6 @@ export function applyBackup(current: AppConfig, backup: ParsedBackup): AppConfig
     ...backup.config,
     twitch: { ...backup.config.twitch, account: current.twitch.account },
     appearance: backup.hasAppearance ? backup.config.appearance : current.appearance,
+    performance: current.performance,
   })
 }

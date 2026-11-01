@@ -11,6 +11,8 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { Fonts, Colors } from '@/constants/theme'
 import { outfitFontMap } from '@/constants/fonts'
 import { PeepochatProvider, usePeepochat } from '@/context/peepochat-context'
+import { useBackgroundConnection } from '@/hooks/chat/use-background-connection'
+import { useChatSession } from '@/hooks/chat/use-chat'
 import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
 
 SplashScreen.preventAutoHideAsync()
@@ -47,6 +49,16 @@ function SystemChrome() {
   return <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 }
 
+/**
+ * Chat connections and the background service. Lives at the root, above the
+ * screens, so it survives navigation and only stops on sign-out.
+ */
+function ChatSession() {
+  useChatSession()
+  useBackgroundConnection()
+  return null
+}
+
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   const { account, isHydrating } = usePeepochat()
   const signedIn = Boolean(account?.accessToken)
@@ -56,14 +68,17 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
   }
 
   return (
-    <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Protected guard={signedIn}>
-        <Stack.Screen name="(app)" />
-      </Stack.Protected>
-      <Stack.Protected guard={!signedIn}>
-        <Stack.Screen name="sign-in" />
-      </Stack.Protected>
-    </Stack>
+    <>
+      <ChatSession />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Protected guard={signedIn}>
+          <Stack.Screen name="(app)" />
+        </Stack.Protected>
+        <Stack.Protected guard={!signedIn}>
+          <Stack.Screen name="sign-in" />
+        </Stack.Protected>
+      </Stack>
+    </>
   )
 }
 

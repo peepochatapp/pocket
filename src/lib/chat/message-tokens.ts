@@ -107,3 +107,23 @@ export function tokenizeMessage(
 
   return { tokens, mentionsSelf }
 }
+
+/**
+ * Whether a message mentions `selfLogin`, by the same rules as
+ * `tokenizeMessage` but without building tokens. Cheap enough to run on every
+ * message while Pocket is in the background.
+ */
+export function textMentionsLogin(text: string, selfLogin: string | null): boolean {
+  const self = selfLogin?.toLowerCase()
+  if (!self || !text.toLowerCase().includes(self)) return false
+  for (const word of text.split(/\s+/)) {
+    if (!word) continue
+    const mention = MENTION_PATTERN.exec(word)
+    if (mention) {
+      if (mention[1]!.toLowerCase() === self) return true
+      continue
+    }
+    if (word.replace(TRAILING_PUNCTUATION, '').toLowerCase() === self) return true
+  }
+  return false
+}

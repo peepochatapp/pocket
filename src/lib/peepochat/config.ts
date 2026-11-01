@@ -103,6 +103,12 @@ const appearanceSchema = section({
   colorScheme: oneOf(COLOR_SCHEME_OPTIONS, 'default'),
 })
 
+/** Pocket-only, and tied to this phone, so restoring a backup keeps the current values. */
+const performanceSchema = section({
+  /** Keep chat connected with a foreground service while Pocket is in the background. */
+  stayConnectedInBackground: bool(true),
+})
+
 // Field names below match Peepochat's config so backups map one-to-one.
 
 const chatSchema = section({
@@ -179,6 +185,7 @@ const appConfigSchema = z.object({
   updatedAt: z.string().catch(() => new Date().toISOString()),
   twitch: twitchSchema,
   appearance: appearanceSchema,
+  performance: performanceSchema,
   chat: chatSchema,
   highlights: highlightsSchema,
   nicknames: nicknamesSchema,
@@ -193,6 +200,7 @@ export type TwitchAccount = z.infer<typeof twitchAccountSchema>
 export type TwitchChannel = z.infer<typeof twitchChannelSchema>
 export type TwitchConfig = z.infer<typeof twitchSchema>
 export type AppearanceConfig = z.infer<typeof appearanceSchema>
+export type PerformanceConfig = z.infer<typeof performanceSchema>
 export type ChatConfig = z.infer<typeof chatSchema>
 export type HighlightsConfig = z.infer<typeof highlightsSchema>
 export type PingRule = z.infer<typeof pingRuleSchema>
@@ -204,7 +212,7 @@ export type MessageTimestampFormat = ChatConfig['messageTimestampFormat']
 export type DeletedMessagesBehavior = ChatConfig['deletedMessagesBehavior']
 
 /** The settings sections a user can change, i.e. everything but the session. */
-export type SettingsSection = 'appearance' | 'chat' | 'highlights' | 'nicknames'
+export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'
 
 export function createDefaultConfig(): AppConfig {
   return appConfigSchema.parse({})
