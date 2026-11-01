@@ -23,6 +23,7 @@ import {
   type ComposerReply,
 } from '@/components/chat/chat-composer'
 import { useChatDisplay } from '@/components/chat/chat-display'
+import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { Icon } from '@/components/ui/icon'
@@ -32,7 +33,7 @@ import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
-import { chatStore, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
+import type { ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 
@@ -208,6 +209,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const quickActions = usePeepochat().config.chat.messageQuickActions
   const keyboardPadding = useKeyboardPadding()
   const composerRef = useRef<ChatComposerHandle>(null)
+  const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
   const [selected, setSelected] = useState<ChatMessageRow | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -231,15 +233,6 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const handleMention = useCallback((displayName: string) => {
     composerRef.current?.insert(`@${displayName}`)
   }, [])
-
-  const handleSend = useCallback(
-    (text: string, activeReply: ComposerReply | null) => {
-      const sent = chatStore.send(channelLogin, text, activeReply?.messageId)
-      if (sent) setReply(null)
-      return sent
-    },
-    [channelLogin]
-  )
 
   const actions: SheetMenuItem[] = []
   if (selected) {
@@ -278,22 +271,28 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   return (
     <Animated.View style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}>
       <ConnectionBanner colors={colors} />
-      <ChatMessages
-        key={channelLogin}
-        channelLogin={channelLogin}
-        colors={colors}
-        onLongPress={handleLongPress}
-        onUserPress={setUserCard}
-        onEmotePress={setEmoteCard}
-      />
+      <View style={styles.messages}>
+        <ChatMessages
+          key={channelLogin}
+          channelLogin={channelLogin}
+          colors={colors}
+          onLongPress={handleLongPress}
+          onUserPress={setUserCard}
+          onEmotePress={setEmoteCard}
+        />
+        <ComposerOverlaySlot overlayRef={overlayRef} />
+      </View>
       <ChatComposer
         ref={composerRef}
         channelLogin={channelLogin}
         canSend={canSend}
         reply={reply}
         onCancelReply={() => setReply(null)}
+        onRestoreReply={setReply}
+        onSent={() => setReply(null)}
         onOpenEmotes={() => setPickerOpen(true)}
-        onSend={handleSend}
+        onOpenUserCard={setUserCard}
+        overlayRef={overlayRef}
       />
 
       <Sheet visible={selected !== null} onClose={() => setSelected(null)}>

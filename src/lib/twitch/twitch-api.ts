@@ -506,3 +506,182 @@ export async function setTwitchVip({
     await throwHelixError(response, vip ? 'Could not add VIP.' : 'Could not remove VIP.')
   }
 }
+
+// ---------- chat commands ----------
+
+export type HelixAuth = { accessToken: string; clientId: string }
+
+/** POST/PUT/PATCH/DELETE against Helix; throws Twitch's own message when it gives one. */
+async function helixSend<T = void>(
+  method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+  path: string,
+  params: Record<string, string>,
+  { accessToken, clientId }: HelixAuth,
+  fallback: string,
+  body?: unknown
+): Promise<T | null> {
+  const query = new URLSearchParams(params).toString()
+  const headers: Record<string, string> = {
+    Authorization: `Bearer ${accessToken}`,
+    'Client-Id': clientId,
+  }
+  if (body !== undefined) headers['Content-Type'] = 'application/json'
+  const response = await fetch(`https://api.twitch.tv/helix/${path}${query ? `?${query}` : ''}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) await throwHelixError(response, fallback)
+  if (response.status === 204) return null
+  try {
+    return (await response.json()) as T
+  } catch {
+    return null
+  }
+}
+
+export type ChatSettingsPatch = {
+  emoteMode?: boolean
+  subscriberMode?: boolean
+  uniqueChatMode?: boolean
+  followerMode?: boolean
+  followerModeDuration?: number
+  slowMode?: boolean
+  slowModeWaitTime?: number
+}
+
+export async function updateTwitchChatSettings({
+  broadcasterId,
+  moderatorId,
+  settings,
+  ...auth
+}: HelixAuth & { broadcasterId: string; moderatorId: string; settings: ChatSettingsPatch }) {
+  const body: Record<string, boolean | number> = {}
+  if (settings.emoteMode !== undefined) body.emote_mode = settings.emoteMode
+  if (settings.subscriberMode !== undefined) body.subscriber_mode = settings.subscriberMode
+  if (settings.uniqueChatMode !== undefined) body.unique_chat_mode = settings.uniqueChatMode
+  if (settings.followerMode !== undefined) body.follower_mode = settings.followerMode
+  if (settings.followerModeDuration !== undefined) body.follower_mode_duration = settings.followerModeDuration
+  if (settings.slowMode !== undefined) body.slow_mode = settings.slowMode
+  if (settings.slowModeWaitTime !== undefined) body.slow_mode_wait_time = settings.slowModeWaitTime
+  await helixSend(
+    'PATCH',
+    'chat/settings',
+    { broadcaster_id: broadcasterId, moderator_id: moderatorId },
+    auth,
+    'Could not update chat settings.',
+    body
+  )
+}
+
+export async function sendTwitchAnnouncement({
+  broadcasterId,
+  moderatorId,
+  message,
+  color,
+  ...auth
+}: HelixAuth & { broadcasterId: string; moderatorId: string; message: string; color?: string }) {
+  await helixSend(
+    'POST',
+    'chat/announcements',
+    { broadcaster_id: broadcasterId, moderator_id: moderatorId },
+    auth,
+    'Could not send announcement.',
+    color ? { message, color } : { message }
+  )
+}
+
+export async function clearTwitchChat({
+  broadcasterId,
+  moderatorId,
+  ...auth
+}: HelixAuth & { broadcasterId: string; moderatorId: string }) {
+  await helixSend(
+    'DELETE',
+    'moderation/chat',
+    { broadcaster_id: broadcasterId, moderator_id: moderatorId },
+    auth,
+    'Could not clear chat.'
+  )
+}
+
+export async function sendTwitchShoutout({
+  fromBroadcasterId,
+  toBroadcasterId,
+  moderatorId,
+  ...auth
+}: HelixAuth & { fromBroadcasterId: string; toBroadcasterId: string; moderatorId: string }) {
+  await helixSend(
+    'POST',
+    'chat/shoutouts',
+    { from_broadcaster_id: fromBroadcasterId, to_broadcaster_id: toBroadcasterId, moderator_id: moderatorId },
+    auth,
+    'Could not send shoutout.'
+  )
+}
+
+export async function startTwitchCommercial({
+  broadcasterId,
+  length,
+  ...auth
+}: HelixAuth & { broadcasterId: string; length: number }) {
+  const payload = await helixSend<{ data?: { length: number; retry_after: number }[] }>(
+    'POST',
+    'channels/commercial',
+    {},
+    auth,
+    'Could not start commercial.',
+    { broadcaster_id: broadcasterId, length }
+  )
+  const entry = payload?.data?.[0]
+  return { length: entry?.length ?? length, retryAfter: entry?.retry_after ?? 0 }
+}
+
+export async function createTwitchStreamMarker({
+  userId,
+  description,
+  ...auth
+}: HelixAuth & { userId: string; description?: string }) {
+  const trimmed = description?.trim().slice(0, 140)
+  const payload = await helixSend<{ data?: { position_seconds: number }[] }>(
+    'POST',
+    'streams/markers',
+    {},
+    auth,
+    'Could not create stream marker.',
+    trimmed ? { user_id: userId, description: trimmed } : { user_id: userId }
+  )
+  return { positionSeconds: payload?.data?.[0]?.position_seconds ?? 0 }
+}
+
+export async function startTwitchRaid({
+  fromBroadcasterId,
+  toBroadcasterId,
+  ...auth
+}: HelixAuth & { fromBroadcasterId: string; toBroadcasterId: string }) {
+  await helixSend(
+    'POST',
+    'raids',
+    { from_broadcaster_id: fromBroadcasterId, to_broadcaster_id: toBroadcasterId },
+    auth,
+    'Could not start raid.'
+  )
+}
+
+export async function cancelTwitchRaid({ broadcasterId, ...auth }: HelixAuth & { broadcasterId: string }) {
+  await helixSend('DELETE', 'raids', { broadcaster_id: broadcasterId }, auth, 'Could not cancel raid.')
+}
+
+export async function setTwitchUserBlocked({
+  targetUserId,
+  blocked,
+  ...auth
+}: HelixAuth & { targetUserId: string; blocked: boolean }) {
+  await helixSend(
+    blocked ? 'PUT' : 'DELETE',
+    'users/blocks',
+    { target_user_id: targetUserId },
+    auth,
+    blocked ? 'Could not block user.' : 'Could not unblock user.'
+  )
+}

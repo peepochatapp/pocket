@@ -11,6 +11,9 @@ An Android companion to [Peepochat](https://chat.rcw.lol): chat in several Twitc
 - Chat pauses when you scroll up and shows how many new messages arrived.
 - Adding a channel lists the channels you follow, live ones first, and you can still add any channel by name.
 - Long-press a message to reply, mention the sender, or copy the text. The emote picker covers your Twitch emotes plus channel and global third-party emotes.
+- The composer completes `/commands` (with usage hints) and `@mentions` (your nicknames first). Emotes matching the word you're typing show as quick suggestions, and typing `:` opens a full scrollable list. Twitch chat commands like `/timeout`, `/slow`, `/announce` and `/user` work as in Peepochat.
+- Moderators can switch chat modes from the sword button in the composer. Chat says which modes a room is in when you join and whenever they change.
+- If Twitch refuses a message (slow mode, timeouts, duplicates), the reason appears above the composer and the message is put back so you can resend it.
 
 ## Setup
 

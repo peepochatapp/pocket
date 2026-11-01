@@ -50,6 +50,7 @@ const ICONS = {
   restore: { ios: 'arrow.counterclockwise', android: 'restore', web: 'restore' },
   reset: { ios: 'arrow.uturn.backward', android: 'settings_backup_restore', web: 'settings_backup_restore' },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
+  chatModes: { ios: 'shield.lefthalf.filled', android: 'swords', web: 'swords' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

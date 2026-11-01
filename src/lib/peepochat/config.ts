@@ -129,6 +129,8 @@ const chatSchema = section({
   deletedMessagesBehavior: oneOf(DELETED_MESSAGES_OPTIONS, 'strikethrough'),
   gifMessageAppearance: oneOf(GIF_MESSAGE_OPTIONS, 'display'),
   chatModesVisibility: oneOf(CHAT_MODES_OPTIONS, 'when-permitted'),
+  /** Pocket-only: emote chips while typing a word. Peepochat ignores it in backups. */
+  inlineEmoteSuggestions: bool(true),
   clearChatWhenInstructed: bool(true),
   hideBlockedUsers: bool(true),
   showSuspiciousActivity: bool(true),
