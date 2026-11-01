@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'reac
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -41,6 +42,9 @@ type Props = {
   onChannelOptions: (login: string, anchor: MenuAnchor) => void
 }
 
+/** Slot index per channel login. Lives on the UI thread so drags never wait on React. */
+type Slots = Record<string, number>
+
 type ItemProps = {
   channel: TwitchChannel
   index: number
@@ -49,18 +53,31 @@ type ItemProps = {
   unread: boolean
   mentions: number
   live: boolean
-  dragIndex: SharedValue<number>
-  dragY: SharedValue<number>
+  slots: SharedValue<Slots>
+  dragLogin: SharedValue<string | null>
   onSelect: (login: string) => void
-  onDrop: (from: number, to: number) => void
+  onDrop: (order: string[]) => void
   onDragStart: () => void
-  onDragCancel: () => void
+  onDragEnd: () => void
   onOptions: (login: string, anchor: MenuAnchor) => void
 }
 
 function clamp(value: number, min: number, max: number) {
   'worklet'
   return Math.min(max, Math.max(min, value))
+}
+
+function slotsFor(channels: TwitchChannel[]): Slots {
+  const slots: Slots = {}
+  channels.forEach((channel, index) => {
+    slots[channel.login] = index
+  })
+  return slots
+}
+
+function orderFromSlots(slots: Slots): string[] {
+  'worklet'
+  return Object.keys(slots).sort((a, b) => slots[a]! - slots[b]!)
 }
 
 function dragFeedback() {
@@ -75,17 +92,33 @@ function RailItem({
   unread,
   mentions,
   live,
-  dragIndex,
-  dragY,
+  slots,
+  dragLogin,
   onSelect,
   onDrop,
   onDragStart,
-  onDragCancel,
+  onDragEnd,
   onOptions,
 }: ItemProps) {
   const colors = useTheme()
   const login = channel.login
   const [tile, setTile] = useState<View | null>(null)
+  // Items are absolutely positioned; `top` is this icon's offset in the list.
+  const top = useSharedValue(index * CHANNEL_STRIDE)
+  const lifted = useSharedValue(0)
+  const startSlot = useSharedValue(index)
+
+  // Slide into a new slot when it changes (neighbour dragged past, channel
+  // added or removed). The dragged icon follows the finger instead.
+  useAnimatedReaction(
+    () => slots.get()[login],
+    (slot, previous) => {
+      if (slot === undefined || dragLogin.get() === login) return
+      const target = slot * CHANNEL_STRIDE
+      if (previous === null || previous === undefined) top.set(target)
+      else if (slot !== previous) top.set(withTiming(target, { duration: 160 }))
+    }
+  )
 
   const openOptions = useCallback(() => {
     tile?.measureInWindow((x, y, width, height) => onOptions(login, { x, y, width, height }))
@@ -95,32 +128,44 @@ function RailItem({
     const pan = Gesture.Pan()
       .activateAfterLongPress(260)
       .onStart(() => {
-        dragIndex.set(index)
-        dragY.set(0)
+        const slot = slots.get()[login] ?? index
+        startSlot.set(slot)
+        top.set(slot * CHANNEL_STRIDE)
+        dragLogin.set(login)
+        lifted.set(withSpring(1, SPRING))
         scheduleOnRN(dragFeedback)
         scheduleOnRN(onDragStart)
       })
       .onUpdate((event) => {
-        dragY.set(event.translationY)
+        const y = clamp(startSlot.get() * CHANNEL_STRIDE + event.translationY, 0, (count - 1) * CHANNEL_STRIDE)
+        top.set(y)
+        const current = slots.get()
+        const from = current[login]
+        const to = clamp(Math.round(y / CHANNEL_STRIDE), 0, count - 1)
+        if (from === undefined || from === to) return
+        const next: Slots = {}
+        for (const key of Object.keys(current)) {
+          const slot = current[key]!
+          if (key === login) next[key] = to
+          else if (from < to && slot > from && slot <= to) next[key] = slot - 1
+          else if (to < from && slot >= to && slot < from) next[key] = slot + 1
+          else next[key] = slot
+        }
+        slots.set(next)
       })
       .onEnd((event) => {
-        const moved = Math.abs(event.translationY) > 8
-        const to = clamp(index + Math.round(event.translationY / CHANNEL_STRIDE), 0, count - 1)
-        if (moved && to !== index) {
-          scheduleOnRN(onDrop, index, to)
-          return
-        }
-        dragIndex.set(-1)
-        dragY.set(0)
-        scheduleOnRN(onDragCancel)
-        if (!moved) scheduleOnRN(openOptions)
+        const slot = slots.get()[login]
+        if (Math.abs(event.translationY) <= 8 && slot === startSlot.get()) scheduleOnRN(openOptions)
       })
-      .onFinalize((_event, success) => {
-        if (!success && dragIndex.get() === index) {
-          dragIndex.set(-1)
-          dragY.set(0)
-          scheduleOnRN(onDragCancel)
-        }
+      .onFinalize(() => {
+        if (dragLogin.get() !== login) return
+        const current = slots.get()
+        const slot = current[login] ?? startSlot.get()
+        top.set(withSpring(slot * CHANNEL_STRIDE, SPRING))
+        lifted.set(withSpring(0, SPRING))
+        dragLogin.set(null)
+        if (slot !== startSlot.get()) scheduleOnRN(onDrop, orderFromSlots(current))
+        else scheduleOnRN(onDragEnd)
       })
 
     const tap = Gesture.Tap()
@@ -130,28 +175,12 @@ function RailItem({
       })
 
     return Gesture.Exclusive(pan, tap)
-  }, [count, dragIndex, dragY, index, login, onDragCancel, onDragStart, onDrop, onSelect, openOptions])
+  }, [count, dragLogin, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, slots, startSlot, top])
 
-  const itemStyle = useAnimatedStyle(() => {
-    const from = dragIndex.get()
-    if (from === -1) {
-      return { zIndex: 0, transform: [{ translateY: 0 }, { scale: 1 }] }
-    }
-    if (from === index) {
-      return {
-        zIndex: 10,
-        transform: [{ translateY: dragY.get() }, { scale: withSpring(1.1, SPRING) }],
-      }
-    }
-    const to = clamp(from + Math.round(dragY.get() / CHANNEL_STRIDE), 0, count - 1)
-    let shift = 0
-    if (from < index && index <= to) shift = -CHANNEL_STRIDE
-    else if (to <= index && index < from) shift = CHANNEL_STRIDE
-    return {
-      zIndex: 0,
-      transform: [{ translateY: withTiming(shift, { duration: 160 }) }, { scale: 1 }],
-    }
-  })
+  const itemStyle = useAnimatedStyle(() => ({
+    zIndex: dragLogin.get() === login ? 10 : 0,
+    transform: [{ translateY: top.get() }, { scale: 1 + lifted.get() * 0.1 }],
+  }))
 
   // Animate shared values from effects rather than inside the style
   // updaters: updaters rebuilt on every re-render (each chat message) could
@@ -213,24 +242,18 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const { config, channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
   const { highlights } = config
   const meta = useChatMeta()
-  const dragIndex = useSharedValue(-1)
-  const dragY = useSharedValue(0)
+  const slots = useSharedValue<Slots>(slotsFor(channels))
+  const dragLogin = useSharedValue<string | null>(null)
   const [dragging, setDragging] = useState(false)
-  const [orderedChannels, setOrderedChannels] = useState(channels)
 
-  // Clear drag state in the same commit that applies the new order, so the
-  // dropped icon doesn't flash back to its old slot.
-  if (orderedChannels !== channels) {
-    setOrderedChannels(channels)
-    setDragging(false)
-  }
+  // Keep slots in step with the saved order. After a drop they already
+  // match, so nothing moves.
   useLayoutEffect(() => {
-    dragIndex.set(-1)
-    dragY.set(0)
-  }, [channels, dragIndex, dragY])
+    slots.set(slotsFor(channels))
+  }, [channels, slots])
 
   const handleDragStart = useCallback(() => setDragging(true), [])
-  const handleDragCancel = useCallback(() => setDragging(false), [])
+  const handleDragEnd = useCallback(() => setDragging(false), [])
 
   const handleSelect = useCallback(
     (login: string) => {
@@ -241,15 +264,12 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   )
 
   const handleDrop = useCallback(
-    (from: number, to: number) => {
-      const order = channels.map((channel) => channel.login)
-      const [moved] = order.splice(from, 1)
-      if (!moved) return
-      order.splice(to, 0, moved)
+    (order: string[]) => {
+      setDragging(false)
       void Haptics.selectionAsync()
       reorderChannels(order)
     },
-    [channels, reorderChannels]
+    [reorderChannels]
   )
 
   return (
@@ -259,28 +279,30 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         scrollEnabled={!dragging}>
-        {channels.map((channel, index) => {
-          const activity = meta.activity[channel.login]
-          return (
-            <RailItem
-              key={channel.login}
-              channel={channel}
-              index={index}
-              count={channels.length}
-              active={channel.login === activeChannelLogin}
-              unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
-              mentions={activity?.mentions ?? 0}
-              live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
-              dragIndex={dragIndex}
-              dragY={dragY}
-              onSelect={handleSelect}
-              onDrop={handleDrop}
-              onDragStart={handleDragStart}
-              onDragCancel={handleDragCancel}
-              onOptions={onChannelOptions}
-            />
-          )
-        })}
+        <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
+          {channels.map((channel, index) => {
+            const activity = meta.activity[channel.login]
+            return (
+              <RailItem
+                key={channel.login}
+                channel={channel}
+                index={index}
+                count={channels.length}
+                active={channel.login === activeChannelLogin}
+                unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
+                mentions={activity?.mentions ?? 0}
+                live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
+                slots={slots}
+                dragLogin={dragLogin}
+                onSelect={handleSelect}
+                onDrop={handleDrop}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onOptions={onChannelOptions}
+              />
+            )
+          })}
+        </View>
       </ScrollView>
 
       <Pressable
@@ -311,9 +333,11 @@ const styles = StyleSheet.create({
   list: {
     paddingTop: Spacing.three - 4,
     paddingBottom: Spacing.three,
-    gap: CHANNEL_GAP,
   },
   item: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
     width: SIDEBAR_RAIL_WIDTH,
     height: CHANNEL_ICON_SIZE,
     alignItems: 'center',

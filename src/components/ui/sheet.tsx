@@ -30,8 +30,10 @@ import {
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
   Easing,
+  makeMutable,
   measure,
   scrollTo,
+  useAnimatedReaction,
   useAnimatedRef,
   useAnimatedStyle,
   useScrollOffset,
@@ -83,6 +85,33 @@ type ScrollBinding = {
 
 const SheetScrollContext = createContext<ScrollBinding | null>(null)
 
+/** How far a covered sheet shrinks, and how much of its top edge stays visible. */
+const STACK_SCALE = 0.06
+const STACK_PEEK = 14
+/** A stacked sheet's backdrop is lighter so the layers below don't go black. */
+const STACKED_BACKDROP = 0.45
+
+/** Per open sheet, bottom first: how far it has come in (0 to 1) and its height. */
+type StackEntry = { progress: number; height: number }
+const stackInfo = makeMutable<StackEntry[]>([])
+/** Each open sheet's depth value, bottom first. */
+const sheetStack: SharedValue<number>[] = []
+
+function joinStack(depth: SharedValue<number>) {
+  if (sheetStack.includes(depth)) return
+  sheetStack.push(depth)
+  depth.set(sheetStack.length - 1)
+}
+
+function leaveStack(depth: SharedValue<number>) {
+  const index = sheetStack.indexOf(depth)
+  if (index === -1) return
+  sheetStack.splice(index, 1)
+  depth.set(-1)
+  sheetStack.forEach((other, i) => other.set(i))
+  stackInfo.set(stackInfo.get().filter((_, i) => i !== index))
+}
+
 /**
  * Bottom sheet with a dimmed backdrop. Drag down to dismiss; expandable sheets
  * can also be dragged up to full height. Stays mounted until it has animated out.
@@ -130,6 +159,9 @@ export function Sheet({
   /** Drag-to-dismiss exit: 0 none, 1 animating, 2 finished. */
   const dragPhase = useSharedValue(0)
 
+  /** Position in the sheet stack; -1 when not open. */
+  const depth = useSharedValue(-1)
+
   const scrollRef = useAnimatedRef<any>()
   const panelRef = useAnimatedRef<any>()
   const scrollY = useSharedValue(0)
@@ -146,6 +178,13 @@ export function Sheet({
     visibleRef.current = visible
   }, [onClose, onDismissed, onOpened, visible])
 
+  // Join the stack when shown and leave once the exit finishes, so the sheet
+  // below grows back in step with this one leaving.
+  useEffect(() => {
+    if (visible) joinStack(depth)
+  }, [depth, visible])
+  useEffect(() => () => leaveStack(depth), [depth])
+
   // Bumped by the drag-to-dismiss gesture; the effect forwards it to onClose.
   const [closeRequest, setCloseRequest] = useState(0)
   useEffect(() => {
@@ -159,11 +198,12 @@ export function Sheet({
     dragPhase.set(0)
     setClosing(false)
     expansion.set(0)
+    leaveStack(depth)
     if (shownRef.current) {
       shownRef.current = false
       onDismissedRef.current?.()
     }
-  }, [dragPhase, expansion])
+  }, [depth, dragPhase, expansion])
 
   // Bumped when a drag-dismiss exit lands. If the parent already hid the sheet,
   // finish now; otherwise the visibility effect will.
@@ -391,10 +431,27 @@ export function Sheet({
     [scrollGesture, scrollMounted, scrollRef, scrollY]
   )
 
+  // Tell the sheet below how far this one has come in, so it shrinks while
+  // this opens and grows back while it's dragged down or closes.
+  useAnimatedReaction(
+    () => {
+      const height = panelHeight.get()
+      const progress = height > 0 ? Math.min(1, Math.max(0, 1 - offset.get() / height)) : 0
+      return { progress, height, at: depth.get() }
+    },
+    ({ progress, height, at }) => {
+      if (at < 0) return
+      const entries = stackInfo.get().slice()
+      entries[at] = { progress, height }
+      stackInfo.set(entries)
+    }
+  )
+
   const backdropStyle = useAnimatedStyle(() => {
     const height = panelHeight.get()
     if (height <= 0) return { opacity: 0 }
-    return { opacity: Math.min(1, Math.max(0, 1 - offset.get() / height)) }
+    const shown = Math.min(1, Math.max(0, 1 - offset.get() / height))
+    return { opacity: depth.get() > 0 ? shown * STACKED_BACKDROP : shown }
   })
 
   const panelStyle = useAnimatedStyle(() => {
@@ -404,7 +461,22 @@ export function Sheet({
     // full sheet's top edge stays put as the keyboard comes and goes.
     const keyboard = -keyboardHeight.get()
     const paddingBottom = keyboard > 0 ? Math.max(bottomPad, keyboard + Spacing.two) : bottomPad
-    const transform = [{ translateY: offset.get() }]
+    // Covered by another sheet: shrink from the bottom edge and rise so the
+    // top edge peeks out above the sheet in front.
+    const at = depth.get()
+    const above = at >= 0 ? stackInfo.get()[at + 1] : undefined
+    const covered = above?.progress ?? 0
+    const scale = 1 - STACK_SCALE * covered
+    let lift = 0
+    if (above && covered > 0) {
+      const height = panelHeight.get()
+      const root = rootHeight.get()
+      const wanted = height * scale - (above.height + STACK_PEEK)
+      // Don't push the top edge up under the status bar.
+      const highest = height * scale - (root - topGap)
+      lift = Math.max(highest, Math.min(0, wanted)) * covered
+    }
+    const transform = [{ translateY: offset.get() + lift }, { scale }]
     return fill
       ? { height: cap, maxHeight: cap, paddingBottom, transform }
       : { maxHeight: cap, paddingBottom, transform }
@@ -514,6 +586,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
   panel: {
+    transformOrigin: 'bottom',
     borderTopLeftRadius: Radius.xl,
     borderTopRightRadius: Radius.xl,
     borderWidth: StyleSheet.hairlineWidth,

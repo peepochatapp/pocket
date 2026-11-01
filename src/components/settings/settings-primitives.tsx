@@ -183,12 +183,14 @@ export function SettingsSelectRow<T extends string>({
   value,
   options,
   onChange,
+  disabled = false,
   ...label
 }: RowLabelProps & {
   icon?: IconName
   value: T
   options: readonly SelectOption<T>[]
   onChange: (value: T) => void
+  disabled?: boolean
 }) {
   const colors = useTheme()
   const [open, setOpen] = useState(false)
@@ -197,10 +199,12 @@ export function SettingsSelectRow<T extends string>({
     <>
       <Pressable
         onPress={() => setOpen(true)}
+        disabled={disabled}
         accessibilityRole="button"
+        accessibilityState={{ disabled }}
         accessibilityHint={current ? `Currently ${current.label}` : undefined}
         android_ripple={{ color: colors.backgroundSelected }}
-        style={styles.row}>
+        style={[styles.row, disabled && styles.disabled]}>
         <RowIcon icon={icon} color={colors.textSecondary} />
         <View style={styles.rowText}>
           <View style={styles.titleLine}>

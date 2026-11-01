@@ -25,12 +25,12 @@ export const DEFAULT_CHAT_MODES: ChatModes = {
 export const DEFAULT_SLOW_MODE_SECONDS = 30
 export const DEFAULT_FOLLOWERS_ONLY_MINUTES = 10
 
-export const CHAT_MODE_ROWS: { key: ChatModeKey; label: string; description: string }[] = [
-  { key: 'emoteOnly', label: 'Emote only', description: 'Messages can only contain emotes.' },
-  { key: 'subscribersOnly', label: 'Subscribers only', description: 'Only subscribers can chat.' },
-  { key: 'followersOnly', label: 'Followers only', description: 'Only followers can chat.' },
-  { key: 'slowMode', label: 'Slow mode', description: 'Chatters wait between messages.' },
-  { key: 'uniqueMode', label: 'Unique chat', description: 'Blocks copies of recent messages.' },
+export const CHAT_MODE_ROWS: { key: ChatModeKey; label: string }[] = [
+  { key: 'emoteOnly', label: 'Emote only' },
+  { key: 'subscribersOnly', label: 'Subscribers only' },
+  { key: 'followersOnly', label: 'Followers only' },
+  { key: 'slowMode', label: 'Slow mode' },
+  { key: 'uniqueMode', label: 'Unique mode' },
 ]
 
 export const FOLLOWERS_ONLY_DURATIONS = [0, 10, 30, 60, 1440, 10080, 43200, 129600] as const
