@@ -124,6 +124,21 @@ export function renderInline(
   return children
 }
 
+/**
+ * Leading timestamp, nested inside the line's <Text>. Nested text can't take
+ * a margin, so an en space (wider than a normal one) separates it from the
+ * badges and name.
+ */
+function Timestamp({ value, fontSize, colors }: { value: string | null; fontSize: number; colors: ThemeColors }) {
+  if (!value) return null
+  return (
+    <Text style={[styles.timestamp, { fontSize: Math.max(9, fontSize - 3), color: colors.chatTimestamp }]}>
+      {value}
+      {'\u2002'}
+    </Text>
+  )
+}
+
 function MessageRow({
   row,
   colors,
@@ -143,7 +158,6 @@ function MessageRow({
   const struck = row.deleted && display.deletedMessages === 'strikethrough'
   const badgeSize = display.badgeSize
   const textSize = { fontSize: display.fontSize }
-  const timestampSize = { fontSize: Math.max(9, display.fontSize - 3) }
 
   let content: ReactNode = (
     <>
@@ -179,11 +193,7 @@ function MessageRow({
         ]}
         onLongPress={longPress}
         suppressHighlighting>
-        {timestamp ? (
-          <Text style={[styles.timestamp, timestampSize, { color: colors.chatTimestamp }]}>
-            {timestamp}{' '}
-          </Text>
-        ) : null}
+        <Timestamp value={timestamp} fontSize={display.fontSize} colors={colors} />
         {(display.twitchBadges ? row.badges : []).map((badge, index) => (
           <View
             key={`${badge.url}-${index}`}
@@ -272,7 +282,16 @@ function NoticeRow({
   if (!accent) {
     return (
       <View style={[styles.row, chrome]}>
-        <Text style={[styles.system, { color: message.level === 'error' ? colors.destructive : colors.chatTimestamp }]}>
+        <Text
+          style={[
+            styles.message,
+            { fontSize: display.fontSize, color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
+          ]}>
+          <Timestamp
+            value={formatTimestamp(message.receivedAt, display.timestampFormat)}
+            fontSize={display.fontSize}
+            colors={colors}
+          />
           {message.text}
         </Text>
       </View>
@@ -375,11 +394,6 @@ const styles = StyleSheet.create({
     textDecorationLine: 'line-through',
   },
   deletedPlaceholder: {
-    fontStyle: 'italic',
-  },
-  system: {
-    fontSize: 12,
-    lineHeight: 17,
     fontStyle: 'italic',
   },
   highlight: {

@@ -1,9 +1,9 @@
 import { useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { StyleSheet, Text, View } from 'react-native'
 
-import { SettingsGroup, SettingsSwitchRow } from '@/components/settings/settings-primitives'
+import { SettingsGroup, SettingsSelectRow, SettingsSwitchRow } from '@/components/settings/settings-primitives'
 import { Sheet } from '@/components/ui/sheet'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
@@ -126,33 +126,32 @@ export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Pr
       <View style={styles.body}>
         <SettingsGroup>
           {CHAT_MODE_ROWS.map((row) => (
-            <View key={row.key}>
-              <SettingsSwitchRow
-                title={row.label}
-                description={row.description}
-                value={shown[row.key]}
-                disabled={disabled}
-                onValueChange={(value) => void toggle(row.key, value)}
-              />
-              {row.key === 'followersOnly' ? (
-                <DurationPicker
-                  options={FOLLOWERS_ONLY_DURATIONS}
-                  value={followersDuration}
-                  format={formatFollowersDuration}
-                  disabled={disabled}
-                  onPick={pickFollowers}
-                />
-              ) : row.key === 'slowMode' ? (
-                <DurationPicker
-                  options={SLOW_MODE_DURATIONS}
-                  value={slowDuration}
-                  format={formatSlowDuration}
-                  disabled={disabled}
-                  onPick={pickSlow}
-                />
-              ) : null}
-            </View>
+            <SettingsSwitchRow
+              key={row.key}
+              title={row.label}
+              value={shown[row.key]}
+              disabled={disabled}
+              onValueChange={(value) => void toggle(row.key, value)}
+            />
           ))}
+        </SettingsGroup>
+        <SettingsGroup>
+          <DurationRow
+            title="Followers only duration"
+            options={FOLLOWERS_ONLY_DURATIONS}
+            value={followersDuration}
+            format={formatFollowersDuration}
+            disabled={disabled}
+            onPick={pickFollowers}
+          />
+          <DurationRow
+            title="Slow mode duration"
+            options={SLOW_MODE_DURATIONS}
+            value={slowDuration}
+            format={formatSlowDuration}
+            disabled={disabled}
+            onPick={pickSlow}
+          />
         </SettingsGroup>
         {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
       </View>
@@ -160,51 +159,32 @@ export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Pr
   )
 }
 
-function DurationPicker({
+/** Shows the current length; tapping opens a sheet of lengths over this one. */
+function DurationRow({
+  title,
   options,
   value,
   format,
   disabled,
   onPick,
 }: {
+  title: string
   options: readonly number[]
   value: number
   format: (value: number) => string
   disabled: boolean
   onPick: (value: number) => void
 }) {
-  const colors = useTheme()
   // The channel may already use a length that isn't one of the presets.
   const values = options.includes(value) ? options : [value, ...options]
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      contentContainerStyle={styles.durations}
-      style={disabled && styles.disabled}>
-      {values.map((option) => {
-        const selected = option === value
-        return (
-          <Pressable
-            key={option}
-            disabled={disabled}
-            onPress={() => onPick(option)}
-            accessibilityRole="radio"
-            accessibilityState={{ selected, disabled }}
-            style={({ pressed }) => [
-              styles.duration,
-              {
-                borderColor: selected ? colors.primary : colors.cardBorder,
-                backgroundColor: selected ? colors.primary : pressed ? colors.backgroundElement : 'transparent',
-              },
-            ]}>
-            <Text style={[styles.durationText, { color: selected ? colors.primaryForeground : colors.text }]}>
-              {format(option)}
-            </Text>
-          </Pressable>
-        )
-      })}
-    </ScrollView>
+    <SettingsSelectRow
+      title={title}
+      value={String(value)}
+      options={values.map((option) => ({ value: String(option), label: format(option) }))}
+      disabled={disabled}
+      onChange={(next) => onPick(Number(next))}
+    />
   )
 }
 
@@ -225,25 +205,6 @@ const styles = StyleSheet.create({
   body: {
     paddingHorizontal: Spacing.three,
     gap: Spacing.two,
-  },
-  durations: {
-    gap: Spacing.two,
-    paddingHorizontal: 18,
-    paddingBottom: Spacing.three - 2,
-  },
-  duration: {
-    height: 32,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    justifyContent: 'center',
-  },
-  durationText: {
-    fontSize: 13,
-    fontFamily: Fonts.medium,
-  },
-  disabled: {
-    opacity: 0.5,
   },
   error: {
     fontSize: 13,
