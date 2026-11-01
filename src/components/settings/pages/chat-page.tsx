@@ -114,10 +114,16 @@ export function ChatPage() {
         <SettingsGroup>
           <SettingsSelectRow
             title="Chat modes button"
-            soon
             value={chat.chatModesVisibility}
             options={CHAT_MODES_OPTIONS}
             onChange={(chatModesVisibility) => updateSettings('chat', { chatModesVisibility })}
+          />
+          <SettingsSwitchRow
+            icon="emoji"
+            title="Suggest emotes as you type"
+            description="Type : before a word for the full list."
+            value={chat.inlineEmoteSuggestions}
+            onValueChange={(inlineEmoteSuggestions) => updateSettings('chat', { inlineEmoteSuggestions })}
           />
         </SettingsGroup>
       </SettingsSection>

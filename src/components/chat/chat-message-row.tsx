@@ -272,7 +272,9 @@ function NoticeRow({
   if (!accent) {
     return (
       <View style={[styles.row, chrome]}>
-        <Text style={[styles.system, { color: colors.chatTimestamp }]}>{message.text}</Text>
+        <Text style={[styles.system, { color: message.level === 'error' ? colors.destructive : colors.chatTimestamp }]}>
+          {message.text}
+        </Text>
       </View>
     )
   }

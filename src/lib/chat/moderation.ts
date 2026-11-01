@@ -35,6 +35,7 @@ export function hasScope(account: TwitchAccount | null, scope: string) {
 export type SelfChannelRole = {
   isBroadcaster: boolean
   isModerator: boolean
+  isVip: boolean
 }
 
 export type ModerationTarget = {

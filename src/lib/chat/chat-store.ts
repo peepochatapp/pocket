@@ -10,6 +10,22 @@ import {
   type ProviderEmotes,
 } from '@/lib/emotes/emotes'
 import type { SelfChannelRole } from '@/lib/chat/moderation'
+import {
+  describeChatModeChanges,
+  formatChatModesSummary,
+  mergeChatModes,
+  MODE_CHANGE_NOTICE_IDS,
+  type ChatModes,
+} from '@/lib/chat/room-modes'
+import {
+  ChatRateLimiter,
+  classifySendBlock,
+  isSendRejection,
+  RATE_LIMIT_MESSAGES,
+  SELF_BAN_MESSAGE,
+  selfTimeoutMessage,
+  type SendBlock,
+} from '@/lib/chat/send-rules'
 import type { PingRule, TwitchAccount } from '@/lib/peepochat/config'
 import {
   fetchChannelBadges,
@@ -27,6 +43,7 @@ import {
   TwitchChatClient,
   type TwitchChatEvent,
   type TwitchChatMessage,
+  type TwitchChatModesPatch,
   type TwitchSystemMessage,
 } from '@/lib/twitch/twitch-chat'
 import { fetchRecentMessages } from '@/lib/twitch/recent-messages'
@@ -77,7 +94,28 @@ export type ChatMeta = {
   live: Record<string, TwitchLiveStream>
   /** The signed-in user's role in each channel, once Twitch has told us. */
   roles: Record<string, SelfChannelRole>
+  /** Each channel's chat modes, once its ROOMSTATE has arrived. */
+  modes: Record<string, ChatModes>
 }
+
+/** A dismissible line above the composer about something we tried to send. */
+export type ComposerNotice = { id: string; message: string }
+
+export type ComposerState = {
+  /** Oldest first; the composer shows the first one. */
+  notices: ComposerNotice[]
+  /** Set while we're banned or timed out in the channel. */
+  block: SendBlock | null
+}
+
+export type SendFailure = 'empty' | 'not_connected' | 'too_fast' | 'too_many' | 'blocked'
+
+export type SendResult = { ok: true } | { ok: false; reason: SendFailure; message: string }
+
+/** What happened to a message after it left: Twitch echoed it back, or refused it. */
+export type SendOutcome =
+  | { type: 'echo'; channel: string; text: string; isAction: boolean }
+  | { type: 'rejected'; channel: string; message: string }
 
 type Room = {
   login: string
@@ -99,6 +137,11 @@ type Room = {
   chatterList: ChannelChatter[] | null
   chatterListeners: Set<() => void>
   reloadingEmotes: boolean
+  modes: ChatModes | null
+  composer: ComposerState
+  composerListeners: Set<() => void>
+  /** Lifts a timeout's send block once it ends. */
+  blockTimer: ReturnType<typeof setTimeout> | null
   /** Last seq handed to a live row; counts up. */
   liveSeq: number
   /** Next seq for a history row; counts down, so history sits below live rows. */
@@ -147,13 +190,20 @@ const CHATTER_CAP = 2000
 // The chatter list re-sorts on every update, so tell readers at most once a second.
 const CHATTER_NOTIFY_MS = 1000
 const PROVIDER_NAMES = { '7tv': '7TV', bttv: 'BTTV', ffz: 'FFZ' } as const
+const EMPTY_COMPOSER: ComposerState = { notices: [], block: null }
+// A NOTICE this soon after a send is about that send.
+const PENDING_SEND_MS = 5_000
 
 function timestampMs(value: string) {
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : Date.now()
 }
 
-function systemNotice(channel: string, text: string): TwitchSystemMessage {
+function systemNotice(
+  channel: string,
+  text: string,
+  level: TwitchSystemMessage['level'] = 'info'
+): TwitchSystemMessage {
   return {
     id: `${channel}:local:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`,
     channel,
@@ -163,7 +213,7 @@ function systemNotice(channel: string, text: string): TwitchSystemMessage {
     details: null,
     receivedAt: new Date().toISOString(),
     event: 'notice',
-    level: 'info',
+    level,
     accentColor: null,
     ...EMPTY_SYSTEM_MESSAGE_META,
   }
@@ -194,12 +244,17 @@ class ChatStore {
   private chatterDirty = new Set<Room>()
   private livePollTimer: ReturnType<typeof setInterval> | null = null
 
+  private rateLimiter = new ChatRateLimiter()
+  private pendingSend: { channel: string; at: number } | null = null
+  private outcomeListeners = new Set<(outcome: SendOutcome) => void>()
+
   private meta: ChatMeta = {
     connected: false,
     hasConnected: false,
     activity: {},
     live: {},
     roles: {},
+    modes: {},
   }
   private metaDirty = false
   private metaListeners = new Set<() => void>()
@@ -333,12 +388,15 @@ class ChatStore {
     if (added.length > 0 && this.sender?.isConnected) this.sender.probeSendStatus(added)
 
     for (const login of removed) {
+      const room = this.rooms.get(login)
+      if (room?.blockTimer) clearTimeout(room.blockTimer)
       this.rooms.delete(login)
-      if (this.meta.activity[login] || this.meta.live[login] || this.meta.roles[login]) {
+      if (this.meta.activity[login] || this.meta.live[login] || this.meta.roles[login] || this.meta.modes[login]) {
         const { [login]: _activity, ...activity } = this.meta.activity
         const { [login]: _live, ...live } = this.meta.live
         const { [login]: _role, ...roles } = this.meta.roles
-        this.updateMeta({ activity, live, roles })
+        const { [login]: _modes, ...modes } = this.meta.modes
+        this.updateMeta({ activity, live, roles, modes })
       }
     }
 
@@ -430,6 +488,49 @@ class ChatStore {
     return room.chatterList
   }
 
+  subscribeComposer = (login: string, listener: () => void) => {
+    const room = this.ensureRoom(normalizeChannelLogin(login))
+    room.composerListeners.add(listener)
+    return () => {
+      room.composerListeners.delete(listener)
+    }
+  }
+
+  getComposerState = (login: string): ComposerState =>
+    this.rooms.get(normalizeChannelLogin(login))?.composer ?? EMPTY_COMPOSER
+
+  /** Shows a notice above the composer. A notice with the same id replaces the old one. */
+  pushComposerNotice(login: string, notice: ComposerNotice) {
+    const channel = normalizeChannelLogin(login)
+    if (!this.channels.includes(channel)) return
+    const room = this.ensureRoom(channel)
+    const notices = room.composer.notices.filter((entry) => entry.id !== notice.id)
+    this.setComposer(room, { ...room.composer, notices: [...notices, notice] })
+  }
+
+  dismissComposerNotice(login: string, id: string) {
+    const room = this.rooms.get(normalizeChannelLogin(login))
+    if (!room?.composer.notices.some((entry) => entry.id === id)) return
+    this.setComposer(room, {
+      ...room.composer,
+      notices: room.composer.notices.filter((entry) => entry.id !== id),
+    })
+  }
+
+  /** Hears whether sent messages made it into chat. */
+  onSendOutcome(listener: (outcome: SendOutcome) => void) {
+    this.outcomeListeners.add(listener)
+    return () => {
+      this.outcomeListeners.delete(listener)
+    }
+  }
+
+  /** A line in the channel's chat that only this device sees, like command feedback. */
+  pushLocalNotice(login: string, text: string, level: TwitchSystemMessage['level'] = 'info') {
+    const channel = normalizeChannelLogin(login)
+    this.pushNotice(channel, systemNotice(channel, text, level))
+  }
+
   /** Fetch the channel's 7TV, BTTV and FFZ emotes again and redraw chat. */
   async reloadEmotes(login: string): Promise<void> {
     const room = this.rooms.get(normalizeChannelLogin(login))
@@ -514,23 +615,47 @@ class ChatStore {
 
   // ---------- sending ----------
 
-  send(login: string, text: string, replyParentMessageId?: string | null): boolean {
+  /** Sends a chat message, or says why it can't go out. Slash commands are handled by the composer. */
+  send(
+    login: string,
+    text: string,
+    options: { isAction?: boolean; replyParentMessageId?: string | null } = {}
+  ): SendResult {
     const channel = normalizeChannelLogin(login)
-    if (!this.sender || !channel) return false
+    const body = text.replace(/\r?\n/g, ' ').trim()
+    if (!channel || !body) return { ok: false, reason: 'empty', message: '' }
 
-    const trimmed = text.trim()
-    const isAction = /^\/me\s/i.test(trimmed)
-    const body = isAction ? trimmed.replace(/^\/me\s+/i, '') : trimmed
-    if (!body) return false
+    const notConnected: SendResult = {
+      ok: false,
+      reason: 'not_connected',
+      message: 'Not connected to Twitch yet. Try again in a moment.',
+    }
+    if (!this.sender?.isConnected) return notConnected
+
+    const block = this.getComposerState(channel).block
+    if (block?.kind === 'ban') return { ok: false, reason: 'blocked', message: block.message }
+
+    const limit = this.rateLimiter.check(channel, this.isPrivileged(channel))
+    if (limit !== 'ok') return { ok: false, reason: limit, message: RATE_LIMIT_MESSAGES[limit] }
 
     const sent = this.sender.sendMessage(channel, body, {
-      isAction,
-      replyParentMessageId: replyParentMessageId ?? null,
+      isAction: options.isAction ?? false,
+      replyParentMessageId: options.replyParentMessageId ?? null,
     })
-    if (!sent) {
-      this.pushNotice(channel, systemNotice(channel, 'Not connected to Twitch yet. Try again in a moment.'))
-    }
-    return sent
+    if (!sent) return notConnected
+
+    this.rateLimiter.record(channel)
+    this.pendingSend = { channel, at: Date.now() }
+    return { ok: true }
+  }
+
+  /** The broadcaster, mods and VIPs get Twitch's higher rate limit. */
+  private isPrivileged(channel: string) {
+    const role = this.meta.roles[channel]
+    return (
+      this.account?.login.toLowerCase() === channel ||
+      Boolean(role?.isBroadcaster || role?.isModerator || role?.isVip)
+    )
   }
 
   // ---------- event handling ----------
@@ -544,16 +669,17 @@ class ChatStore {
       case 'connection-lost':
         if (this.meta.connected) this.updateMeta({ connected: false })
         break
-      case 'room-state':
-        if (event.state.roomId) {
-          this.setRoomId(this.ensureRoom(normalizeChannelLogin(event.state.channel)), event.state.roomId)
-        }
+      case 'room-state': {
+        const room = this.ensureRoom(normalizeChannelLogin(event.state.channel))
+        if (event.state.roomId) this.setRoomId(room, event.state.roomId)
+        this.applyRoomModes(room, event.state.modes, event.state.isComplete)
         break
+      }
       case 'message':
         this.ingestMessage(event.message, false)
         break
       case 'system':
-        if (event.message.channel) {
+        if (event.message.channel && !MODE_CHANGE_NOTICE_IDS.has(event.message.msgId ?? '')) {
           this.pushNotice(normalizeChannelLogin(event.message.channel), event.message)
         }
         break
@@ -567,6 +693,9 @@ class ChatStore {
           this.markDeleted(channel, (row) => row.message.userName.toLowerCase() === target)
           const notice = createClearChatModActionMessage(event.event)
           if (notice) this.pushNotice(channel, notice)
+          if (target === this.account?.login.toLowerCase()) {
+            this.applySelfRestriction(channel, event.event.banDurationSeconds)
+          }
         } else {
           // Moderators keep their view, like in Peepochat.
           const role = this.meta.roles[channel]
@@ -588,24 +717,32 @@ class ChatStore {
   private handleSenderEvent(event: TwitchChatEvent) {
     switch (event.type) {
       case 'connected':
+        // A fresh session starts unblocked; Twitch will say again if we're banned.
+        for (const room of this.rooms.values()) this.setSendBlock(room, null)
         // Briefly join each channel so Twitch reports whether we're a mod there.
         this.sender?.probeSendStatus(this.channels)
         break
       case 'self-state': {
         const login = normalizeChannelLogin(event.state.channel)
         const current = this.meta.roles[login]
-        const next = { isBroadcaster: event.state.isBroadcaster, isModerator: event.state.isModerator }
-        if (current?.isBroadcaster !== next.isBroadcaster || current?.isModerator !== next.isModerator) {
+        const next = {
+          isBroadcaster: event.state.isBroadcaster,
+          isModerator: event.state.isModerator,
+          isVip: event.state.isVip,
+        }
+        if (
+          current?.isBroadcaster !== next.isBroadcaster ||
+          current?.isModerator !== next.isModerator ||
+          current?.isVip !== next.isVip
+        ) {
           this.updateMeta({ roles: { ...this.meta.roles, [login]: next } })
         }
         break
       }
       case 'system':
-        // Twitch rejected something we sent (slow mode, bans, rate limits);
-        // surface it in the channel.
-        if (event.message.channel) {
-          this.pushNotice(normalizeChannelLogin(event.message.channel), event.message)
-        }
+        // Replies to what we sent (slow mode, timeouts, duplicates). Like
+        // Peepochat, these show above the composer rather than in chat.
+        if (event.message.channel) this.handleSendNotice(event.message)
         break
       default:
         break
@@ -633,6 +770,10 @@ class ChatStore {
         chatterList: null,
         chatterListeners: new Set(),
         reloadingEmotes: false,
+        modes: null,
+        composer: EMPTY_COMPOSER,
+        composerListeners: new Set(),
+        blockTimer: null,
         liveSeq: 0,
         historySeq: 0,
       }
@@ -760,6 +901,11 @@ class ChatStore {
     room.pending.push(row)
     this.scheduleFlush()
 
+    if (!historical && message.userName.toLowerCase() === this.account?.login.toLowerCase()) {
+      if (this.pendingSend?.channel === login) this.pendingSend = null
+      this.emitOutcome({ type: 'echo', channel: login, text: message.text, isAction: message.flags.isAction })
+    }
+
     if (!historical && login !== this.activeChannel) {
       const current = this.meta.activity[login]
       const mentions = (current?.mentions ?? 0) + (row.mentionsSelf ? 1 : 0)
@@ -796,6 +942,94 @@ class ChatStore {
       room.rows = rows
       this.notifyRoom(room)
     }
+  }
+
+  // ---------- room modes ----------
+
+  /**
+   * Keeps the channel's chat modes and says so in chat: a summary when we
+   * first join a room with modes on, then a line for each later change.
+   */
+  private applyRoomModes(room: Room, patch: TwitchChatModesPatch, complete: boolean) {
+    const previous = room.modes
+    const next = mergeChatModes(previous, patch)
+    if (previous === null && !complete) return
+    room.modes = next
+    this.updateMeta({ modes: { ...this.meta.modes, [room.login]: next } })
+
+    const lines = previous === null ? [formatChatModesSummary(next)] : describeChatModeChanges(previous, next)
+    for (const line of lines) {
+      if (line) this.pushNotice(room.login, systemNotice(room.login, line))
+    }
+  }
+
+  // ---------- send outcomes ----------
+
+  private emitOutcome(outcome: SendOutcome) {
+    for (const listener of this.outcomeListeners) listener(outcome)
+  }
+
+  private setComposer(room: Room, composer: ComposerState) {
+    room.composer = composer
+    for (const listener of room.composerListeners) listener()
+  }
+
+  private setSendBlock(room: Room, block: SendBlock | null) {
+    if (room.blockTimer) clearTimeout(room.blockTimer)
+    room.blockTimer = null
+    if (!block && !room.composer.block) return
+
+    const timeoutNoticeId = `${room.login}:timeout`
+    if (block?.kind === 'timeout' && block.expiresAt) {
+      room.blockTimer = setTimeout(() => {
+        room.blockTimer = null
+        this.setSendBlock(room, null)
+      }, Math.max(0, block.expiresAt - Date.now()))
+    }
+    const notices = block ? room.composer.notices : room.composer.notices.filter((entry) => entry.id !== timeoutNoticeId)
+    this.setComposer(room, { notices, block })
+  }
+
+  /** We were timed out (with a duration) or banned in the channel. */
+  private applySelfRestriction(channel: string, durationSeconds: number | null) {
+    const room = this.rooms.get(channel)
+    if (!room) return
+    if (durationSeconds && durationSeconds > 0) {
+      const message = selfTimeoutMessage(durationSeconds)
+      this.setSendBlock(room, { kind: 'timeout', message, expiresAt: Date.now() + durationSeconds * 1000 })
+      this.pushComposerNotice(channel, { id: `${channel}:timeout`, message })
+    } else {
+      this.setSendBlock(room, { kind: 'ban', message: SELF_BAN_MESSAGE, expiresAt: null })
+    }
+  }
+
+  private handleSendNotice(message: TwitchSystemMessage) {
+    const channel = normalizeChannelLogin(message.channel ?? '')
+    const room = this.rooms.get(channel)
+    if (!room || !this.channels.includes(channel)) return
+    if (MODE_CHANGE_NOTICE_IDS.has(message.msgId ?? '')) return
+
+    const block = classifySendBlock(message)
+    if (block) this.setSendBlock(room, block)
+
+    if (isSendRejection(message)) {
+      const pending = this.pendingSend
+      if (pending?.channel === channel && Date.now() - pending.at < PENDING_SEND_MS) {
+        this.rateLimiter.unrecordLast(channel)
+        this.pendingSend = null
+      }
+      this.emitOutcome({ type: 'rejected', channel, message: message.text })
+    }
+
+    // A ban shows in the composer's placeholder instead.
+    if (block?.kind === 'ban') return
+    const lower = message.text.toLowerCase()
+    const id = block
+      ? `${channel}:timeout`
+      : lower.includes('automod')
+        ? `${channel}:automod`
+        : message.id
+    this.pushComposerNotice(channel, { id, message: message.text })
   }
 
   // ---------- chatters ----------
