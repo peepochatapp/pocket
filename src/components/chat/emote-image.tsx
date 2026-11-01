@@ -2,7 +2,7 @@ import { Image } from 'expo-image'
 import { memo, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
-import { ChatMetrics } from '@/constants/theme'
+import { useChatDisplay } from '@/components/chat/chat-display'
 import { getEmoteAspect, rememberEmoteAspect, type EmoteEntry } from '@/lib/emotes/emotes'
 
 const MAX_ASPECT = 4
@@ -10,8 +10,13 @@ const MAX_ASPECT = 4
 type Props = {
   emote: EmoteEntry
   overlays?: EmoteEntry[] | null
+  /** Defaults to the chat's emote size setting. */
   size?: number
 }
+
+// Inline emotes sit on the text baseline; this nudge centers a 28px emote on
+// the line, and scales with the emote.
+const NUDGE_RATIO = 5 / 28
 
 /**
  * Inline emote. Width follows the emote's aspect ratio; when the provider
@@ -20,13 +25,17 @@ type Props = {
 export const EmoteImage = memo(function EmoteImage({
   emote,
   overlays,
-  size = ChatMetrics.emoteSize,
+  size: sizeOverride,
 }: Props) {
+  const display = useChatDisplay()
+  const size = sizeOverride ?? display.emoteSize
   const [aspect, setAspect] = useState(() => getEmoteAspect(emote.url, emote.aspect))
   const width = Math.round(size * Math.min(aspect, MAX_ASPECT))
 
   return (
-    <View style={{ width, height: size }} accessibilityLabel={emote.code}>
+    <View
+      style={{ width, height: size, transform: [{ translateY: Math.round(size * NUDGE_RATIO) }] }}
+      accessibilityLabel={emote.code}>
       <Image
         source={emote.url}
         style={{ width, height: size }}

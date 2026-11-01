@@ -1,11 +1,14 @@
 import { Slot } from 'expo-router'
 
+import { ChatDisplayProvider } from '@/components/chat/chat-display'
 import { AppChrome } from '@/components/chrome/app-chrome'
 
 export default function AppLayout() {
   return (
-    <AppChrome>
-      <Slot />
-    </AppChrome>
+    <ChatDisplayProvider>
+      <AppChrome>
+        <Slot />
+      </AppChrome>
+    </ChatDisplayProvider>
   )
 }

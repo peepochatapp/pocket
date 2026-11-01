@@ -22,12 +22,14 @@ import {
   type ChatComposerHandle,
   type ComposerReply,
 } from '@/components/chat/chat-composer'
+import { useChatDisplay } from '@/components/chat/chat-display'
 import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { Icon } from '@/components/ui/icon'
 import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
@@ -57,7 +59,12 @@ function ChatMessages({
   colors: ThemeColors
   onLongPress: (row: ChatMessageRow) => void
 }) {
-  const liveRows = useChatRows(channelLogin)
+  const allRows = useChatRows(channelLogin)
+  const hideDeleted = useChatDisplay().deletedMessages === 'remove'
+  const liveRows = useMemo(
+    () => (hideDeleted ? allRows.filter((row) => row.kind !== 'chat' || !row.deleted) : allRows),
+    [allRows, hideDeleted]
+  )
   const listRef = useRef<FlatList<ChatRow>>(null)
   // While the user reads older messages, freeze the list so it doesn't move.
   const [frozenRows, setFrozenRows] = useState<ChatRow[] | null>(null)
@@ -198,6 +205,7 @@ function useKeyboardPadding() {
 
 export function ChatPane({ channelLogin, canSend }: Props) {
   const colors = useTheme()
+  const quickActions = usePeepochat().config.chat.messageQuickActions
   const keyboardPadding = useKeyboardPadding()
   const composerRef = useRef<ChatComposerHandle>(null)
   const [reply, setReply] = useState<ComposerReply | null>(null)
@@ -236,12 +244,10 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const actions: SheetMenuItem[] = []
   if (selected) {
     if (canSend && !selected.deleted) {
-      actions.push(
-        { key: 'reply', label: 'Reply', icon: 'reply' },
-        { key: 'mention', label: `Mention @${selected.message.displayName}`, icon: 'add' }
-      )
+      if (quickActions.replyEnabled) actions.push({ key: 'reply', label: 'Reply', icon: 'reply' })
+      actions.push({ key: 'mention', label: `Mention @${selected.message.displayName}`, icon: 'add' })
     }
-    actions.push({ key: 'copy', label: 'Copy message', icon: 'copy' })
+    if (quickActions.copyEnabled) actions.push({ key: 'copy', label: 'Copy message', icon: 'copy' })
   }
 
   const handleAction = (key: string) => {

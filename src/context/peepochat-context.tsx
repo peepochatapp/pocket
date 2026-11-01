@@ -9,18 +9,23 @@ import {
   type PropsWithChildren,
 } from 'react'
 
+import { Appearance } from 'react-native'
+
+import { applyBackup, type ParsedBackup } from '@/lib/peepochat/backup'
 import {
   createDefaultConfig,
   normalizeConfig,
   parseAppConfig,
   PEEPOCHAT_POCKET_STORAGE_KEY,
   type AppConfig,
+  type SettingsSection,
   type TwitchAccount,
   type TwitchChannel,
 } from '@/lib/peepochat/config'
 import {
   getJsonItem,
   getSecureItem,
+  removeItem,
   setJsonItem,
   setSecureItem,
 } from '@/lib/peepochat/storage'
@@ -43,6 +48,17 @@ type PeepochatContextValue = {
   removeChannel: (login: string) => void
   setActiveChannel: (login: string) => void
   reorderChannels: (orderedLogins: string[]) => void
+  /** Shallow-merge a patch into one settings section. */
+  updateSettings: <K extends SettingsSection>(
+    section: K,
+    patch: Partial<AppConfig[K]> | ((current: AppConfig[K]) => Partial<AppConfig[K]>)
+  ) => void
+  /** Replace settings and channels with a backup's, keeping the sign-in. */
+  restoreBackup: (backup: ParsedBackup) => void
+  /** Put every setting back to its default. Channels and sign-in stay. */
+  resetSettings: () => void
+  /** Forget everything on this device, including the sign-in. */
+  deleteAllData: () => Promise<void>
 }
 
 const PeepochatContext = createContext<PeepochatContextValue | null>(null)
@@ -70,7 +86,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       ])
       if (cancelled) return
 
-      const parsed = parseAppConfig(stored) ?? createDefaultConfig()
+      const parsed = stored ? parseAppConfig(stored) : createDefaultConfig()
       parsed.twitch.account =
         parsed.twitch.account && token
           ? { ...parsed.twitch.account, accessToken: token }
@@ -102,6 +118,37 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     }, SAVE_DEBOUNCE_MS)
     return () => clearTimeout(timer)
   }, [config])
+
+  // Pins the app's light/dark mode; "system" hands it back to the OS.
+  const theme = config.appearance.theme
+  useEffect(() => {
+    Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme)
+  }, [theme])
+
+  const updateSettings = useCallback<PeepochatContextValue['updateSettings']>((section, patch) => {
+    setConfig((prev) => {
+      const current = prev[section]
+      const changes = typeof patch === 'function' ? patch(current) : patch
+      return normalizeConfig({ ...prev, [section]: { ...current, ...changes } })
+    })
+  }, [])
+
+  const restoreBackup = useCallback((backup: ParsedBackup) => {
+    setConfig((prev) => applyBackup(prev, backup))
+  }, [])
+
+  const resetSettings = useCallback(() => {
+    setConfig((prev) => {
+      const defaults = createDefaultConfig()
+      return normalizeConfig({ ...defaults, twitch: prev.twitch })
+    })
+  }, [])
+
+  const deleteAllData = useCallback(async () => {
+    await Promise.all([removeItem(PEEPOCHAT_POCKET_STORAGE_KEY), setSecureItem(ACCESS_TOKEN_KEY, null)])
+    // The save effect writes this empty config back, which is what we want.
+    setConfig(createDefaultConfig())
+  }, [])
 
   const setAccount = useCallback(async (account: TwitchAccount | null) => {
     await setSecureItem(ACCESS_TOKEN_KEY, account?.accessToken || null)
@@ -188,6 +235,10 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       removeChannel,
       setActiveChannel,
       reorderChannels,
+      updateSettings,
+      restoreBackup,
+      resetSettings,
+      deleteAllData,
     }),
     [
       config,
@@ -198,6 +249,10 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       removeChannel,
       setActiveChannel,
       reorderChannels,
+      updateSettings,
+      restoreBackup,
+      resetSettings,
+      deleteAllData,
     ]
   )
 

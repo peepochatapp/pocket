@@ -1,7 +1,8 @@
 import { Image } from 'expo-image'
-import { memo, type ReactNode } from 'react'
-import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { memo, useState, type ReactNode } from 'react'
+import { Linking, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native'
 
+import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon } from '@/components/ui/icon'
 import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
@@ -27,9 +28,15 @@ type RowProps = ChatPressHandlers & {
   onLongPress?: (row: ChatMessageRow) => void
 }
 
-function formatTimestamp(iso: string) {
-  const date = new Date(iso)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+/** Alternating backgrounds and separators, shared by every row kind. */
+function rowChrome(row: ChatRow, display: ChatDisplay, colors: ThemeColors): ViewStyle | null {
+  const striped = display.alternatingRows && (row.seq & 1) === 0
+  if (!striped && !display.separators) return null
+  return {
+    backgroundColor: striped ? colors.chatRowAlt : undefined,
+    borderBottomWidth: display.separators ? StyleSheet.hairlineWidth : 0,
+    borderBottomColor: colors.divider,
+  }
 }
 
 function openLink(url: string) {
@@ -98,7 +105,6 @@ export function renderInline(
           onEmotePress ? (
             <Pressable
               key={index}
-              style={styles.inlineEmote}
               onPress={() => onEmotePress(token.emote)}
               onLongPress={onLongPress}
               accessibilityRole="button"
@@ -106,7 +112,7 @@ export function renderInline(
               <EmoteImage emote={token.emote} overlays={token.overlays} />
             </Pressable>
           ) : (
-            <View key={index} style={styles.inlineEmote}>
+            <View key={index}>
               <EmoteImage emote={token.emote} overlays={token.overlays} />
             </View>
           )
@@ -126,9 +132,18 @@ function MessageRow({
   onEmotePress,
 }: RowProps & { row: ChatMessageRow }) {
   const { message } = row
+  const display = useChatDisplay()
+  const [revealed, setRevealed] = useState(false)
   const longPress = onLongPress ? () => onLongPress(row) : undefined
   const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
   const isAction = message.flags.isAction
+  const name = display.nicknames.get(message.userName.toLowerCase()) ?? message.displayName
+  const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
+  const hidden = row.deleted && display.deletedMessages === 'show-on-hover' && !revealed
+  const struck = row.deleted && display.deletedMessages === 'strikethrough'
+  const badgeSize = display.badgeSize
+  const textSize = { fontSize: display.fontSize }
+  const timestampSize = { fontSize: Math.max(9, display.fontSize - 3) }
 
   let content: ReactNode = (
     <>
@@ -156,17 +171,27 @@ function MessageRow({
         </View>
       ) : null}
       <Text
-        style={[styles.message, { color: isAction ? nameColor : colors.chatMessage }, isAction && styles.italic]}
+        style={[
+          styles.message,
+          textSize,
+          { color: isAction ? nameColor : colors.chatMessage },
+          isAction && styles.italic,
+        ]}
         onLongPress={longPress}
         suppressHighlighting>
-        <Text style={[styles.timestamp, { color: colors.chatTimestamp }]}>
-          {formatTimestamp(message.receivedAt)}{' '}
-        </Text>
-        {row.badges.map((badge, index) => (
-          <View key={`${badge.url}-${index}`} style={styles.inlineBadge}>
+        {timestamp ? (
+          <Text style={[styles.timestamp, timestampSize, { color: colors.chatTimestamp }]}>
+            {timestamp}{' '}
+          </Text>
+        ) : null}
+        {(display.twitchBadges ? row.badges : []).map((badge, index) => (
+          <View
+            key={`${badge.url}-${index}`}
+            // Nudged down to center on the text line, like the emotes.
+            style={{ width: badgeSize + 4, height: badgeSize, transform: [{ translateY: Math.round(badgeSize / 6) }] }}>
             <Image
               source={badge.url}
-              style={styles.badge}
+              style={{ width: badgeSize, height: badgeSize }}
               cachePolicy="memory-disk"
               transition={0}
               accessibilityLabel={badge.title}
@@ -178,10 +203,22 @@ function MessageRow({
           onPress={onUserPress ? () => onUserPress(userTargetFromMessage(message)) : undefined}
           onLongPress={longPress}
           suppressHighlighting>
-          {message.displayName}
+          {name}
         </Text>
         {isAction ? ' ' : <Text style={{ color: colors.chatColon }}>: </Text>}
-        {renderInline(row.tokens, colors, { onUserPress, onEmotePress, onLongPress: longPress })}
+        {hidden ? (
+          <Text
+            style={[styles.deletedPlaceholder, { color: colors.chatTimestamp }]}
+            onPress={() => setRevealed(true)}
+            onLongPress={longPress}
+            suppressHighlighting>
+            Message deleted. Tap to show.
+          </Text>
+        ) : (
+          <Text style={struck && styles.struck}>
+            {renderInline(row.tokens, colors, { onUserPress, onEmotePress, onLongPress: longPress })}
+          </Text>
+        )}
       </Text>
     </>
   )
@@ -199,14 +236,15 @@ function MessageRow({
     <View
       style={[
         styles.row,
-        row.mentionsSelf && {
+        rowChrome(row, display, colors),
+        row.mentionsSelf && display.highlightPings && {
           backgroundColor: colors.chatMentionHighlight,
           borderLeftColor: colors.primary,
           borderLeftWidth: 3,
           paddingLeft: ROW_PADDING - 3,
         },
         row.historical && styles.historical,
-        row.deleted && styles.deleted,
+        row.deleted && !hidden && styles.deleted,
       ]}>
       {content}
     </View>
@@ -220,6 +258,8 @@ function NoticeRow({
   onEmotePress,
 }: ChatPressHandlers & { row: ChatNoticeRow; colors: ThemeColors }) {
   const { message } = row
+  const display = useChatDisplay()
+  const chrome = rowChrome(row, display, colors)
   const accent =
     message.event === 'subscription'
       ? colors.chatSubBorder
@@ -231,17 +271,17 @@ function NoticeRow({
 
   if (!accent) {
     return (
-      <View style={styles.row}>
+      <View style={[styles.row, chrome]}>
         <Text style={[styles.system, { color: colors.chatTimestamp }]}>{message.text}</Text>
       </View>
     )
   }
 
   return (
-    <View style={[styles.row, styles.highlight, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
+    <View style={[styles.row, chrome, styles.highlight, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
       <Text style={[styles.highlightHeadline, { color: colors.chatMessage }]}>{message.headline}</Text>
       {row.tokens.length > 0 ? (
-        <Text style={[styles.message, { color: colors.chatMessage }]}>
+        <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
           {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
         </Text>
       ) : null}
@@ -270,10 +310,6 @@ export const ChatRowView = memo(function ChatRowView({
 })
 
 const ROW_PADDING = Spacing.three - 4
-// Inline views sit on the text baseline; nudge them down so they center on
-// the line the way Peepochat's `vertical-align: middle` emotes do.
-const EMOTE_NUDGE = 5
-const BADGE_NUDGE = 3
 
 const styles = StyleSheet.create({
   row: {
@@ -289,18 +325,6 @@ const styles = StyleSheet.create({
   timestamp: {
     fontSize: 11,
     fontVariant: ['tabular-nums'],
-  },
-  inlineBadge: {
-    width: ChatMetrics.badgeSize + 4,
-    height: ChatMetrics.badgeSize,
-    transform: [{ translateY: BADGE_NUDGE }],
-  },
-  badge: {
-    width: ChatMetrics.badgeSize,
-    height: ChatMetrics.badgeSize,
-  },
-  inlineEmote: {
-    transform: [{ translateY: EMOTE_NUDGE }],
   },
   name: {
     fontFamily: Fonts.semiBold,
@@ -344,6 +368,12 @@ const styles = StyleSheet.create({
   },
   deleted: {
     opacity: 0.4,
+  },
+  struck: {
+    textDecorationLine: 'line-through',
+  },
+  deletedPlaceholder: {
+    fontStyle: 'italic',
   },
   system: {
     fontSize: 12,
