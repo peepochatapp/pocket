@@ -76,7 +76,11 @@ import {
   type TwitchChatModesPatch,
   type TwitchSystemMessage,
 } from '@/lib/twitch/twitch-chat'
-import { fetchRecentMessages } from '@/lib/twitch/recent-messages'
+import {
+  fetchRecentMessages,
+  RECENT_MESSAGES_ERROR_TEXT,
+  RECENT_MESSAGES_UNAVAILABLE_TEXT,
+} from '@/lib/twitch/recent-messages'
 import {
   automodHeldId,
   OWN_HELD_NOTICE,
@@ -225,6 +229,10 @@ type Room = {
   historyLoading: boolean
   /** When recent-messages last filled this room, to avoid hammering it on flaky connections. */
   historyFilledAt: number
+  /** Chat saved from an earlier run is on screen, so failed history means there may be gaps. */
+  restoredFromCache: boolean
+  /** A "history unavailable" notice is showing; cleared when history next loads. */
+  historyNoticeShown: boolean
   /** Rows changed since the last save to disk. */
   cacheDirty: boolean
   /** Rows changed while hidden; listeners hear about it when the app comes back. */
@@ -1324,6 +1332,8 @@ class ChatStore {
         historyRequested: false,
         historyLoading: false,
         historyFilledAt: 0,
+        restoredFromCache: false,
+        historyNoticeShown: false,
         cacheDirty: false,
         notifyPending: false,
         unprepared: 'none',
@@ -1402,8 +1412,15 @@ class ChatStore {
     // Anything newer than this was missed. Taken now, before live chat resumes.
     const gapAfter = markGap ? this.newestChatTime(room) : null
     try {
-      const messages = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
-      if (this.rooms.get(room.login) !== room || messages.length === 0) return
+      const outcome = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
+      if (this.rooms.get(room.login) !== room) return
+      if (outcome.status !== 'success') {
+        this.noteHistoryUnavailable(room, outcome.status === 'unavailable', markGap)
+        return
+      }
+      room.historyNoticeShown = false
+      const { messages } = outcome
+      if (messages.length === 0) return
       room.historyFilledAt = Date.now()
 
       const roomId = messages.find((message) => message.roomId)?.roomId
@@ -1419,6 +1436,19 @@ class ChatStore {
     } finally {
       room.historyLoading = false
     }
+  }
+
+  /**
+   * Tell the user history couldn't load, once until it next loads. Saved chat
+   * or a reconnect means what's shown may have gaps, so say that too.
+   */
+  private noteHistoryUnavailable(room: Room, unavailable: boolean, afterReconnect: boolean) {
+    if (room.historyNoticeShown) return
+    room.historyNoticeShown = true
+    let text = unavailable ? RECENT_MESSAGES_UNAVAILABLE_TEXT : RECENT_MESSAGES_ERROR_TEXT
+    if (afterReconnect) text += ' Messages sent while you were disconnected may be missing.'
+    else if (room.restoredFromCache) text += ' Showing chat saved from your last session, so there may be gaps.'
+    this.pushNotice(room.login, systemNotice(room.login, text, 'warning'))
   }
 
   /** After a reconnect, fetch what each channel said while we were away. */
@@ -1593,6 +1623,7 @@ class ChatStore {
       .slice(-this.maxRows)
       .flatMap((item): CachedItem[] => (item.kind === 'chat' ? [{ ...item, historical: true }] : []))
     this.mergeItems(room, items, null)
+    if (items.length > 0) room.restoredFromCache = true
     // What's on screen already matches the file.
     room.cacheDirty = false
   }
