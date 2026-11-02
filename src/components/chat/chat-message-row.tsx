@@ -6,7 +6,7 @@ import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } fro
 import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
 import type { ChatAutomodRow, ChatMessageRow, ChatNoticeRow, ChatRow, SourceChannel } from '@/lib/chat/chat-store'
 import type { MessageToken } from '@/lib/chat/message-tokens'
 import {
@@ -16,6 +16,7 @@ import {
 } from '@/lib/chat/user-card'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
+import { OUTFIT_FONTS, type ChatFonts } from '@/lib/fonts/chat-font'
 import type { GifMessageAppearance } from '@/lib/peepochat/config'
 import { automodCategoryLabel, type AutomodHeldMessage } from '@/lib/twitch/eventsub/automod'
 import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch-chat'
@@ -79,6 +80,8 @@ type InlineHandlers = ChatPressHandlers & {
    */
   gifs?: GifMessageAppearance
   highlight?: TextHighlight | null
+  /** The chat font, for mentions and cheer amounts. Defaults to Outfit. */
+  fonts?: ChatFonts
 }
 
 /**
@@ -91,7 +94,7 @@ export function renderInline(
   colors: ThemeColors,
   handlers: InlineHandlers = {}
 ): ReactNode[] {
-  const { onUserPress, onEmotePress, onLongPress, gifs = 'links', highlight } = handlers
+  const { onUserPress, onEmotePress, onLongPress, gifs = 'links', highlight, fonts = OUTFIT_FONTS } = handlers
   const children: ReactNode[] = []
   let text = ''
 
@@ -128,7 +131,7 @@ export function renderInline(
         children.push(
           <Text
             key={index}
-            style={styles.mention}
+            style={fonts.semiBold}
             onPress={onUserPress ? () => onUserPress(userTargetFromLogin(token.login)) : undefined}
             onLongPress={onLongPress}
             suppressHighlighting>
@@ -154,7 +157,7 @@ export function renderInline(
           <View key={`${index}-image`}>
             <EmoteImage emote={{ id: token.text, code: token.text, provider: 'twitch', url: token.url, aspect: 1 }} />
           </View>,
-          <Text key={`${index}-amount`} style={[styles.cheerAmount, { color: token.color }]}>
+          <Text key={`${index}-amount`} style={[fonts.semiBold, { color: token.color }]}>
             {token.amount}
           </Text>
         )
@@ -310,13 +313,14 @@ function ReplyHeader({
   onLongPress?: () => void
   onUserPress?: (target: UserCardTarget) => void
 }) {
+  const { fonts } = useChatDisplay()
   const content = (
     <>
       <Icon name="reply" size={13} color={colors.chatTimestamp} />
-      <Text style={[styles.replyText, { color: colors.chatTimestamp }]} numberOfLines={1}>
+      <Text style={[styles.replyText, fonts.regular, { color: colors.chatTimestamp }]} numberOfLines={1}>
         Replying to{' '}
         <Text
-          style={styles.replyName}
+          style={fonts.semiBold}
           // With a thread to open, the whole line opens it; the user card is a tap away in there.
           onPress={
             !onPress && onUserPress
@@ -378,6 +382,7 @@ function MessageRow({
       <Text
         style={[
           styles.message,
+          display.fonts.regular,
           textSize,
           { color: isAction ? nameColor : colors.chatMessage },
           isAction && styles.italic,
@@ -387,7 +392,7 @@ function MessageRow({
         <Timestamp value={timestamp} fontSize={display.fontSize} colors={colors} />
         {badgeList(row, display, colors)}
         <Text
-          style={[styles.name, { color: nameColor }]}
+          style={[display.fonts.semiBold, { color: nameColor }]}
           onPress={onUserPress ? () => onUserPress(userTargetFromMessage(message)) : undefined}
           onLongPress={longPress}
           suppressHighlighting>
@@ -409,6 +414,7 @@ function MessageRow({
               onEmotePress,
               onLongPress: longPress,
               gifs: display.gifAppearance,
+              fonts: display.fonts,
             })}
           </Text>
         )}
@@ -424,7 +430,7 @@ function MessageRow({
       <View style={[styles.callout, { borderLeftColor: colors.chatAutomod }]}>
         <View style={styles.calloutHeader}>
           <Icon name="shield" size={14} color={colors.chatAutomod} />
-          <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>
+          <Text style={[styles.calloutTitle, display.fonts.medium, { color: colors.chatMessage }]}>
             {row.suspicious === 'restricted' ? 'Restricted user' : 'Monitored user'}
           </Text>
         </View>
@@ -436,7 +442,7 @@ function MessageRow({
       <View style={[styles.callout, { borderLeftColor: colors.chatFirstMessage }]}>
         <View style={styles.calloutHeader}>
           <Icon name="firstMessage" size={14} color={colors.chatFirstMessage} />
-          <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>First message</Text>
+          <Text style={[styles.calloutTitle, display.fonts.medium, { color: colors.chatMessage }]}>First message</Text>
         </View>
         {content}
       </View>
@@ -509,17 +515,19 @@ function AutomodRow({
     <View style={[styles.callout, { borderLeftColor: colors.chatAutomod }]}>
       <View style={styles.calloutHeader}>
         <Icon name="shield" size={14} color={colors.chatAutomod} />
-        <Text style={[styles.calloutTitle, styles.automodTitle, { color: colors.chatMessage }]} numberOfLines={1}>
+        <Text
+          style={[styles.calloutTitle, styles.automodTitle, display.fonts.medium, { color: colors.chatMessage }]}
+          numberOfLines={1}>
           AutoMod
           {reason ? <Text style={{ color: colors.chatTimestamp }}> · {reason}</Text> : null}
         </Text>
         {canAct ? (
           <Icon name="chevronRight" size={18} color={colors.chatTimestamp} />
         ) : status ? (
-          <Text style={[styles.automodStatus, { color: colors.chatTimestamp }]}>{status}</Text>
+          <Text style={[styles.automodStatus, display.fonts.medium, { color: colors.chatTimestamp }]}>{status}</Text>
         ) : null}
       </View>
-      <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+      <Text style={[styles.message, display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
         <Timestamp
           value={formatTimestamp(message.receivedAt, display.timestampFormat)}
           fontSize={display.fontSize}
@@ -527,13 +535,13 @@ function AutomodRow({
         />
         {badgeList(row, display, colors)}
         <Text
-          style={[styles.name, { color: nameColor }]}
+          style={[display.fonts.semiBold, { color: nameColor }]}
           onPress={onUserPress ? () => onUserPress(userTargetFromLogin(message.userName, message.displayName)) : undefined}
           suppressHighlighting>
           {name}
         </Text>
         <Text style={{ color: colors.chatColon }}>: </Text>
-        {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+        {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
       </Text>
     </View>
   )
@@ -571,9 +579,10 @@ function ActorName({
   colors: ThemeColors
   onUserPress?: (target: UserCardTarget) => void
 }) {
+  const { fonts } = useChatDisplay()
   return (
     <Text
-      style={[styles.name, { color: readableUsernameColor(actor.color, actor.userName, colors.chatBackground) }]}
+      style={[fonts.semiBold, { color: readableUsernameColor(actor.color, actor.userName, colors.chatBackground) }]}
       onPress={onUserPress ? () => onUserPress(userTargetFromLogin(actor.userName, actor.displayName)) : undefined}
       suppressHighlighting>
       {actor.displayName || actor.userName}
@@ -661,7 +670,7 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
   return (
     <View style={[styles.row, rowChrome(row, display, colors)]}>
       <View style={[styles.eventBlock, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
-        <Text style={[styles.message, styles.eventHeadline, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+        <Text style={[styles.message, display.fonts.semiBold, { fontSize: display.fontSize, color: colors.chatMessage }]}>
           <Timestamp
             value={formatTimestamp(message.receivedAt, display.timestampFormat)}
             fontSize={display.fontSize}
@@ -677,8 +686,8 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
           )}
         </Text>
         {row.tokens.length > 0 ? (
-          <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
-            {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+          <Text style={[styles.message, display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+            {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
           </Text>
         ) : null}
       </View>
@@ -719,12 +728,13 @@ function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }:
         <View style={styles.announcementContent}>
           <View style={[styles.announcementHeader, { backgroundColor: colors.chatNotice }]}>
             <Icon name="megaphone" size={14} color={colors.chatMessage} />
-            <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>Announcement</Text>
+            <Text style={[styles.calloutTitle, display.fonts.medium, { color: colors.chatMessage }]}>Announcement</Text>
           </View>
           <Text
             style={[
               styles.message,
               styles.announcementBody,
+              display.fonts.regular,
               { fontSize: display.fontSize, color: colors.chatMessage, backgroundColor: colors.chatAnnouncementBody },
             ]}>
             <Timestamp
@@ -739,7 +749,9 @@ function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }:
                 <Text style={{ color: colors.chatColon }}>: </Text>
               </>
             ) : null}
-            {row.tokens.length > 0 ? renderInline(row.tokens, colors, { onUserPress, onEmotePress }) : message.headline}
+            {row.tokens.length > 0
+              ? renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })
+              : message.headline}
           </Text>
         </View>
         <AnnouncementEdge colors={gradient} />
@@ -757,6 +769,7 @@ function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
       <Text
         style={[
           styles.message,
+          display.fonts.regular,
           { fontSize: display.fontSize, color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
         ]}>
         <Timestamp
@@ -891,23 +904,13 @@ const styles = StyleSheet.create({
   // keep the font's natural height.
   message: {
     fontSize: ChatMetrics.fontSize,
-    fontFamily: Fonts.regular,
   },
   timestamp: {
     fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
-  name: {
-    fontFamily: Fonts.semiBold,
-  },
-  mention: {
-    fontFamily: Fonts.semiBold,
-  },
   link: {
     textDecorationLine: 'underline',
-  },
-  cheerAmount: {
-    fontFamily: Fonts.semiBold,
   },
   italic: {
     fontStyle: 'italic',
@@ -925,10 +928,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 12,
     lineHeight: 16,
-    fontFamily: Fonts.regular,
-  },
-  replyName: {
-    fontFamily: Fonts.semiBold,
   },
   gif: {
     maxWidth: '100%',
@@ -950,14 +949,12 @@ const styles = StyleSheet.create({
   },
   calloutTitle: {
     fontSize: 12,
-    fontFamily: Fonts.medium,
   },
   automodTitle: {
     flex: 1,
   },
   automodStatus: {
     fontSize: 11,
-    fontFamily: Fonts.medium,
   },
   historical: {
     opacity: 0.5,
@@ -981,9 +978,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: ROW_PADDING,
     paddingVertical: Spacing.one + 2,
     gap: 4,
-  },
-  eventHeadline: {
-    fontFamily: Fonts.semiBold,
   },
   announcementRow: {
     paddingHorizontal: 0,

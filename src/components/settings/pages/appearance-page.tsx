@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { StyleSheet, Text, TextInput, View } from 'react-native'
+import { useMemo } from 'react'
+import { StyleSheet, Text, View } from 'react-native'
 
 import { formatTimestamp, useChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
@@ -8,13 +8,13 @@ import {
   SettingsPage,
   SettingsSection,
   SettingsSegmented,
+  SettingsSelectRow,
   SettingsSliderRow,
   SettingsSwitchRow,
-  settingsStyles,
-  SoonBadge,
   type SegmentOption,
+  type SelectOption,
 } from '@/components/settings/settings-primitives'
-import { Fonts, Spacing } from '@/constants/theme'
+import { Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import {
@@ -29,6 +29,16 @@ import {
 } from '@/lib/peepochat/config'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import { twitchEmoteUrl, type EmoteEntry } from '@/lib/emotes/emotes'
+import {
+  chatFontStyles,
+  chatFontValue,
+  fontFamilyLabel,
+  OUTFIT_FONTS,
+  resolveChatFont,
+  SYSTEM_FONT_VALUE,
+} from '@/lib/fonts/chat-font'
+
+import { getSystemFontFamilies } from '../../../../modules/system-fonts'
 
 const THEME_OPTIONS: SegmentOption<ThemePreference>[] = [
   { value: 'system', label: 'System', icon: 'system' },
@@ -66,17 +76,17 @@ function TypographyPreview() {
   const timestamp = formatTimestamp(new Date().toISOString(), display.timestampFormat)
   return (
     <View style={[styles.preview, { backgroundColor: colors.chatBackground }]}>
-      <Text style={{ fontSize: display.fontSize, color: colors.chatMessage, fontFamily: Fonts.regular }}>
+      <Text style={[display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
         {timestamp ? (
           <Text style={{ fontSize: Math.max(9, display.fontSize - 3), color: colors.chatTimestamp }}>
             {timestamp}{' '}
           </Text>
         ) : null}
         <Text
-          style={{
-            color: readableUsernameColor('#B57BFF', 'rcwowo', colors.chatBackground),
-            fontFamily: Fonts.semiBold,
-          }}>
+          style={[
+            display.fonts.semiBold,
+            { color: readableUsernameColor('#B57BFF', 'rcwowo', colors.chatBackground) },
+          ]}>
           rcwOwO
         </Text>
         <Text style={{ color: colors.chatColon }}>: </Text>
@@ -87,34 +97,41 @@ function TypographyPreview() {
   )
 }
 
+/**
+ * Outfit, the system default, or any named family the device has. Nothing is
+ * downloaded, so a font from a Peepochat backup that isn't here falls back to Outfit.
+ */
 function FontFamilyRow() {
-  const colors = useTheme()
   const { config, updateSettings } = usePeepochat()
-  const [draft, setDraft] = useState(config.chat.fontFamily)
+  const saved = config.chat.fontFamily
+  const resolved = resolveChatFont(saved)
+
+  const options = useMemo<SelectOption<string>[]>(
+    () => [
+      { value: '', label: 'Outfit', description: 'Built in', labelStyle: OUTFIT_FONTS.medium },
+      {
+        value: SYSTEM_FONT_VALUE,
+        label: 'System default',
+        labelStyle: chatFontStyles({ kind: 'system' }).medium,
+      },
+      ...getSystemFontFamilies().map((family) => ({
+        value: family,
+        label: fontFamilyLabel(family),
+        labelStyle: chatFontStyles({ kind: 'installed', family }).medium,
+      })),
+    ],
+    []
+  )
 
   return (
-    <View style={styles.fontFamily}>
-      <View style={styles.labelLine}>
-        <Text style={[styles.label, { color: colors.text }]}>Font family</Text>
-        <SoonBadge />
-      </View>
-      <TextInput
-        value={draft}
-        onChangeText={setDraft}
-        onEndEditing={() => {
-          const next = draft.trim()
-          if (next !== config.chat.fontFamily) updateSettings('chat', { fontFamily: next })
-        }}
-        placeholder="App default"
-        placeholderTextColor={colors.textSecondary}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={[
-          settingsStyles.input,
-          { color: colors.text, borderColor: colors.inputBorder, backgroundColor: colors.chatBackground },
-        ]}
-      />
-    </View>
+    <SettingsSelectRow
+      title="Font family"
+      description={resolved ? undefined : 'Not installed on this device, so chat uses Outfit.'}
+      // Older saves may spell a font differently ("sans-serif", "Serif"); show the one it resolves to.
+      value={resolved ? chatFontValue(resolved) : saved}
+      options={options}
+      onChange={(fontFamily) => updateSettings('chat', { fontFamily })}
+    />
   )
 }
 
@@ -226,19 +243,5 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: Spacing.three - 4,
     paddingVertical: Spacing.three - 4,
-  },
-  fontFamily: {
-    gap: Spacing.two,
-    paddingHorizontal: 18,
-    paddingVertical: Spacing.three - 4,
-  },
-  labelLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-  },
-  label: {
-    fontSize: 15,
-    fontFamily: Fonts.medium,
   },
 })

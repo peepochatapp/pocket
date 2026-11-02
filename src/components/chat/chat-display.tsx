@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type PropsWithChildren } from 'reac
 
 import { ChatMetrics } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { chatFontStyles, OUTFIT_FONTS, resolveChatFont, type ChatFonts } from '@/lib/fonts/chat-font'
 import {
   CHAT_EMOTE_SCALE_DEFAULT,
   CHAT_FONT_SIZE_DEFAULT,
@@ -16,6 +17,8 @@ export type ChatDisplay = {
   alternatingRows: boolean
   separators: boolean
   fontSize: number
+  /** The chat font, per weight. Outfit unless the user picked another. */
+  fonts: ChatFonts
   emoteSize: number
   badgeSize: number
   twitchBadges: boolean
@@ -37,6 +40,7 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   alternatingRows: false,
   separators: false,
   fontSize: ChatMetrics.fontSize,
+  fonts: OUTFIT_FONTS,
   emoteSize: ChatMetrics.emoteSize,
   badgeSize: ChatMetrics.badgeSize,
   twitchBadges: true,
@@ -59,6 +63,8 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
     [nicknames.entries]
   )
 
+  // A font this device doesn't have falls back to Outfit.
+  const fonts = chatFontStyles(resolveChatFont(chat.fontFamily) ?? { kind: 'outfit' })
   const emoteSize = Math.round((ChatMetrics.emoteSize * chat.emoteScale) / CHAT_EMOTE_SCALE_DEFAULT)
 
   const value = useMemo<ChatDisplay>(
@@ -67,6 +73,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       alternatingRows: chat.alternatingRowBackgrounds,
       separators: chat.messageSeparators,
       fontSize: chat.fontSizePx,
+      fonts,
       // Sizes scale from Pocket's defaults, so 100% matches the old look.
       emoteSize,
       badgeSize: Math.round((ChatMetrics.badgeSize * chat.fontSizePx) / CHAT_FONT_SIZE_DEFAULT),
@@ -83,6 +90,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       chat.alternatingRowBackgrounds,
       chat.messageSeparators,
       chat.fontSizePx,
+      fonts,
       emoteSize,
       chat.badges.twitchEnabled,
       chat.badges.owoMemberEnabled,
