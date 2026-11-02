@@ -1,4 +1,3 @@
-import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useMemo, useRef, useState } from 'react'
 import {
@@ -23,17 +22,18 @@ import {
   type ComposerReply,
 } from '@/components/chat/chat-composer'
 import { useChatDisplay } from '@/components/chat/chat-display'
+import { AutomodSheet } from '@/components/chat/automod-sheet'
 import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
+import { MessageActionsSheet } from '@/components/chat/message-actions-sheet'
 import { Icon } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
-import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
-import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
-import type { ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
+import type { ChatAutomodRow, ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
+import { hasScope } from '@/lib/chat/moderation'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 
@@ -53,12 +53,14 @@ function ChatMessages({
   channelLogin,
   colors,
   onLongPress,
+  onAutomodPress,
   onUserPress,
   onEmotePress,
 }: ChatPressHandlers & {
   channelLogin: string
   colors: ThemeColors
   onLongPress: (row: ChatMessageRow) => void
+  onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
   const allRows = useChatRows(channelLogin)
   const hideDeleted = useChatDisplay().deletedMessages === 'remove'
@@ -102,11 +104,12 @@ function ChatMessages({
         row={item}
         colors={colors}
         onLongPress={onLongPress}
+        onAutomodPress={onAutomodPress}
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
       />
     ),
-    [colors, onLongPress, onUserPress, onEmotePress]
+    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress]
   )
 
   return (
@@ -206,7 +209,8 @@ function useKeyboardPadding() {
 
 export function ChatPane({ channelLogin, canSend }: Props) {
   const colors = useTheme()
-  const quickActions = usePeepochat().config.chat.messageQuickActions
+  const { account } = usePeepochat()
+  const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
   const keyboardPadding = useKeyboardPadding()
   const composerRef = useRef<ChatComposerHandle>(null)
   const overlayRef = useComposerOverlayRef()
@@ -215,6 +219,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const [pickerOpen, setPickerOpen] = useState(false)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
+  const [automodId, setAutomodId] = useState<string | null>(null)
   const [replyChannel, setReplyChannel] = useState(channelLogin)
 
   // A reply only makes sense in the channel it was started in.
@@ -223,7 +228,10 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     setReply(null)
     setUserCard(null)
     setEmoteCard(null)
+    setAutomodId(null)
   }
+
+  const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 
   const handleLongPress = useCallback((row: ChatMessageRow) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
@@ -234,28 +242,16 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     composerRef.current?.insert(`@${displayName}`)
   }, [])
 
-  const actions: SheetMenuItem[] = []
-  if (selected) {
-    if (canSend && !selected.deleted) {
-      if (quickActions.replyEnabled) actions.push({ key: 'reply', label: 'Reply', icon: 'reply' })
-      actions.push({ key: 'mention', label: `Mention @${selected.message.displayName}`, icon: 'add' })
-    }
-    if (quickActions.copyEnabled) actions.push({ key: 'copy', label: 'Copy message', icon: 'copy' })
-  }
-
-  const handleAction = (key: string) => {
-    if (!selected) return
-    const { message } = selected
+  const handleReply = useCallback((row: ChatMessageRow) => {
     setSelected(null)
-    if (key === 'reply') {
-      setReply({ messageId: message.id, displayName: message.displayName, text: message.text })
-      setTimeout(() => composerRef.current?.focus(), 250)
-    } else if (key === 'mention') {
-      composerRef.current?.insert(`@${message.displayName}`)
-    } else if (key === 'copy') {
-      void Clipboard.setStringAsync(message.text)
-    }
-  }
+    setReply({ messageId: row.message.id, displayName: row.message.displayName, text: row.message.text })
+    setTimeout(() => composerRef.current?.focus(), 250)
+  }, [])
+
+  const handleMenuMention = useCallback((displayName: string) => {
+    setSelected(null)
+    composerRef.current?.insert(`@${displayName}`)
+  }, [])
 
   if (!channelLogin) {
     return (
@@ -277,6 +273,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
           channelLogin={channelLogin}
           colors={colors}
           onLongPress={handleLongPress}
+          onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
           onUserPress={setUserCard}
           onEmotePress={setEmoteCard}
         />
@@ -295,17 +292,14 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         overlayRef={overlayRef}
       />
 
-      <Sheet visible={selected !== null} onClose={() => setSelected(null)}>
-        {selected ? (
-          <View style={styles.preview}>
-            <Text style={[styles.previewName, { color: colors.text }]}>{selected.message.displayName}</Text>
-            <Text style={[styles.previewText, { color: colors.textSecondary }]} numberOfLines={3}>
-              {selected.message.text}
-            </Text>
-          </View>
-        ) : null}
-        <SheetMenu items={actions} onSelect={handleAction} />
-      </Sheet>
+      <MessageActionsSheet
+        row={selected}
+        channelLogin={channelLogin}
+        canSend={canSend}
+        onClose={() => setSelected(null)}
+        onReply={handleReply}
+        onMention={handleMenuMention}
+      />
 
       <UserCardSheet
         target={userCard}
@@ -314,6 +308,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         onMention={canSend ? handleMention : undefined}
       />
       <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
+      <AutomodSheet channelLogin={channelLogin} rowId={automodId} onClose={() => setAutomodId(null)} />
 
       <EmotePicker
         visible={pickerOpen}
@@ -389,19 +384,5 @@ const styles = StyleSheet.create({
   bannerText: {
     fontSize: 12,
     fontFamily: Fonts.medium,
-  },
-  preview: {
-    paddingHorizontal: Spacing.four - 4,
-    paddingBottom: Spacing.two,
-    gap: 2,
-  },
-  previewName: {
-    fontSize: 15,
-    fontFamily: Fonts.semiBold,
-  },
-  previewText: {
-    fontSize: ChatMetrics.fontSize,
-    lineHeight: ChatMetrics.lineHeight,
-    fontFamily: Fonts.regular,
   },
 })

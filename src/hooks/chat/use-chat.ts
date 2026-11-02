@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
 import { chatStore, type ChatMeta, type ChatRow, type ChatStoreOptions } from '@/lib/chat/chat-store'
+import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 /**
  * Keeps the chat store in sync with config. Mount once at the app root, after
@@ -30,6 +31,7 @@ export function useChatSession() {
       liveEmoteUpdates: chat.emotes.liveEmoteUpdatesEnabled,
       mentionPings: highlights.pingOnUsernameMention,
       pingRules: highlights.pings,
+      showSuspiciousActivity: chat.showSuspiciousActivity,
     }),
     [
       chat.recentMessagesEnabled,
@@ -42,6 +44,7 @@ export function useChatSession() {
       chat.emotes.liveEmoteUpdatesEnabled,
       highlights.pingOnUsernameMention,
       highlights.pings,
+      chat.showSuspiciousActivity,
     ]
   )
 
@@ -82,4 +85,9 @@ export function useChatRows(login: string): ChatRow[] {
 
 export function useChatMeta(): ChatMeta {
   return useSyncExternalStore(chatStore.subscribeMeta, chatStore.getMeta)
+}
+
+/** The channel's stream while it's live, else null. Only re-renders when that changes. */
+export function useLiveStream(login: string | null | undefined): TwitchLiveStream | null {
+  return useSyncExternalStore(chatStore.subscribeMeta, () => (login ? (chatStore.getMeta().live[login] ?? null) : null))
 }

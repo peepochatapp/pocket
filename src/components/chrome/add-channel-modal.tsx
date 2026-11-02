@@ -213,7 +213,7 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
                   login={channel.login}
                   uri={channel.profileImageUrl}
                   size={36}
-                  style={channel.live ? { borderWidth: 2, borderColor: colors.live } : undefined}
+                  live={Boolean(channel.live)}
                 />
                 <View style={styles.rowText}>
                   <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
