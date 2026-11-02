@@ -21,6 +21,8 @@ const ICONS = {
   clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
   timer: { ios: 'timer', android: 'timer', web: 'timer' },
   ban: { ios: 'nosign', android: 'block', web: 'block' },
+  blockUser: { ios: 'person.crop.circle.badge.xmark', android: 'person_off', web: 'person_off' },
+  unblockUser: { ios: 'person.crop.circle.badge.checkmark', android: 'person_add', web: 'person_add' },
   pardon: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
   chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },

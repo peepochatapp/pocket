@@ -70,10 +70,20 @@ function ChatMessages({
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
   const allRows = useChatRows(channelLogin)
-  const hideDeleted = useChatDisplay().deletedMessages === 'remove'
+  const display = useChatDisplay()
+  const hideDeleted = display.deletedMessages === 'remove'
+  const blocked = display.blocked
+  // Deleted messages (when removed) and blocked users' messages aren't shown.
+  const isHidden = useCallback(
+    (row: ChatRow) =>
+      row.kind === 'chat' &&
+      ((hideDeleted && row.deleted) || (blocked !== null && blocked(row.message.userId, row.message.userName))),
+    [blocked, hideDeleted]
+  )
+  const filtering = hideDeleted || blocked !== null
   const liveRows = useMemo(
-    () => (hideDeleted ? allRows.filter((row) => row.kind !== 'chat' || !row.deleted) : allRows),
-    [allRows, hideDeleted]
+    () => (filtering ? allRows.filter((row) => !isHidden(row)) : allRows),
+    [allRows, filtering, isHidden]
   )
   const listRef = useRef<FlatList<ChatRow>>(null)
   // While the user reads older messages, freeze the list so it doesn't move.
@@ -94,14 +104,14 @@ function ChatMessages({
     for (const row of frozenRows) {
       const live = rowsById.get(row.id) ?? row
       if (live !== row) changed = true
-      if (hideDeleted && live.kind === 'chat' && live.deleted) {
+      if (isHidden(live)) {
         changed = true
         continue
       }
       next.push(live)
     }
     return changed ? next : frozenRows
-  }, [frozenRows, rowsById, hideDeleted])
+  }, [frozenRows, rowsById, isHidden])
 
   const rows = frozenLive ?? liveRows
 
@@ -109,17 +119,16 @@ function ChatMessages({
     if (!frozenRows) return 0
     const newestFrozen = frozenRows[0]?.id
     if (!newestFrozen) return liveRows.length
-    // Look in allRows so a hidden deleted row still marks the boundary.
+    // Look in allRows so a hidden row still marks the boundary.
     const index = allRows.findIndex((row) => row.id === newestFrozen)
     if (index === -1) return liveRows.length
-    if (!hideDeleted) return index
+    if (!filtering) return index
     let count = 0
     for (let i = 0; i < index; i++) {
-      const row = allRows[i]
-      if (row.kind !== 'chat' || !row.deleted) count++
+      if (!isHidden(allRows[i]!)) count++
     }
     return count
-  }, [frozenRows, allRows, liveRows, hideDeleted])
+  }, [frozenRows, allRows, liveRows, filtering, isHidden])
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {

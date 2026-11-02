@@ -322,10 +322,13 @@ export type ChatSearchOptions = {
   includeDeleted: boolean
   /** Login to nickname; keywords match nicknames too. */
   nicknames: ReadonlyMap<string, string>
+  /** Users left out of results, e.g. blocked ones. */
+  isHiddenUser?: ((userId: string | null, login: string) => boolean) | null
 }
 
 export function matchChatSearchRow(row: ChatMessageRow, parsed: ParsedChatSearchQuery, options: ChatSearchOptions) {
   if (!options.includeDeleted && row.deleted) return false
+  if (options.isHiddenUser?.(row.message.userId, row.message.userName)) return false
   if (!matchesFilters(row, parsed)) return false
   if (parsed.keywords.length === 0) return true
 
@@ -368,7 +371,10 @@ export function searchChatRows(
 }
 
 /** People who spoke in these channels, most recent first, for `from:` suggestions. */
-export function collectRecentSearchUsers(rowsByChannel: readonly { rows: readonly ChatRow[] }[]): ChatSearchUser[] {
+export function collectRecentSearchUsers(
+  rowsByChannel: readonly { rows: readonly ChatRow[] }[],
+  isHiddenUser?: ChatSearchOptions['isHiddenUser']
+): ChatSearchUser[] {
   const seen = new Set<string>()
   const users: { user: ChatSearchUser; at: string }[] = []
   for (const { rows } of rowsByChannel) {
@@ -377,6 +383,7 @@ export function collectRecentSearchUsers(rowsByChannel: readonly { rows: readonl
       const key = row.message.userName.toLowerCase()
       if (seen.has(key)) continue
       seen.add(key)
+      if (isHiddenUser?.(row.message.userId, key)) continue
       users.push({
         user: { userName: row.message.userName, displayName: row.message.displayName },
         at: row.message.receivedAt,

@@ -17,6 +17,7 @@ import {
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { OUTFIT_FONTS, type ChatFonts } from '@/lib/fonts/chat-font'
+import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 import type { GifMessageAppearance } from '@/lib/peepochat/config'
 import { automodCategoryLabel, type AutomodHeldMessage } from '@/lib/twitch/eventsub/automod'
 import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch-chat'
@@ -313,7 +314,8 @@ function ReplyHeader({
   onLongPress?: () => void
   onUserPress?: (target: UserCardTarget) => void
 }) {
-  const { fonts } = useChatDisplay()
+  const { fonts, blocked } = useChatDisplay()
+  const parentName = blocked?.(null, reply.parentUserName) ? BLOCKED_USER_NAME : reply.parentDisplayName
   const content = (
     <>
       <Icon name="reply" size={13} color={colors.chatTimestamp} />
@@ -328,7 +330,7 @@ function ReplyHeader({
               : undefined
           }
           suppressHighlighting>
-          @{reply.parentDisplayName}
+          @{parentName}
         </Text>
         : {reply.parentBody}
       </Text>
@@ -341,7 +343,7 @@ function ReplyHeader({
       onLongPress={onLongPress}
       hitSlop={{ top: 4, bottom: 2 }}
       accessibilityRole="button"
-      accessibilityLabel={`Open reply thread from ${reply.parentDisplayName}`}
+      accessibilityLabel={`Open reply thread from ${parentName}`}
       style={({ pressed }) => [styles.reply, pressed && styles.replyPressed]}>
       {content}
     </Pressable>

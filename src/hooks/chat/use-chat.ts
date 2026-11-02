@@ -32,6 +32,7 @@ export function useChatSession() {
       mentionPings: highlights.pingOnUsernameMention,
       pingRules: highlights.pings,
       showSuspiciousActivity: chat.showSuspiciousActivity,
+      hideBlockedUsers: chat.hideBlockedUsers,
     }),
     [
       chat.recentMessagesEnabled,
@@ -45,6 +46,7 @@ export function useChatSession() {
       highlights.pingOnUsernameMention,
       highlights.pings,
       chat.showSuspiciousActivity,
+      chat.hideBlockedUsers,
     ]
   )
 

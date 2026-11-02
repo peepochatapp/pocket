@@ -21,6 +21,7 @@ import {
 import { userTargetFromLogin, userTargetFromMessage, type UserCardTarget } from '@/lib/chat/user-card'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
+import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 
 type Props = {
   /** Any message in the thread; null hides the sheet. */
@@ -85,7 +86,16 @@ function ThreadBody({ seed, channelLogin, ...handlers }: Handlers & { seed: Repl
   const { colors } = handlers
   // Subscribed, so new replies show up while the sheet is open.
   const rows = useChatRows(channelLogin)
-  const thread = useMemo(() => buildReplyThread(rows, seed), [rows, seed])
+  const { blocked } = useChatDisplay()
+  const thread = useMemo(() => {
+    if (!blocked) return buildReplyThread(rows, seed)
+    // Blocked users' messages drop out; a blocked original is quoted without their name.
+    const visible = rows.filter((row) => row.kind !== 'chat' || !blocked(row.message.userId, row.message.userName))
+    const built = buildReplyThread(visible, seed)
+    const snapshot = built.rootSnapshot
+    if (!snapshot || !blocked(null, snapshot.userName)) return built
+    return { ...built, rootSnapshot: { ...snapshot, displayName: BLOCKED_USER_NAME, color: null } }
+  }, [blocked, rows, seed])
   const count = threadSize(thread)
 
   return (
@@ -171,7 +181,12 @@ function ThreadMessage({
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
   const reply = message.reply
   // Threads are flat, so say who a reply answered when it wasn't the original.
-  const answered = reply && reply.parentMessageId !== threadId ? reply.parentDisplayName : null
+  const answered =
+    reply && reply.parentMessageId !== threadId
+      ? display.blocked?.(null, reply.parentUserName)
+        ? BLOCKED_USER_NAME
+        : reply.parentDisplayName
+      : null
   // Deleted messages can't be replied to.
   const onReply = onSelect && !row.deleted ? () => onSelect({ ...replyTargetFromMessage(message), threadId }) : undefined
 
@@ -235,7 +250,9 @@ function Name({
   onPress: () => void
 }) {
   const display = useChatDisplay()
-  const name = display.nicknames.get(userName.toLowerCase()) ?? displayName
+  const name = display.blocked?.(null, userName)
+    ? BLOCKED_USER_NAME
+    : (display.nicknames.get(userName.toLowerCase()) ?? displayName)
   return (
     <Text
       style={[styles.name, display.fonts.semiBold, { color: readableUsernameColor(color, userName, colors.chatBackground) }]}

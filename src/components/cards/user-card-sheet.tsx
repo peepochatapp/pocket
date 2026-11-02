@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, useSyncExternalStore } from 'react'
 import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import {
@@ -30,6 +30,7 @@ import {
   twitchChannelUrl,
 } from '@/lib/chat/moderation'
 import type { UserCardTarget } from '@/lib/chat/user-card'
+import { blockedUsers, canManageBlockedUsers } from '@/lib/twitch/blocked-users'
 import {
   banTwitchUser,
   setTwitchModerator,
@@ -98,6 +99,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const [page, setPage] = useState<Page>('main')
   const [status, setStatus] = useState<CardStatus | null>(null)
   const [pending, setPending] = useState<string | null>(null)
+  const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
 
   // Keep the last user on screen while the sheet animates out.
   if (target && target !== shown) {
@@ -124,10 +126,14 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   })
   const createdAt = profile ? formatDate(profile.createdAt) : null
 
-  const run = async (key: string, action: () => Promise<void>, success: string) => {
+  const isSelf = Boolean(account && userId === account.id)
+  const isBlocked = Boolean(userId && blockList.ids.has(userId)) || blockList.logins.has(login.toLowerCase())
+
+  /** `inChannel`: the action needs the channel's id, which arrives with its first message. */
+  const run = async (key: string, action: () => Promise<void>, success: string, inChannel = true) => {
     if (pending) return
     const broadcasterId = chatStore.getRoomId(channelLogin)
-    if (!account || !userId || !broadcasterId) {
+    if (!account || !userId || (inChannel && !broadcasterId)) {
       setStatus({ tone: 'error', text: 'Still loading this user. Try again in a moment.' })
       return
     }
@@ -203,6 +209,24 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     setStatus({ tone: 'info', text: `Copied ${what}.` })
   }
 
+  const setBlocked = (blocked: boolean) =>
+    void run(
+      blocked ? 'block' : 'unblock',
+      () => blockedUsers.setBlocked(account!, { id: userId!, login }, blocked),
+      blocked ? `${displayName} is blocked.` : `${displayName} is unblocked.`,
+      false
+    )
+
+  const confirmBlock = () =>
+    Alert.alert(
+      `Block ${displayName}?`,
+      "They won't be able to whisper you, and their messages are hidden in chat while Hide blocked users is on.",
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Block', style: 'destructive', onPress: () => setBlocked(true) },
+      ]
+    )
+
   const moreItems: SheetMenuItem[] = []
   if (onMention) {
     moreItems.push({
@@ -227,6 +251,19 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   )
   if (userId) {
     moreItems.push({ key: 'copy-id', label: 'Copy user ID', icon: 'id', onPress: () => copy(userId, 'user ID') })
+  }
+  if (!isSelf && userId && canManageBlockedUsers(account)) {
+    moreItems.push({
+      key: 'block',
+      label: isBlocked ? 'Unblock user' : 'Block user',
+      icon: isBlocked ? 'unblockUser' : 'blockUser',
+      destructive: !isBlocked,
+      onPress: () => {
+        setPage('main')
+        if (isBlocked) setBlocked(false)
+        else confirmBlock()
+      },
+    })
   }
   if (access.canManageMods) {
     moreItems.push({

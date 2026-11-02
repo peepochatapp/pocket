@@ -97,6 +97,7 @@ import {
 } from '@/lib/twitch/eventsub/moderate'
 import { extractModerateTargetNames } from '@/lib/twitch/eventsub/parse'
 import { buildEventSubSubscriptions } from '@/lib/twitch/eventsub/subscriptions'
+import { blockedUsers } from '@/lib/twitch/blocked-users'
 
 export type ChatMessageRow = {
   kind: 'chat'
@@ -259,6 +260,8 @@ export type ChatStoreOptions = {
   pingRules: PingRule[]
   /** Moderators: show messages from monitored and restricted users. */
   showSuspiciousActivity: boolean
+  /** Blocked users can't ping you or mark a channel unread. Their rows are hidden at display time. */
+  hideBlockedUsers: boolean
 }
 
 const DEFAULT_OPTIONS: ChatStoreOptions = {
@@ -271,6 +274,7 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   mentionPings: true,
   pingRules: [],
   showSuspiciousActivity: true,
+  hideBlockedUsers: true,
 }
 
 type CompiledPingRule = { id: string; pattern: string; regex: RegExp; notify: boolean }
@@ -497,6 +501,7 @@ class ChatStore {
   private catalogListeners = new Map<string, Set<() => void>>()
   /** Set while prepareRows runs, so its rows are built in full. */
   private preparing: Room | null = null
+  private blockedUnsubscribe: (() => void) | null = null
 
   // ---------- configuration ----------
 
@@ -512,6 +517,11 @@ class ChatStore {
     this.setAccount(options.account)
     this.setChannels(options.channels)
     this.pumpTimer ??= setInterval(() => this.pump(), PUMP_INTERVAL_MS)
+    // Rows remember whether they pinged, so rebuild them when the block list changes.
+    this.blockedUnsubscribe ??= blockedUsers.subscribe(() => {
+      if (!this.options.hideBlockedUsers) return
+      for (const room of this.rooms.values()) this.rehydrate(room)
+    })
   }
 
   private setOptions(options: ChatStoreOptions) {
@@ -527,7 +537,9 @@ class ChatStore {
     }
     if (previous.showSuspiciousActivity !== options.showSuspiciousActivity) this.syncEventSub()
     const pingsChanged =
-      previous.mentionPings !== options.mentionPings || previous.pingRules !== options.pingRules
+      previous.mentionPings !== options.mentionPings ||
+      previous.pingRules !== options.pingRules ||
+      previous.hideBlockedUsers !== options.hideBlockedUsers
     if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
     if (options.recentMessages && !previous.recentMessages) {
       for (const room of this.rooms.values()) {
@@ -616,6 +628,7 @@ class ChatStore {
   private setAccount(account: TwitchAccount | null) {
     const previousLogin = this.account?.login ?? null
     this.account = account
+    blockedUsers.setAccount(account)
     const token = account?.accessToken ?? null
 
     if (token !== this.senderToken) {
@@ -1496,6 +1509,7 @@ class ChatStore {
     let mentions = 0
     for (const row of rows) {
       if (row.kind !== 'chat' || rowTime(row) <= after || this.isOwnMessage(row.message)) continue
+      if (this.isHiddenUser(row.message)) continue
       unread = true
       if (!row.mentionsSelf) continue
       mentions += 1
@@ -1518,6 +1532,7 @@ class ChatStore {
   private matchPing(message: TwitchChatMessage): PingMatch | null {
     const self = this.account?.login.toLowerCase() ?? null
     if (message.userName.toLowerCase() === self) return null
+    if (this.isHiddenUser(message)) return null
     for (const rule of this.pingRules) {
       if (rule.regex.test(message.text)) return { ruleId: rule.id, pattern: rule.pattern, notify: rule.notify }
     }
@@ -1525,6 +1540,11 @@ class ChatStore {
       return { ruleId: USERNAME_MENTION_RULE_ID, pattern: self, notify: true }
     }
     return null
+  }
+
+  /** A blocked user, while blocked users are hidden. */
+  private isHiddenUser(message: { userId: string | null; userName: string }) {
+    return this.options.hideBlockedUsers && blockedUsers.isBlocked(message.userId, message.userName)
   }
 
   private emitMention(channel: string, message: TwitchChatMessage, source: ChatMentionEvent['source']) {
@@ -1743,7 +1763,7 @@ class ChatStore {
     if (!historical && row.mentionsSelf) this.emitMention(login, message, 'live')
 
     // Only other people's live messages make a channel unread.
-    if (!historical && !own && login !== this.activeChannel) {
+    if (!historical && !own && login !== this.activeChannel && !this.isHiddenUser(message)) {
       const current = this.meta.activity[login]
       const mentions = (current?.mentions ?? 0) + (row.mentionsSelf ? 1 : 0)
       if (!current?.unread || mentions !== current.mentions) {
