@@ -19,7 +19,6 @@ import {
   sendTwitchAnnouncement,
   sendTwitchShoutout,
   setTwitchModerator,
-  setTwitchUserBlocked,
   setTwitchVip,
   startTwitchCommercial,
   startTwitchRaid,
@@ -28,6 +27,7 @@ import {
   type ChatSettingsPatch,
   type TwitchUser,
 } from '@/lib/twitch/twitch-api'
+import { blockedUsers } from '@/lib/twitch/blocked-users'
 
 const DEFAULT_TIMEOUT_SECONDS = 10 * 60
 const DEFAULT_COMMERCIAL_SECONDS = 30
@@ -150,7 +150,7 @@ async function run(name: string, args: string, context: CommandContext): Promise
       requireScope(COMMAND_SCOPES.blockedUsers)
       const user = await requireUser()
       if (user.id === account.id) throw new CommandError('You cannot block yourself.')
-      await setTwitchUserBlocked({ targetUserId: user.id, blocked: name === 'block', ...auth })
+      await blockedUsers.setBlocked(account, { id: user.id, login: user.login }, name === 'block')
       return info(`${name === 'block' ? 'Blocked' : 'Unblocked'} ${user.login}.`)
     }
   }

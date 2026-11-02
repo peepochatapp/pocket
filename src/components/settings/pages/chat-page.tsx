@@ -76,7 +76,7 @@ export function ChatPage() {
           <SettingsSwitchRow
             icon="ban"
             title="Hide blocked users"
-            soon
+            description="Hides messages from people you've blocked on Twitch, and stops them from pinging you."
             value={chat.hideBlockedUsers}
             onValueChange={(hideBlockedUsers) => updateSettings('chat', { hideBlockedUsers })}
           />

@@ -759,6 +759,30 @@ export async function cancelTwitchRaid({ broadcasterId, ...auth }: HelixAuth & {
   await helixSend('DELETE', 'raids', { broadcaster_id: broadcasterId }, auth, 'Could not cancel raid.')
 }
 
+export type TwitchBlockedUser = { userId: string; userLogin: string }
+
+/** Everyone the user has blocked (needs `user:read:blocked_users`). */
+export async function fetchTwitchBlockedUsers({
+  userId,
+  accessToken,
+  clientId,
+}: HelixAuth & { userId: string }): Promise<TwitchBlockedUser[]> {
+  const users: TwitchBlockedUser[] = []
+  let cursor: string | undefined
+  for (let page = 0; page < 50; page += 1) {
+    const params = new URLSearchParams({ broadcaster_id: userId, first: '100' })
+    if (cursor) params.set('after', cursor)
+    const payload = await helixGet<{
+      data?: { user_id: string; user_login: string }[]
+      pagination?: { cursor?: string }
+    }>(`users/blocks?${params.toString()}`, accessToken, clientId, 'Could not load blocked users.')
+    for (const user of payload.data ?? []) users.push({ userId: user.user_id, userLogin: user.user_login })
+    cursor = payload.pagination?.cursor
+    if (!cursor) break
+  }
+  return users
+}
+
 export async function setTwitchUserBlocked({
   targetUserId,
   blocked,

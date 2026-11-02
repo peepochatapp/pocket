@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
+import { useChatDisplay } from '@/components/chat/chat-display'
 import { Icon } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
@@ -86,7 +87,12 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
     () => (shownLogin ? chatStore.getChatters(shownLogin) : NO_CHATTERS),
     [shownLogin]
   )
-  const chatters = useSyncExternalStore(subscribe, getSnapshot)
+  const allChatters = useSyncExternalStore(subscribe, getSnapshot)
+  const { blocked } = useChatDisplay()
+  const chatters = useMemo(
+    () => (blocked ? allChatters.filter((chatter) => !blocked(null, chatter.login)) : allChatters),
+    [allChatters, blocked]
+  )
 
   const rows = useMemo(() => buildRows(chatters, query, sort), [chatters, query, sort])
 

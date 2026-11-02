@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type PropsWithChildren } from 'react'
+import { createContext, useContext, useMemo, useSyncExternalStore, type PropsWithChildren } from 'react'
 
 import { ChatMetrics } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -10,6 +10,10 @@ import {
   type GifMessageAppearance,
   type MessageTimestampFormat,
 } from '@/lib/peepochat/config'
+import { blockedUsers, isBlockedIn } from '@/lib/twitch/blocked-users'
+
+/** True for a user whose messages should be hidden. */
+export type BlockedCheck = (userId: string | null | undefined, login: string | null | undefined) => boolean
 
 /** How chat rows look. Read through context so memoized rows still update. */
 export type ChatDisplay = {
@@ -30,6 +34,8 @@ export type ChatDisplay = {
   deletedMessages: DeletedMessagesBehavior
   /** Login to nickname. */
   nicknames: ReadonlyMap<string, string>
+  /** Set while blocked users are hidden. */
+  blocked: BlockedCheck | null
 }
 
 // Peepochat: 140px GIFs next to 28px emotes.
@@ -50,6 +56,7 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   highlightPings: true,
   deletedMessages: 'strikethrough',
   nicknames: new Map(),
+  blocked: null,
 }
 
 const ChatDisplayContext = createContext<ChatDisplay>(DEFAULT_DISPLAY)
@@ -57,6 +64,15 @@ const ChatDisplayContext = createContext<ChatDisplay>(DEFAULT_DISPLAY)
 export function ChatDisplayProvider({ children }: PropsWithChildren) {
   const { config } = usePeepochat()
   const { chat, highlights, nicknames } = config
+  const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
+  const hideBlocked = chat.hideBlockedUsers
+  const blocked = useMemo<BlockedCheck | null>(
+    () =>
+      hideBlocked && (blockList.ids.size > 0 || blockList.logins.size > 0)
+        ? (userId, login) => isBlockedIn(blockList, userId, login)
+        : null,
+    [blockList, hideBlocked]
+  )
 
   const nicknameMap = useMemo(
     () => new Map(nicknames.entries.map((entry) => [entry.login, entry.nickname])),
@@ -84,6 +100,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       highlightPings: highlights.highlightPingedMessages,
       deletedMessages: chat.deletedMessagesBehavior,
       nicknames: nicknameMap,
+      blocked,
     }),
     [
       chat.messageTimestampFormat,
@@ -98,6 +115,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       chat.deletedMessagesBehavior,
       highlights.highlightPingedMessages,
       nicknameMap,
+      blocked,
     ]
   )
 

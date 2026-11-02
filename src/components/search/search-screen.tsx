@@ -196,7 +196,10 @@ export function SearchScreen({
     [cursor, remainder]
   )
   const wantsUsers = token.text.toLowerCase().startsWith('from:')
-  const users = useMemo(() => (wantsUsers ? collectRecentSearchUsers(channelRows) : []), [channelRows, wantsUsers])
+  const users = useMemo(
+    () => (wantsUsers ? collectRecentSearchUsers(channelRows, display.blocked) : []),
+    [channelRows, display.blocked, wantsUsers]
+  )
   const suggestions = useMemo(
     () => getChatSearchSuggestions({ token, channels: knownChannels, users }),
     [knownChannels, token, users]
@@ -207,8 +210,9 @@ export function SearchScreen({
       searchChatRows(channelRows, parsed, {
         includeDeleted: display.deletedMessages !== 'remove',
         nicknames: display.nicknames,
+        isHiddenUser: display.blocked,
       }),
-    [channelRows, display.deletedMessages, display.nicknames, parsed]
+    [channelRows, display.blocked, display.deletedMessages, display.nicknames, parsed]
   )
 
   const highlightPattern = useMemo(() => keywordHighlightPattern(parsed), [parsed])

@@ -11,6 +11,7 @@ import {
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { useChatDisplay } from '@/components/chat/chat-display'
 import { ChatModesSheet } from '@/components/chat/chat-modes-sheet'
 import { useComposerOverlay, type ComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { ComposerNoticeBanner } from '@/components/chat/composer-notice'
@@ -230,6 +231,7 @@ export function ChatComposer({
   const catalog = useSyncExternalStore(subscribeCatalog, () => chatStore.getEmoteCatalog(channelLogin))
   const emotes = useMemo(() => emoteSearchIndex(userEmotes, catalog), [userEmotes, catalog])
   const inlineEmotesEnabled = config.chat.inlineEmoteSuggestions
+  const { blocked } = useChatDisplay()
   // Colons are common in command arguments, so slash commands skip emote completion.
   const emoteCompletionAllowed = word !== null && !draft.startsWith('/')
 
@@ -251,13 +253,17 @@ export function ChatComposer({
   const chips = useMemo((): ChipItem[] => {
     if (!word) return []
     if (word.word.startsWith('@')) {
-      return findChatterSuggestions(word.word, chatStore.getChatters(channelLogin), nicknameByLogin).map(
-        (chatter) => ({ kind: 'chatter', key: chatter.login, chatter })
-      )
+      const all = chatStore.getChatters(channelLogin)
+      const chatters = blocked ? all.filter((chatter) => !blocked(null, chatter.login)) : all
+      return findChatterSuggestions(word.word, chatters, nicknameByLogin).map((chatter) => ({
+        kind: 'chatter',
+        key: chatter.login,
+        chatter,
+      }))
     }
     if (!inlineEmotesEnabled || !emoteCompletionAllowed) return []
     return findInlineEmoteSuggestions(word.word, emotes).map(emoteChip)
-  }, [channelLogin, emoteCompletionAllowed, emotes, inlineEmotesEnabled, nicknameByLogin, word])
+  }, [blocked, channelLogin, emoteCompletionAllowed, emotes, inlineEmotesEnabled, nicknameByLogin, word])
   const chipsPickOnSend = chips[0]?.kind === 'chatter'
 
   // The send key finishes a half-typed command name rather than sending it.
