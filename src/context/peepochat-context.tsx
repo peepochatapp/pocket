@@ -31,6 +31,7 @@ import {
   setSecureItem,
 } from '@/lib/peepochat/storage'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
+import { setDynamicColorsEnabled } from '@/lib/theme/dynamic-colors'
 
 const ACCESS_TOKEN_KEY = 'twitch_access_token'
 // Left over from the device code login, which could refresh tokens.
@@ -129,6 +130,11 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
   useEffect(() => {
     Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme)
   }, [theme])
+
+  const dynamicColors = config.appearance.dynamicColors
+  useEffect(() => {
+    setDynamicColorsEnabled(dynamicColors)
+  }, [dynamicColors])
 
   const updateSettings = useCallback<PeepochatContextValue['updateSettings']>((section, patch) => {
     setConfig((prev) => {

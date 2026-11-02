@@ -23,11 +23,11 @@ import {
   CHAT_EMOTE_SCALE_MIN,
   CHAT_FONT_SIZE_MAX,
   CHAT_FONT_SIZE_MIN,
-  type AppearanceConfig,
   type MessageTimestampFormat,
   type ThemePreference,
 } from '@/lib/peepochat/config'
 import { readableUsernameColor } from '@/lib/chat/username-color'
+import { isDynamicColorAvailable } from '@/lib/theme/dynamic-colors'
 import { twitchEmoteUrl, type EmoteEntry } from '@/lib/emotes/emotes'
 import {
   chatFontStyles,
@@ -44,11 +44,6 @@ const THEME_OPTIONS: SegmentOption<ThemePreference>[] = [
   { value: 'system', label: 'System', icon: 'system' },
   { value: 'light', label: 'Light', icon: 'sun' },
   { value: 'dark', label: 'Dark', icon: 'moon' },
-]
-
-const COLOR_SCHEME_OPTIONS: SegmentOption<AppearanceConfig['colorScheme']>[] = [
-  { value: 'system', label: 'System' },
-  { value: 'default', label: 'Default' },
 ]
 
 // Previews use 17:38, like Peepochat's picker.
@@ -139,6 +134,7 @@ export function AppearancePage() {
   const { config, updateSettings } = usePeepochat()
   const { appearance, chat } = config
   const linked = chat.linkEmoteScaleToFontSize
+  const dynamicAvailable = isDynamicColorAvailable()
 
   return (
     <SettingsPage>
@@ -150,15 +146,20 @@ export function AppearancePage() {
         />
       </SettingsSection>
 
-      <SettingsSection
-        title="Color scheme"
-        soon
-        description="System picks up your wallpaper colors on supported Android devices.">
-        <SettingsSegmented
-          value={appearance.colorScheme}
-          options={COLOR_SCHEME_OPTIONS}
-          onChange={(colorScheme) => updateSettings('appearance', { colorScheme })}
-        />
+      <SettingsSection title="Colors">
+        <SettingsGroup>
+          <SettingsSwitchRow
+            title="Use device colors"
+            description={
+              dynamicAvailable
+                ? 'Matches your device theme. Turn off to use the classic Peepochat theme.'
+                : 'Needs Android 12 or newer.'
+            }
+            value={dynamicAvailable && appearance.dynamicColors}
+            disabled={!dynamicAvailable}
+            onValueChange={(dynamicColors) => updateSettings('appearance', { dynamicColors })}
+          />
+        </SettingsGroup>
       </SettingsSection>
 
       <SettingsSection title="Timestamps">
