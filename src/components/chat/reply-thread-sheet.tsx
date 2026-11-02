@@ -371,7 +371,7 @@ const styles = StyleSheet.create({
   answered: {
     flexShrink: 1,
   },
-  // No fixed lineHeight: lines holding an emote grow to fit it, like in chat.
+  // No fixed lineHeight, like in chat: emotes draw past the line without growing it.
   body: {
     fontSize: 15,
   },

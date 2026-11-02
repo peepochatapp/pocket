@@ -3,7 +3,7 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Linking, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 
-import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
+import { formatTimestamp, inlineFit, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
@@ -155,9 +155,10 @@ export function renderInline(
         text += space
         flush()
         children.push(
-          <View key={`${index}-image`}>
-            <EmoteImage emote={{ id: token.text, code: token.text, provider: 'twitch', url: token.url, aspect: 1 }} />
-          </View>,
+          <EmoteImage
+            key={`${index}-image`}
+            emote={{ id: token.text, code: token.text, provider: 'twitch', url: token.url, aspect: 1 }}
+          />,
           <Text key={`${index}-amount`} style={[fonts.semiBold, { color: token.color }]}>
             {token.amount}
           </Text>
@@ -167,20 +168,13 @@ export function renderInline(
         text += space
         flush()
         children.push(
-          onEmotePress ? (
-            <Pressable
-              key={index}
-              onPress={() => onEmotePress(token.emote)}
-              onLongPress={onLongPress}
-              accessibilityRole="button"
-              accessibilityLabel={token.emote.code}>
-              <EmoteImage emote={token.emote} overlays={token.overlays} />
-            </Pressable>
-          ) : (
-            <View key={index}>
-              <EmoteImage emote={token.emote} overlays={token.overlays} />
-            </View>
-          )
+          <EmoteImage
+            key={index}
+            emote={token.emote}
+            overlays={token.overlays}
+            onPress={onEmotePress ? () => onEmotePress(token.emote) : undefined}
+            onLongPress={onLongPress}
+          />
         )
         break
     }
@@ -204,22 +198,36 @@ function Timestamp({ value, fontSize, colors }: { value: string | null; fontSize
   )
 }
 
+/** Slot and overflowing frame for a square item on the text line; see inlineFit. */
+function inlineSquare(size: number, fontSize: number, gap: number) {
+  const { slot, top } = inlineFit(size, fontSize)
+  return {
+    slot: { width: size + gap, height: slot },
+    frame: { position: 'absolute', left: 0, top, width: size, height: size },
+  } as const
+}
+
 /** An icon sitting on the text line, like a badge. */
-function InlineIcon({ name, size, color }: { name: IconName; size: number; color: string }) {
+function InlineIcon({ name, size, fontSize, color }: { name: IconName; size: number; fontSize: number; color: string }) {
+  const { slot, frame } = inlineSquare(size, fontSize, 6)
   return (
-    <View style={{ width: size + 6, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
-      <Icon name={name} size={size} color={color} />
+    <View style={slot}>
+      <View style={frame}>
+        <Icon name={name} size={size} color={color} />
+      </View>
     </View>
   )
 }
 
-function BadgeImage({ url, title, size, round }: { url: string; title: string; size: number; round?: boolean }) {
-  // Nudged down to center on the text line, like the emotes.
+type BadgeSize = { size: number; fontSize: number }
+
+function BadgeImage({ url, title, size, fontSize, round }: BadgeSize & { url: string; title: string; round?: boolean }) {
+  const { slot, frame } = inlineSquare(size, fontSize, 4)
   return (
-    <View style={{ width: size + 4, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
+    <View style={slot}>
       <Image
         source={url || undefined}
-        style={[{ width: size, height: size }, round && { borderRadius: size / 2 }]}
+        style={[frame, round && { borderRadius: size / 2 }]}
         cachePolicy="memory-disk"
         transition={0}
         accessibilityLabel={title}
@@ -229,12 +237,15 @@ function BadgeImage({ url, title, size, round }: { url: string; title: string; s
 }
 
 /** Shared chat: the avatar of the channel a message came from. */
-function SourceBadge({ source, size, colors }: { source: SourceChannel; size: number; colors: ThemeColors }) {
-  if (source.avatarUrl) return <BadgeImage url={source.avatarUrl} title={source.displayName} size={size} round />
+function SourceBadge({ source, size, fontSize, colors }: BadgeSize & { source: SourceChannel; colors: ThemeColors }) {
+  if (source.avatarUrl) {
+    return <BadgeImage url={source.avatarUrl} title={source.displayName} size={size} fontSize={fontSize} round />
+  }
+  const { slot, frame } = inlineSquare(size, fontSize, 4)
   return (
-    <View style={{ width: size + 4, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
+    <View style={slot}>
       <View
-        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.backgroundSelected }}
+        style={[frame, { borderRadius: size / 2, backgroundColor: colors.backgroundSelected }]}
         accessibilityLabel={source.displayName}
       />
     </View>
@@ -247,18 +258,16 @@ export function badgeList(
   display: ChatDisplay,
   colors: ThemeColors
 ): ReactNode[] {
-  const size = display.badgeSize
+  const size = { size: display.badgeSize, fontSize: display.fontSize }
   const nodes: ReactNode[] = []
   if (display.twitchBadges) {
-    if (parts.source) nodes.push(<SourceBadge key="source" source={parts.source} size={size} colors={colors} />)
+    if (parts.source) nodes.push(<SourceBadge key="source" source={parts.source} {...size} colors={colors} />)
     parts.badges.forEach((badge, index) =>
-      nodes.push(<BadgeImage key={`${badge.url}-${index}`} url={badge.url} title={badge.title} size={size} />)
+      nodes.push(<BadgeImage key={`${badge.url}-${index}`} url={badge.url} title={badge.title} {...size} />)
     )
   }
   if (display.memberBadges && parts.memberBadge) {
-    nodes.push(
-      <BadgeImage key="member" url={parts.memberBadge.url} title={parts.memberBadge.title} size={size} />
-    )
+    nodes.push(<BadgeImage key="member" url={parts.memberBadge.url} title={parts.memberBadge.title} {...size} />)
   }
   return nodes
 }
@@ -368,7 +377,6 @@ function MessageRow({
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
   const hidden = row.deleted && display.deletedMessages === 'show-on-hover' && !revealed
   const struck = row.deleted && display.deletedMessages === 'strikethrough'
-  const textSize = { fontSize: display.fontSize }
 
   let content: ReactNode = (
     <>
@@ -385,7 +393,7 @@ function MessageRow({
         style={[
           styles.message,
           display.fonts.regular,
-          textSize,
+          textSize(display, row.tokens),
           { color: isAction ? nameColor : colors.chatMessage },
           isAction && styles.italic,
         ]}
@@ -470,6 +478,12 @@ function MessageRow({
   )
 }
 
+/** Font size and line height for a row's text. Lines get taller for emotes only when they're scaled up a lot. */
+function textSize(display: ChatDisplay, tokens?: MessageToken[]): TextStyle {
+  const emotes = tokens?.some((token) => token.kind === 'emote' || token.kind === 'cheer')
+  return { fontSize: display.fontSize, lineHeight: emotes ? display.emoteLineHeight : display.lineHeight }
+}
+
 // ---------- AutoMod ----------
 
 /** "Aggression", "Blocked term" and the like, for the row header and sheet. */
@@ -529,7 +543,7 @@ function AutomodRow({
           <Text style={[styles.automodStatus, display.fonts.medium, { color: colors.chatTimestamp }]}>{status}</Text>
         ) : null}
       </View>
-      <Text style={[styles.message, display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+      <Text style={[styles.message, display.fonts.regular, textSize(display, row.tokens), { color: colors.chatMessage }]}>
         <Timestamp
           value={formatTimestamp(message.receivedAt, display.timestampFormat)}
           fontSize={display.fontSize}
@@ -672,13 +686,13 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
   return (
     <View style={[styles.row, rowChrome(row, display, colors)]}>
       <View style={[styles.eventBlock, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
-        <Text style={[styles.message, display.fonts.semiBold, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+        <Text style={[styles.message, display.fonts.semiBold, textSize(display), { color: colors.chatMessage }]}>
           <Timestamp
             value={formatTimestamp(message.receivedAt, display.timestampFormat)}
             fontSize={display.fontSize}
             colors={colors}
           />
-          <InlineIcon name={icon} size={Math.round(display.fontSize * 1.1)} color={colors.chatTimestamp} />
+          <InlineIcon name={icon} size={Math.round(display.fontSize * 1.1)} fontSize={display.fontSize} color={colors.chatTimestamp} />
           {viewers ? (
             <>
               <ActorName actor={message.actor!} colors={colors} onUserPress={onUserPress} /> is raiding with {viewers}!
@@ -688,7 +702,7 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
           )}
         </Text>
         {row.tokens.length > 0 ? (
-          <Text style={[styles.message, display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+          <Text style={[styles.message, display.fonts.regular, textSize(display, row.tokens), { color: colors.chatMessage }]}>
             {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
           </Text>
         ) : null}
@@ -737,7 +751,8 @@ function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }:
               styles.message,
               styles.announcementBody,
               display.fonts.regular,
-              { fontSize: display.fontSize, color: colors.chatMessage, backgroundColor: colors.chatAnnouncementBody },
+              textSize(display, row.tokens),
+              { color: colors.chatMessage, backgroundColor: colors.chatAnnouncementBody },
             ]}>
             <Timestamp
               value={formatTimestamp(message.receivedAt, display.timestampFormat)}
@@ -772,7 +787,8 @@ function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
         style={[
           styles.message,
           display.fonts.regular,
-          { fontSize: display.fontSize, color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
+          textSize(display),
+          { color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
         ]}>
         <Timestamp
           value={formatTimestamp(message.receivedAt, display.timestampFormat)}
@@ -781,7 +797,7 @@ function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
         />
         {isModAction ? (
           <>
-            <InlineIcon name="shield" size={Math.round(display.fontSize * 1.1)} color={colors.chatTimestamp} />
+            <InlineIcon name="shield" size={Math.round(display.fontSize * 1.1)} fontSize={display.fontSize} color={colors.chatTimestamp} />
             {modActionParts(message, colors, onUserPress)}
           </>
         ) : (
@@ -902,8 +918,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: ROW_PADDING,
     paddingVertical: 4,
   },
-  // No fixed lineHeight: lines holding an emote grow to fit it, plain lines
-  // keep the font's natural height.
+  // Line height comes from textSize. Emotes and badges draw past the line
+  // without growing it (see inlineFit).
   message: {
     fontSize: ChatMetrics.fontSize,
   },
