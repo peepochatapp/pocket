@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Image } from 'expo-image'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Extrapolation,
@@ -22,10 +23,21 @@ import type { TwitchChannel } from '@/lib/peepochat/config'
 type Props = {
   channel: TwitchChannel | null
   progress: SharedValue<number>
+  /** Settled sidebar state; decides what the right-hand button does. */
+  sidebarOpen: boolean
+  /** Someone pinged the user in a channel they aren't looking at. */
+  hasPings: boolean
+  /** Unread notifications for the bell's badge. */
+  notificationCount: number
   onToggleSidebar: () => void
   onChannelPress: () => void
-  onMenuPress: () => void
+  onNotificationsPress: () => void
+  onSettingsPress: () => void
 }
+
+const WORDMARK = require('@/../assets/images/wordmark.png')
+const WORDMARK_HEIGHT = 26
+const WORDMARK_WIDTH = (WORDMARK_HEIGHT * 600) / 131
 
 export function formatViewers(count: number) {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
@@ -61,20 +73,54 @@ function ChromeButton({
   )
 }
 
-export function TopBar({ channel, progress, onToggleSidebar, onChannelPress, onMenuPress }: Props) {
+/** Fades one icon out and the other in as the sidebar opens, with a quarter turn. */
+function useSwapStyles(progress: SharedValue<number>) {
+  const closedStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
+    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [0, 90], Extrapolation.CLAMP)}deg` }],
+  }))
+  const openStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [-90, 0], Extrapolation.CLAMP)}deg` }],
+  }))
+  return [closedStyle, openStyle] as const
+}
+
+/**
+ * Sidebar closed: menu, channel, notifications. Open: close, the Peepochat
+ * wordmark, settings. Each slot cross-fades as the sidebar moves.
+ */
+export function TopBar({
+  channel,
+  progress,
+  sidebarOpen,
+  hasPings,
+  notificationCount,
+  onToggleSidebar,
+  onChannelPress,
+  onNotificationsPress,
+  onSettingsPress,
+}: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const title = channel ? channel.displayName || channel.login : 'Peepochat Pocket'
 
-  const menuIconStyle = useAnimatedStyle(() => ({
+  const [menuIconStyle, closeIconStyle] = useSwapStyles(progress)
+  const [bellIconStyle, gearIconStyle] = useSwapStyles(progress)
+
+  const closedFade = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
-    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [0, 90], Extrapolation.CLAMP)}deg` }],
+  }))
+  const channelStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(progress.get(), [0, 1], [0, -8], Extrapolation.CLAMP) }],
+  }))
+  const wordmarkStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
+    transform: [{ translateY: interpolate(progress.get(), [0, 1], [8, 0], Extrapolation.CLAMP) }],
   }))
 
-  const closeIconStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [-90, 0], Extrapolation.CLAMP)}deg` }],
-  }))
+  const badge = notificationCount > 99 ? '99+' : String(notificationCount)
 
   return (
     <View
@@ -84,7 +130,9 @@ export function TopBar({ channel, progress, onToggleSidebar, onChannelPress, onM
       ]}>
       <View style={styles.row}>
         <View style={styles.slot}>
-          <ChromeButton label="Toggle channel sidebar" onPress={onToggleSidebar}>
+          <ChromeButton
+            label={sidebarOpen ? 'Close channel sidebar' : hasPings ? 'Open channel sidebar, new pings' : 'Open channel sidebar'}
+            onPress={onToggleSidebar}>
             <Animated.View style={[styles.iconLayer, menuIconStyle]}>
               <Icon name="menu" size={22} color={colors.text} />
             </Animated.View>
@@ -92,29 +140,73 @@ export function TopBar({ channel, progress, onToggleSidebar, onChannelPress, onM
               <Icon name="close" size={22} color={colors.text} />
             </Animated.View>
           </ChromeButton>
+          {hasPings ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.dot, { backgroundColor: colors.ping, borderColor: colors.sidebar }, closedFade]}
+            />
+          ) : null}
         </View>
 
         <View style={styles.center}>
-          <Pressable
-            disabled={!channel}
-            onPress={onChannelPress}
-            accessibilityRole="button"
-            accessibilityLabel={channel ? `Manage ${title}` : undefined}
-            hitSlop={8}
-            style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
-            {channel ? (
-              <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
-            ) : null}
-            <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-              {title}
-            </Text>
-          </Pressable>
+          <Animated.View style={[styles.centerLayer, channelStyle]} pointerEvents={sidebarOpen ? 'none' : 'box-none'}>
+            <Pressable
+              disabled={!channel || sidebarOpen}
+              onPress={onChannelPress}
+              accessibilityRole="button"
+              accessibilityLabel={channel ? `Manage ${title}` : undefined}
+              accessibilityElementsHidden={sidebarOpen}
+              importantForAccessibility={sidebarOpen ? 'no-hide-descendants' : 'auto'}
+              hitSlop={8}
+              style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
+              {channel ? (
+                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
+              ) : null}
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+                {title}
+              </Text>
+            </Pressable>
+          </Animated.View>
+          <Animated.View
+            style={[styles.centerLayer, wordmarkStyle]}
+            pointerEvents="none"
+            accessible={sidebarOpen}
+            accessibilityRole="header"
+            accessibilityLabel="Peepochat"
+            importantForAccessibility={sidebarOpen ? 'yes' : 'no-hide-descendants'}>
+            <Image
+              source={WORDMARK}
+              style={styles.wordmark}
+              contentFit="contain"
+              tintColor={colors.text}
+            />
+          </Animated.View>
         </View>
 
         <View style={styles.slot}>
-          <ChromeButton label="Menu" onPress={onMenuPress}>
-            <Icon name="more" size={22} color={colors.text} />
+          <ChromeButton
+            label={
+              sidebarOpen
+                ? 'Settings'
+                : notificationCount > 0
+                  ? `Notifications, ${notificationCount} unread`
+                  : 'Notifications'
+            }
+            onPress={sidebarOpen ? onSettingsPress : onNotificationsPress}>
+            <Animated.View style={[styles.iconLayer, bellIconStyle]}>
+              <Icon name="bell" size={22} color={colors.text} />
+            </Animated.View>
+            <Animated.View style={[styles.iconLayer, gearIconStyle]}>
+              <Icon name="settings" size={22} color={colors.text} />
+            </Animated.View>
           </ChromeButton>
+          {notificationCount > 0 ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[styles.badge, { backgroundColor: colors.primary, borderColor: colors.sidebar }, closedFade]}>
+              <Text style={[styles.badgeText, { color: colors.primaryForeground }]}>{badge}</Text>
+            </Animated.View>
+          ) : null}
         </View>
       </View>
     </View>
@@ -150,8 +242,44 @@ const styles = StyleSheet.create({
   },
   center: {
     flex: 1,
+    alignSelf: 'stretch',
+  },
+  centerLayer: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  wordmark: {
+    width: WORDMARK_WIDTH,
+    height: WORDMARK_HEIGHT,
+  },
+  // Both sit on the button's top-right edge, like the mockup.
+  dot: {
+    position: 'absolute',
+    top: (TOP_BAR_HEIGHT - TOP_BAR_BUTTON_SIZE) / 2 - 1,
+    right: (SIDEBAR_RAIL_WIDTH - TOP_BAR_BUTTON_SIZE) / 2 - 1,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2,
+  },
+  badge: {
+    position: 'absolute',
+    top: (TOP_BAR_HEIGHT - TOP_BAR_BUTTON_SIZE) / 2 - 5,
+    right: (SIDEBAR_RAIL_WIDTH - TOP_BAR_BUTTON_SIZE) / 2 - 7,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: {
+    fontSize: 10,
+    lineHeight: 13,
+    fontFamily: Fonts.semiBold,
+    fontVariant: ['tabular-nums'],
   },
   channelButton: {
     maxWidth: '100%',

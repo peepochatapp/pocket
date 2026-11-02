@@ -10,6 +10,44 @@ import { getJsonItem, setJsonItem } from '@/lib/peepochat/storage'
 /** How often the service wakes JS while Pocket is hidden. */
 const TICK_INTERVAL_MS = 15_000
 const PERMISSION_ASKED_KEY = 'peepochat-pocket::notification-permission-asked'
+/** Set when Android said "never ask again"; only system settings can turn notifications on then. */
+const PERMISSION_BLOCKED_KEY = 'peepochat-pocket::notification-permission-blocked'
+
+/**
+ * `allowed`: Pocket can post. `ask`: the permission prompt can still be shown.
+ * `blocked`: off in system settings, or the prompt was refused for good.
+ */
+export type NotificationAccess = 'allowed' | 'ask' | 'blocked'
+
+async function requestPermission(): Promise<boolean> {
+  await setJsonItem(PERMISSION_ASKED_KEY, true)
+  const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)
+  await setJsonItem(PERMISSION_BLOCKED_KEY, result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN)
+  return result === PermissionsAndroid.RESULTS.GRANTED
+}
+
+export async function getNotificationAccess(): Promise<NotificationAccess> {
+  if (Platform.OS !== 'android') return 'allowed'
+  const enabled = BackgroundConnection?.areNotificationsEnabled() ?? true
+  if (enabled) return 'allowed'
+  // Before Android 13 there's no prompt: notifications are only turned off in settings.
+  if (Platform.Version < 33) return 'blocked'
+  // Granted but still off means the user switched them off in settings.
+  if (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)) return 'blocked'
+  return (await getJsonItem<boolean>(PERMISSION_BLOCKED_KEY)) ? 'blocked' : 'ask'
+}
+
+/**
+ * Shows the permission prompt if Android still allows it. Asking again after
+ * "never ask again" just returns straight away, so it's safe to try.
+ */
+export async function requestNotificationAccess(): Promise<NotificationAccess> {
+  const current = await getNotificationAccess()
+  if (current === 'allowed' || Platform.OS !== 'android' || Platform.Version < 33) return current
+  if (await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS)) return current
+  await requestPermission()
+  return getNotificationAccess()
+}
 
 /** Asks for POST_NOTIFICATIONS once. Without it the service still runs; its notification is just hidden. */
 export async function requestNotificationPermission(force = false): Promise<boolean> {
@@ -17,8 +55,7 @@ export async function requestNotificationPermission(force = false): Promise<bool
   const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
   if (await PermissionsAndroid.check(permission)) return true
   if (!force && (await getJsonItem<boolean>(PERMISSION_ASKED_KEY))) return false
-  await setJsonItem(PERMISSION_ASKED_KEY, true)
-  return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED
+  return requestPermission()
 }
 
 /**
@@ -33,6 +70,7 @@ export async function requestNotificationPermission(force = false): Promise<bool
 export function useBackgroundConnection() {
   const { account, channels, config } = usePeepochat()
   const enabled = config.performance.stayConnectedInBackground && Boolean(account?.accessToken)
+  const askForNotifications = config.highlights.systemNotificationsEnabled
   const channelCount = channels.length
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState)
   const stoppedByUser = useRef(false)
@@ -64,8 +102,9 @@ export function useBackgroundConnection() {
       tickIntervalMs: TICK_INTERVAL_MS,
     })
     devChatLogger.debug('background:service-start', { started })
-    void requestNotificationPermission()
-  }, [appState, channelCount, enabled])
+    // Turned off in Pocket: don't nag. The service runs either way.
+    if (askForNotifications) void requestNotificationPermission()
+  }, [appState, askForNotifications, channelCount, enabled])
 
   useEffect(() => {
     const module = BackgroundConnection

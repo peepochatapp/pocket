@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Easing,
   SlideInDown,
@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SIDEBAR_RAIL_WIDTH, TOP_BAR_BUTTON_SIZE, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
 import { AboutPage } from '@/components/settings/pages/about-page'
 import { AppearancePage } from '@/components/settings/pages/appearance-page'
@@ -19,9 +20,16 @@ import { NotificationsPage } from '@/components/settings/pages/notifications-pag
 import { PerformancePage } from '@/components/settings/pages/performance-page'
 import { PingsPage } from '@/components/settings/pages/pings-page'
 import { ServicesPage } from '@/components/settings/pages/services-page'
-import { PAGE_PADDING, SettingsGroup, SettingsNavRow } from '@/components/settings/settings-primitives'
+import {
+  PAGE_PADDING,
+  SettingsButtonRow,
+  SettingsGroup,
+  SettingsNavRow,
+} from '@/components/settings/settings-primitives'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Spacing } from '@/constants/theme'
+import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { usePeepochat } from '@/context/peepochat-context'
+import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { useTheme } from '@/hooks/use-theme'
 import { pocketVersion } from '@/lib/peepochat/backup'
 
@@ -81,11 +89,50 @@ function HeaderButton({ icon, label, onPress }: { icon: IconName; label: string;
   )
 }
 
+const AVATAR_SIZE = 96
+
+/** The signed-in account, with log out. The picture sits on the card's top edge. */
+function ProfileCard() {
+  const colors = useTheme()
+  const { account } = usePeepochat()
+  const { signOut } = useTwitchAuth()
+  if (!account) return null
+
+  const confirmSignOut = () =>
+    Alert.alert('Log out?', 'Your channels and settings stay saved on this device.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log out', style: 'destructive', onPress: () => void signOut() },
+    ])
+
+  return (
+    <View style={styles.profile}>
+      <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+        <View style={styles.profileName}>
+          <Text style={[styles.displayName, { color: colors.text }]} numberOfLines={1}>
+            {account.displayName || account.login}
+          </Text>
+          {account.displayName && account.displayName.toLowerCase() !== account.login ? (
+            <Text style={[styles.login, { color: colors.textSecondary }]} numberOfLines={1}>
+              @{account.login}
+            </Text>
+          ) : null}
+        </View>
+        <View style={[styles.profileDivider, { backgroundColor: colors.cardBorder }]} />
+        <SettingsButtonRow icon="logout" label="Log out of this account" destructive onPress={confirmSignOut} />
+      </View>
+      <View style={styles.avatar} pointerEvents="none">
+        <ChannelAvatar login={account.login} uri={account.profileImageUrl} size={AVATAR_SIZE} />
+      </View>
+    </View>
+  )
+}
+
 function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <ScrollView contentContainerStyle={[styles.root, { paddingBottom: Spacing.four + insets.bottom }]}>
+      <ProfileCard />
       {GROUPS.map((group) => (
         <SettingsGroup key={group[0]}>
           {group.map((id) => (
@@ -216,6 +263,37 @@ const styles = StyleSheet.create({
     padding: PAGE_PADDING,
     paddingTop: Spacing.four + Spacing.one,
     gap: Spacing.three + 4,
+  },
+  profile: {
+    paddingTop: AVATAR_SIZE / 2,
+  },
+  profileCard: {
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    overflow: 'hidden',
+    paddingTop: AVATAR_SIZE / 2 + Spacing.two,
+  },
+  avatar: {
+    position: 'absolute',
+    top: 0,
+    alignSelf: 'center',
+  },
+  profileName: {
+    alignItems: 'center',
+    paddingHorizontal: Spacing.three,
+    paddingBottom: Spacing.three,
+    gap: 2,
+  },
+  displayName: {
+    fontSize: 22,
+    fontFamily: Fonts.bold,
+  },
+  login: {
+    fontSize: 14,
+    fontFamily: Fonts.regular,
+  },
+  profileDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   footer: {
     alignItems: 'center',

@@ -1,15 +1,28 @@
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 import type { TwitchChatMessage } from '@/lib/twitch/twitch-chat'
 
-/**
- * Things worth a notification. Nothing listens yet: this is the hook the
- * mention and go-live notifications will subscribe to once they're designed.
- */
+/** Rule id Peepochat uses for "ping on username mention". */
+export const USERNAME_MENTION_RULE_ID = '__username-mention__'
+
+/** The ping rule a message matched. */
+export type PingMatch = {
+  ruleId: string
+  /** The rule's regex source, or the user's login for a username mention. */
+  pattern: string
+  /** Whether this rule asks for a system notification. */
+  notify: boolean
+}
+
+/** Things worth a notification; the notification center listens to these. */
 export type ChatMentionEvent = {
   channel: string
   message: TwitchChatMessage
-  /** `live` arrived over the socket; `gap` was missed while disconnected and filled in afterwards. */
-  source: 'live' | 'gap'
+  ping: PingMatch
+  /**
+   * `live` arrived over the socket; `gap` was missed while disconnected and
+   * filled in afterwards; `history` came with recent messages on join.
+   */
+  source: 'live' | 'gap' | 'history'
   /** Pocket wasn't on screen when it arrived. */
   inBackground: boolean
   /** The channel open in Pocket at the time. */
@@ -22,11 +35,17 @@ export type ChatLiveEvent = {
   inBackground: boolean
 }
 
+export type ChatReadEvent = {
+  channel: string
+}
+
 export type ChatEventMap = {
   /** Someone mentioned the user, or a custom ping matched. Never the user's own messages. */
   mention: ChatMentionEvent
   /** A channel went from offline to live. Channels already live at startup don't fire. */
   live: ChatLiveEvent
+  /** The user looked at a channel (opened it, came back to it, or marked it read). */
+  read: ChatReadEvent
 }
 
 type Listener<T> = (event: T) => void

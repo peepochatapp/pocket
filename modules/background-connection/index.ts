@@ -19,12 +19,28 @@ export type BackgroundConnectionStartOptions = {
   tickIntervalMs: number
 }
 
+export type ChatNotificationOptions = {
+  kind: 'ping' | 'live'
+  /** Unique per notification; the same key replaces the earlier one. */
+  key: string
+  channelLogin: string
+  title: string
+  body: string
+  /** Opened in Pocket when the notification is tapped. */
+  url: string
+}
+
 declare class BackgroundConnectionModule extends NativeModule<BackgroundConnectionEvents> {
   start(options: BackgroundConnectionStartOptions): boolean
   stop(): void
   isRunning(): boolean
   areNotificationsEnabled(): boolean
   openNotificationSettings(): void
+  /** Returns false when notifications are off or the permission is missing. Missing in builds made before notifications. */
+  showChatNotification?(options: ChatNotificationOptions): boolean
+  /** Clears a channel's ping and live notifications. */
+  cancelChannelNotifications?(channelLogin: string): void
+  cancelAllChatNotifications?(): void
 }
 
 /** Null off Android, or in a build made before the module was added. */

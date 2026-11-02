@@ -13,6 +13,7 @@ import { outfitFontMap } from '@/constants/fonts'
 import { PeepochatProvider, usePeepochat } from '@/context/peepochat-context'
 import { useBackgroundConnection } from '@/hooks/chat/use-background-connection'
 import { useChatSession } from '@/hooks/chat/use-chat'
+import { useNotifications } from '@/hooks/chat/use-notifications'
 import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
 
 SplashScreen.preventAutoHideAsync()
@@ -50,12 +51,13 @@ function SystemChrome() {
 }
 
 /**
- * Chat connections and the background service. Lives at the root, above the
+ * Chat connections, notifications, and the background service. Lives at the root, above the
  * screens, so it survives navigation and only stops on sign-out.
  */
 function ChatSession() {
   useChatSession()
   useBackgroundConnection()
+  useNotifications()
   return null
 }
 
