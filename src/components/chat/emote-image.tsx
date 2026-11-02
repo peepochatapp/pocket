@@ -46,6 +46,8 @@ export const EmoteImage = memo(function EmoteImage({
     <>
       <Image
         source={emote.url}
+        // Chat recycles rows; drop the last emote right away instead of showing it until this one loads.
+        recyclingKey={emote.url}
         style={frame}
         contentFit="contain"
         cachePolicy="memory-disk"

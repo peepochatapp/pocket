@@ -1,8 +1,8 @@
+import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
-  FlatList,
   Pressable,
   StyleSheet,
   Text,
@@ -42,9 +42,8 @@ import type { EmoteEntry } from '@/lib/emotes/emotes'
 
 // How far from the newest message the user can drift before chat pauses.
 const PAUSE_OFFSET = 48
-// Rows render lazily, so a jump to an older message may take a few tries.
-const JUMP_RETRIES = 6
-const JUMP_RETRY_MS = 60
+// The list keeps its own scroll position when rows arrive; chat pauses instead.
+const NO_ANCHORING = { disabled: true } as const
 
 type Props = {
   channelLogin: string
@@ -53,6 +52,11 @@ type Props = {
 
 function rowKey(row: ChatRow) {
   return row.id
+}
+
+// Rows are recycled between items of the same type, which share a layout.
+function rowType(row: ChatRow) {
+  return row.kind === 'notice' ? `notice:${row.message.event}` : row.kind
 }
 
 function ChatMessages({
@@ -85,7 +89,7 @@ function ChatMessages({
     () => (filtering ? allRows.filter((row) => !isHidden(row)) : allRows),
     [allRows, filtering, isHidden]
   )
-  const listRef = useRef<FlatList<ChatRow>>(null)
+  const listRef = useRef<FlashListRef<ChatRow>>(null)
   // While the user reads older messages, freeze the list so it doesn't move.
   const [frozenRows, setFrozenRows] = useState<ChatRow[] | null>(null)
 
@@ -130,32 +134,34 @@ function ChatMessages({
     return count
   }, [frozenRows, allRows, liveRows, filtering, isHidden])
 
-  const handleScroll = useCallback(
-    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-      const offset = event.nativeEvent.contentOffset.y
-      if (offset > PAUSE_OFFSET && !frozenRows) {
-        setFrozenRows(liveRows)
-      } else if (offset <= 4 && frozenRows) {
-        setFrozenRows(null)
-      }
-    },
-    [frozenRows, liveRows]
-  )
+  // Read through refs so the list's props don't change with every batch of
+  // new messages; while paused, the list then doesn't re-render at all.
+  const liveRowsRef = useRef(liveRows)
+  const pausedRef = useRef(false)
+  useLayoutEffect(() => {
+    liveRowsRef.current = liveRows
+    pausedRef.current = frozenRows !== null
+  }, [liveRows, frozenRows])
+
+  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const offset = event.nativeEvent.contentOffset.y
+    if (offset > PAUSE_OFFSET && !pausedRef.current) {
+      pausedRef.current = true
+      setFrozenRows(liveRowsRef.current)
+    } else if (offset <= 4 && pausedRef.current) {
+      pausedRef.current = false
+      setFrozenRows(null)
+    }
+  }, [])
 
   const jumpToLatest = useCallback(() => {
+    pausedRef.current = false
     setFrozenRows(null)
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [])
 
   // Jumps from search: freeze chat on the message, centre it and flash it.
   const [jumpHighlight, setJumpHighlight] = useState<{ rowId: string; requestId: number } | null>(null)
-  const liveRowsRef = useRef(liveRows)
-  const jumpRetries = useRef(0)
-  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-
-  useLayoutEffect(() => {
-    liveRowsRef.current = liveRows
-  }, [liveRows])
 
   useEffect(() => {
     let frame = 0
@@ -171,20 +177,21 @@ function ChatMessages({
         })
         return
       }
+      pausedRef.current = true
       setFrozenRows(snapshot)
       setJumpHighlight({ rowId: request.messageId, requestId: request.id })
-      jumpRetries.current = 0
       cancelAnimationFrame(frame)
-      frame = requestAnimationFrame(() =>
-        listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
-      )
+      // Wait for the frozen rows to render. Rows that haven't been measured
+      // yet are estimated, then corrected as they lay out.
+      frame = requestAnimationFrame(() => {
+        void listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }).catch(() => {})
+      })
     }
     frame = requestAnimationFrame(consume)
     const unsubscribe = subscribeToChatMessageJumps(consume)
     return () => {
       cancelAnimationFrame(frame)
       unsubscribe()
-      if (jumpTimer.current) clearTimeout(jumpTimer.current)
     }
   }, [channelLogin])
 
@@ -195,20 +202,6 @@ function ChatMessages({
     }, JUMP_HIGHLIGHT_MS)
     return () => clearTimeout(timer)
   }, [jumpHighlight])
-
-  // The row isn't laid out yet: scroll near where it should be so it renders, then try again.
-  const handleScrollToIndexFailed = useCallback(
-    (info: { index: number; averageItemLength: number }) => {
-      listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false })
-      if (jumpRetries.current >= JUMP_RETRIES) return
-      jumpRetries.current += 1
-      if (jumpTimer.current) clearTimeout(jumpTimer.current)
-      jumpTimer.current = setTimeout(() => {
-        listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: false })
-      }, JUMP_RETRY_MS)
-    },
-    []
-  )
 
   const jumpRowId = jumpHighlight?.rowId ?? null
   const renderItem = useCallback(
@@ -229,20 +222,17 @@ function ChatMessages({
 
   return (
     <View style={styles.messages}>
-      <FlatList
+      <FlashList
         ref={listRef}
         data={rows}
         inverted
         keyExtractor={rowKey}
+        getItemType={rowType}
         renderItem={renderItem}
         extraData={jumpRowId}
         onScroll={handleScroll}
-        onScrollToIndexFailed={handleScrollToIndexFailed}
         scrollEventThrottle={32}
-        initialNumToRender={20}
-        maxToRenderPerBatch={10}
-        updateCellsBatchingPeriod={50}
-        windowSize={7}
+        maintainVisibleContentPosition={NO_ANCHORING}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={styles.listContent}
