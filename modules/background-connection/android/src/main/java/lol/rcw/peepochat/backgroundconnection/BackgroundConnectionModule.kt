@@ -21,6 +21,18 @@ class StartOptions : Record {
   @Field var tickIntervalMs: Double = BackgroundConnectionService.DEFAULT_TICK_INTERVAL_MS.toDouble()
 }
 
+class ChatNotificationOptions : Record {
+  /** "ping" or "live". */
+  @Field var kind: String = "ping"
+  /** Unique per notification; the same key replaces the earlier one. */
+  @Field var key: String = ""
+  @Field var channelLogin: String = ""
+  @Field var title: String = ""
+  @Field var body: String = ""
+  /** Opened in Pocket when the notification is tapped. */
+  @Field var url: String = ""
+}
+
 class BackgroundConnectionModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw IllegalStateException("React context is gone")
@@ -66,6 +78,26 @@ class BackgroundConnectionModule : Module() {
 
     Function("areNotificationsEnabled") {
       NotificationManagerCompat.from(context).areNotificationsEnabled()
+    }
+
+    Function("showChatNotification") { options: ChatNotificationOptions ->
+      ChatNotifications.show(
+        context,
+        options.kind,
+        options.key,
+        options.channelLogin,
+        options.title,
+        options.body,
+        options.url,
+      )
+    }
+
+    Function("cancelChannelNotifications") { channelLogin: String ->
+      ChatNotifications.cancelChannel(context, channelLogin)
+    }
+
+    Function("cancelAllChatNotifications") {
+      ChatNotifications.cancelAll(context)
     }
 
     Function("openNotificationSettings") {

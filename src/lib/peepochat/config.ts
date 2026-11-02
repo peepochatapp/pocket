@@ -82,6 +82,8 @@ export const twitchChannelSchema = z.object({
   profileImageUrl: z.string().optional().catch(undefined),
   /** Show the sidebar's unread dot for this channel. Mention badges always show. */
   unreadIndicators: z.boolean().optional().catch(undefined),
+  /** Overrides the global live notification setting for this channel. */
+  liveNotifications: z.boolean().optional().catch(undefined),
 })
 
 const twitchSchema = section({
@@ -166,6 +168,11 @@ const highlightsSchema = section({
   liveIndicatorsEnabled: bool(true),
   livePushNotificationsEnabled: bool(false),
   pingPushNotificationsEnabled: bool(true),
+  /**
+   * Pocket-only master switch for Android notifications. Off, pings and
+   * go-lives still land in the notification center. Peepochat ignores it in backups.
+   */
+  systemNotificationsEnabled: bool(true),
   pingOnUsernameMention: bool(true),
   highlightPingedMessages: bool(true),
   pings: listOf(pingRuleSchema),
@@ -213,6 +220,12 @@ export type DeletedMessagesBehavior = ChatConfig['deletedMessagesBehavior']
 
 /** The settings sections a user can change, i.e. everything but the session. */
 export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'
+
+/** A channel's own choice wins; otherwise the global setting decides. */
+export function isLiveNotificationsEnabledForChannel(config: AppConfig, login: string) {
+  const channel = config.twitch.channels.find((entry) => entry.login === login)
+  return channel?.liveNotifications ?? config.highlights.livePushNotificationsEnabled
+}
 
 export function createDefaultConfig(): AppConfig {
   return appConfigSchema.parse({})

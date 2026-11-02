@@ -143,7 +143,7 @@ export function createBackup(config: AppConfig): string {
         displayName: channel.displayName,
         profileImageUrl: channel.profileImageUrl,
         unreadIndicatorEnabled: channel.unreadIndicators ?? null,
-        liveNotificationsEnabled: null,
+        liveNotificationsEnabled: channel.liveNotifications ?? null,
       })),
     },
     layout: exportLayout(
@@ -185,11 +185,13 @@ function importChannels(rawChannels: unknown, layout: unknown): unknown[] {
     const login = normalizeChannelLogin(entry.login)
     if (!login || byLogin.has(login)) continue
     const unread = entry.unreadIndicatorEnabled ?? entry.unreadIndicators
+    const live = entry.liveNotificationsEnabled ?? entry.liveNotifications
     byLogin.set(login, {
       login,
       displayName: entry.displayName,
       profileImageUrl: entry.profileImageUrl,
       unreadIndicators: typeof unread === 'boolean' ? unread : undefined,
+      liveNotifications: typeof live === 'boolean' ? live : undefined,
     } satisfies Record<keyof TwitchChannel, unknown>)
   }
 

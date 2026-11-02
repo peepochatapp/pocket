@@ -35,13 +35,14 @@ const CARET = 12
 const ANCHOR_GAP = 10
 const EDGE = Spacing.two
 
-/** Small popover beside a rail icon: mark read, unread dot toggle, remove. */
+/** Small popover beside a rail icon: mark read, unread dot and live notification toggles, remove. */
 export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const { config, updateChannel, removeChannel } = usePeepochat()
   const unreadByDefault = config.highlights.unreadIndicatorsEnabled
+  const liveByDefault = config.highlights.livePushNotificationsEnabled
   const meta = useChatMeta()
   const [menuHeight, setMenuHeight] = useState(0)
 
@@ -53,6 +54,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const hasUnread = Boolean(activity?.unread || activity?.mentions)
   // A per-channel choice overrides the global setting until it matches it again.
   const unreadIndicators = channel.unreadIndicators ?? unreadByDefault
+  const liveNotifications = channel.liveNotifications ?? liveByDefault
 
   // Centre the menu on the icon, kept inside the safe area.
   const anchorMid = anchor.y + anchor.height / 2
@@ -72,6 +74,12 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
     void Haptics.selectionAsync()
     const next = !unreadIndicators
     updateChannel(login, { unreadIndicators: next === unreadByDefault ? undefined : next })
+  }
+
+  const toggleLive = () => {
+    void Haptics.selectionAsync()
+    const next = !liveNotifications
+    updateChannel(login, { liveNotifications: next === liveByDefault ? undefined : next })
   }
 
   const confirmRemove = () => {
@@ -107,8 +115,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
         <MenuRow icon="markRead" label="Mark as read" disabled={!hasUnread} onPress={markRead} />
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
         <CheckRow label="Unread indicators" checked={unreadIndicators} onPress={toggleUnread} />
-        {/* Not built yet. */}
-        <CheckRow label="Live notifications" checked={false} disabled />
+        <CheckRow label="Live notifications" checked={liveNotifications} onPress={toggleLive} />
         <View style={[styles.divider, { backgroundColor: colors.divider }]} />
         <MenuRow icon="delete" label={`Remove ${name}`} destructive onPress={confirmRemove} />
       </View>

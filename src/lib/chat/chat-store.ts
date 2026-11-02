@@ -1,4 +1,4 @@
-import { chatEvents } from '@/lib/chat/chat-events'
+import { chatEvents, USERNAME_MENTION_RULE_ID, type ChatMentionEvent, type PingMatch } from '@/lib/chat/chat-events'
 import {
   clearChatCache,
   deleteChannelCache,
@@ -189,12 +189,14 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   pingRules: [],
 }
 
-function compilePingRules(rules: PingRule[]): RegExp[] {
+type CompiledPingRule = { id: string; pattern: string; regex: RegExp; notify: boolean }
+
+function compilePingRules(rules: PingRule[]): CompiledPingRule[] {
   return rules.flatMap((rule) => {
     const pattern = rule.pattern.trim()
     if (!rule.enabled || !pattern) return []
     try {
-      return [new RegExp(pattern, 'i')]
+      return [{ id: rule.id, pattern, regex: new RegExp(pattern, 'i'), notify: rule.notify }]
     } catch {
       return []
     }
@@ -291,7 +293,7 @@ class ChatStore {
   private account: TwitchAccount | null = null
   private maxRows = 200
   private options = DEFAULT_OPTIONS
-  private pingPatterns: RegExp[] = []
+  private pingRules: CompiledPingRule[] = []
 
   private reader: TwitchChatClient | null = null
   private sender: TwitchChatClient | null = null
@@ -367,7 +369,7 @@ class ChatStore {
       previous.providers['7tv'] !== options.providers['7tv']
     const pingsChanged =
       previous.mentionPings !== options.mentionPings || previous.pingRules !== options.pingRules
-    if (pingsChanged) this.pingPatterns = compilePingRules(options.pingRules)
+    if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
     if (options.recentMessages && !previous.recentMessages) {
       for (const room of this.rooms.values()) {
         if (room.historyRequested) continue
@@ -532,12 +534,19 @@ class ChatStore {
   setActiveChannel(login: string) {
     const normalized = normalizeChannelLogin(login)
     this.activeChannel = normalized
-    this.markRead(normalized)
+    if (this.foreground) this.markRead(normalized)
   }
 
-  /** Clears the channel's unread dot and mention count. */
+  /** The channel on screen, or '' while Pocket is hidden. */
+  get visibleChannel() {
+    return this.foreground ? this.activeChannel : ''
+  }
+
+  /** Clears the channel's unread dot and mention count, and tells notifications it was seen. */
   markRead(login: string) {
     const normalized = normalizeChannelLogin(login)
+    if (!normalized) return
+    chatEvents.emit('read', { channel: normalized })
     if (this.meta.activity[normalized]?.unread || this.meta.activity[normalized]?.mentions) {
       this.updateMeta({
         activity: {
@@ -580,6 +589,7 @@ class ChatStore {
         for (const listener of this.metaListeners) listener()
       }
     }
+    if (changed && this.activeChannel) this.markRead(this.activeChannel)
     // 2. Make sure the sockets are alive; gaps fill once the reader reconnects.
     this.reconnectIfNecessary()
     if (now - this.lastLivePollAt > LIVE_STALE_MS) void this.pollLive()
@@ -1071,7 +1081,8 @@ class ChatStore {
       this.mergeItems(
         room,
         messages.map((message) => ({ kind: 'chat', message, historical: true, deleted: false })),
-        gapAfter
+        gapAfter,
+        true
       )
     } catch {
       // History is a nice-to-have; live chat still works without it.
@@ -1094,9 +1105,10 @@ class ChatStore {
   /**
    * Slot saved or fetched messages into the room by time, skipping ones we
    * already have. Messages newer than `gapAfter` were missed while
-   * disconnected: they count as unread and can fire mention events.
+   * disconnected: they count as unread and can fire mention events. Older
+   * pings in `fetched` history are reported as `history` mentions.
    */
-  private mergeItems(room: Room, items: CachedItem[], gapAfter: number | null) {
+  private mergeItems(room: Room, items: CachedItem[], gapAfter: number | null, fetched = false) {
     this.flushRoom(room)
 
     const fresh: ChatRow[] = []
@@ -1115,6 +1127,13 @@ class ChatStore {
     fresh.sort((a, b) => rowTime(b) - rowTime(a))
 
     if (gapAfter !== null) this.noteGap(room, fresh, gapAfter)
+    if (fetched) {
+      for (const row of fresh) {
+        if (row.kind !== 'chat' || !row.mentionsSelf || row.deleted) continue
+        if (gapAfter !== null && rowTime(row) > gapAfter) continue
+        this.emitMention(room.login, row.message, 'history')
+      }
+    }
 
     // Renumber so neighbours still differ by one, keeping the newest seq.
     const merged = mergeNewestFirst(room.rows, fresh)
@@ -1156,21 +1175,29 @@ class ChatStore {
     })
   }
 
-  /** Mentions or a custom ping, from someone other than the user. */
-  private isPing(message: TwitchChatMessage) {
+  /**
+   * Which ping a message sets off, if any: custom pings first, then a
+   * username mention (Peepochat's order). Never the user's own messages.
+   */
+  private matchPing(message: TwitchChatMessage): PingMatch | null {
     const self = this.account?.login.toLowerCase() ?? null
-    if (message.userName.toLowerCase() === self) return false
-    return (
-      (this.options.mentionPings && textMentionsLogin(message.text, self)) ||
-      this.pingPatterns.some((pattern) => pattern.test(message.text))
-    )
+    if (message.userName.toLowerCase() === self) return null
+    for (const rule of this.pingRules) {
+      if (rule.regex.test(message.text)) return { ruleId: rule.id, pattern: rule.pattern, notify: rule.notify }
+    }
+    if (self && this.options.mentionPings && textMentionsLogin(message.text, self)) {
+      return { ruleId: USERNAME_MENTION_RULE_ID, pattern: self, notify: true }
+    }
+    return null
   }
 
-  // NOTIFICATION HOOK: mention notifications will subscribe to `chatEvents`.
-  private emitMention(channel: string, message: TwitchChatMessage, source: 'live' | 'gap') {
-    const event = {
+  private emitMention(channel: string, message: TwitchChatMessage, source: ChatMentionEvent['source']) {
+    const ping = this.matchPing(message)
+    if (!ping) return
+    const event: ChatMentionEvent = {
       channel,
       message,
+      ping,
       source,
       inBackground: !this.foreground,
       activeChannel: this.activeChannel,
@@ -1254,7 +1281,7 @@ class ChatStore {
     historical: boolean,
     seq: number
   ): ChatMessageRow {
-    const mentionsSelf = this.isPing(message)
+    const mentionsSelf = this.matchPing(message) !== null
     const base = {
       kind: 'chat' as const,
       id: message.id,
@@ -1620,7 +1647,6 @@ class ChatStore {
       const live: Record<string, TwitchLiveStream> = {}
       for (const stream of streams) live[stream.login] = stream
 
-      // NOTIFICATION HOOK: go-live notifications will subscribe to `chatEvents`.
       for (const stream of streams) {
         if (!this.liveKnown.has(stream.login) || this.meta.live[stream.login]) continue
         devChatLogger.debug('notify:live', { channel: stream.login, title: stream.title, inBackground: !this.foreground })

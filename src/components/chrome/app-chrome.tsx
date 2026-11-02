@@ -5,17 +5,10 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react'
-import {
-  Alert,
-  BackHandler,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native'
+import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -28,19 +21,18 @@ import Animated, {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
-import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { ChannelContextMenu, type MenuAnchor } from '@/components/chrome/channel-context-menu'
 import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
 import { TopBar } from '@/components/chrome/top-bar'
+import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
 import { SettingsScreen } from '@/components/settings/settings-screen'
-import { Sheet } from '@/components/ui/sheet'
-import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
-import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { useTheme } from '@/hooks/use-theme'
+import { chatStore } from '@/lib/chat/chat-store'
+import { useNotificationUnreadCount } from '@/lib/notifications/notification-center'
+import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
@@ -73,16 +65,24 @@ function useRefreshChannelProfiles() {
   }, [account, channels, updateChannel])
 }
 
+/** Whether someone pinged the user in a channel they aren't looking at. */
+function hasPingsSnapshot() {
+  const { activity } = chatStore.getMeta()
+  for (const login in activity) if (activity[login]!.mentions > 0) return true
+  return false
+}
+
 export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
-  const { account, channels, activeChannelLogin } = usePeepochat()
-  const { signOut } = useTwitchAuth()
+  const { channels, activeChannelLogin, setActiveChannel } = usePeepochat()
   useRefreshChannelProfiles()
+  const hasPings = useSyncExternalStore(chatStore.subscribeMeta, hasPingsSnapshot)
+  const notificationCount = useNotificationUnreadCount()
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [overlayMounted, setOverlayMounted] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
@@ -169,7 +169,9 @@ export function AppChrome({ children }: PropsWithChildren) {
     [dragging, gestureStart, progress, settle]
   )
 
-  const handleMenuPress = useCallback(() => setMenuOpen(true), [])
+  const openNotifications = useCallback(() => setNotificationsOpen(true), [])
+  const closeNotifications = useCallback(() => setNotificationsOpen(false), [])
+  const openSettings = useCallback(() => setSettingsOpen(true), [])
   const handleOptions = useCallback(
     (login: string, anchor: MenuAnchor) => setMenu({ login, anchor }),
     []
@@ -180,30 +182,21 @@ export function AppChrome({ children }: PropsWithChildren) {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
 
-  const menuItems: SheetMenuItem[] = [
-    {
-      key: 'settings',
-      label: 'Settings',
-      icon: 'settings',
-      onPress: () => {
-        setMenuOpen(false)
-        setSettingsOpen(true)
-      },
+  // From the notification center or a tapped notification: straight to the
+  // channel's chat, with everything on top of it closed.
+  const openChannel = useCallback(
+    (login: string) => {
+      if (!channels.some((channel) => channel.login === login)) return
+      setActiveChannel(login)
+      setNotificationsOpen(false)
+      setSettingsOpen(false)
+      setSheetLogin(null)
+      setMenu(null)
+      closeSidebar()
     },
-    {
-      key: 'sign-out',
-      label: 'Sign out',
-      icon: 'logout',
-      destructive: true,
-      onPress: () => {
-        setMenuOpen(false)
-        Alert.alert('Sign out?', 'Your channels stay saved on this device.', [
-          { text: 'Cancel', style: 'cancel' },
-          { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
-        ])
-      },
-    },
-  ]
+    [channels, closeSidebar, setActiveChannel]
+  )
+  useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
   const railStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: interpolate(progress.get(), [0, 1], [-SIDEBAR_RAIL_WIDTH * 0.35, 0]) }],
@@ -221,9 +214,13 @@ export function AppChrome({ children }: PropsWithChildren) {
       <TopBar
         channel={activeChannel}
         progress={progress}
+        sidebarOpen={sidebarOpen}
+        hasPings={hasPings}
+        notificationCount={notificationCount}
         onToggleSidebar={toggleSidebar}
         onChannelPress={handleChannelPress}
-        onMenuPress={handleMenuPress}
+        onNotificationsPress={openNotifications}
+        onSettingsPress={openSettings}
       />
 
       <View style={styles.body}>
@@ -274,26 +271,11 @@ export function AppChrome({ children }: PropsWithChildren) {
 
       <AddChannelModal visible={addOpen} onClose={() => setAddOpen(false)} onAdded={closeSidebar} />
 
-      <Sheet visible={menuOpen} onClose={() => setMenuOpen(false)}>
-        {account ? (
-          <View style={styles.account}>
-            <ChannelAvatar login={account.login} uri={account.profileImageUrl} size={40} />
-            <View style={styles.accountText}>
-              <Text style={[styles.accountName, { color: colors.text }]} numberOfLines={1}>
-                {account.displayName}
-              </Text>
-              <Text style={[styles.accountLogin, { color: colors.textSecondary }]} numberOfLines={1}>
-                Signed in as @{account.login}
-              </Text>
-            </View>
-          </View>
-        ) : null}
-        <SheetMenu items={menuItems} />
-      </Sheet>
-
       <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} />
 
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
+
+      <NotificationCenterScreen visible={notificationsOpen} onClose={closeNotifications} onNavigate={openChannel} />
 
       <SettingsScreen visible={settingsOpen} onClose={closeSettings} />
     </GestureHandlerRootView>
@@ -325,23 +307,5 @@ const styles = StyleSheet.create({
   },
   content: {
     flex: 1,
-  },
-  account: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three - 4,
-    paddingHorizontal: Spacing.four - 4,
-    paddingBottom: Spacing.three - 4,
-  },
-  accountText: {
-    flex: 1,
-  },
-  accountName: {
-    fontSize: 16,
-    fontFamily: Fonts.semiBold,
-  },
-  accountLogin: {
-    fontSize: 13,
-    fontFamily: Fonts.regular,
   },
 })
