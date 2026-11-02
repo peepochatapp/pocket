@@ -114,6 +114,7 @@ function ThreadBody({ seed, channelLogin, ...handlers }: Handlers & { seed: Repl
 
 function ThreadRoot({ thread, index, ...handlers }: Handlers & { thread: ReplyThread; index: number }) {
   const { colors, selectedId, onSelect, onUserPress } = handlers
+  const { fonts } = useChatDisplay()
   if (thread.rootRow) return <ThreadMessage row={thread.rootRow} threadId={thread.threadId} index={index} {...handlers} />
 
   const snapshot = thread.rootSnapshot
@@ -149,7 +150,7 @@ function ThreadRoot({ thread, index, ...handlers }: Handlers & { thread: ReplyTh
           onPress={() => onUserPress(userTargetFromLogin(snapshot.userName, snapshot.displayName))}
         />
       }>
-      <Text style={[styles.body, { color: colors.chatMessage }]}>{snapshot.text}</Text>
+      <Text style={[styles.body, fonts.regular, { color: colors.chatMessage }]}>{snapshot.text}</Text>
     </MessageShell>
   )
 }
@@ -184,7 +185,7 @@ function ThreadMessage({
       header={
         <>
           {timestamp ? <Text style={[styles.meta, { color: colors.chatTimestamp }]}>{timestamp}</Text> : null}
-          <Text style={styles.nameLine} numberOfLines={1}>
+          <Text style={[styles.nameLine, display.fonts.regular]} numberOfLines={1}>
             {badgeList(row, display, colors)}
             <Name
               userName={message.userName}
@@ -202,15 +203,18 @@ function ThreadMessage({
         </>
       }>
       {row.deleted ? (
-        <Text style={[styles.body, styles.deleted, { color: colors.textSecondary }]}>Message deleted</Text>
+        <Text style={[styles.body, display.fonts.regular, styles.deleted, { color: colors.textSecondary }]}>
+          Message deleted
+        </Text>
       ) : (
         <Text
           style={[
             styles.body,
+            display.fonts.regular,
             { color: message.flags.isAction ? nameColor : colors.chatMessage },
             message.flags.isAction && styles.italic,
           ]}>
-          {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+          {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
         </Text>
       )}
     </MessageShell>
@@ -234,7 +238,7 @@ function Name({
   const name = display.nicknames.get(userName.toLowerCase()) ?? displayName
   return (
     <Text
-      style={[styles.name, { color: readableUsernameColor(color, userName, colors.chatBackground) }]}
+      style={[styles.name, display.fonts.semiBold, { color: readableUsernameColor(color, userName, colors.chatBackground) }]}
       onPress={onPress}
       suppressHighlighting>
       {name}
@@ -338,11 +342,9 @@ const styles = StyleSheet.create({
   nameLine: {
     flexShrink: 1,
     fontSize: 14,
-    fontFamily: Fonts.regular,
   },
   name: {
     fontSize: 14,
-    fontFamily: Fonts.semiBold,
   },
   meta: {
     fontSize: 12,
@@ -355,7 +357,6 @@ const styles = StyleSheet.create({
   // No fixed lineHeight: lines holding an emote grow to fit it, like in chat.
   body: {
     fontSize: 15,
-    fontFamily: Fonts.regular,
   },
   italic: {
     fontStyle: 'italic',

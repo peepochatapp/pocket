@@ -1,0 +1,15 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'lol.rcw.peepochat'
+version = '0.1.0'
+
+android {
+  namespace "lol.rcw.peepochat.systemfonts"
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+  }
+}

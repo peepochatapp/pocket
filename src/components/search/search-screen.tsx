@@ -667,14 +667,14 @@ const SearchResultRow = memo(function SearchResultRow({
       </View>
       <Text
         style={[
-          styles.resultMessage,
+          display.fonts.regular,
           { fontSize: display.fontSize, color: isAction ? nameColor : colors.chatMessage },
           isAction && styles.italic,
           row.deleted && styles.deleted,
         ]}>
         {badgeList(row, display, colors)}
         <Text
-          style={[styles.resultName, { color: nameColor }]}
+          style={[display.fonts.bold, { color: nameColor }]}
           onPress={() => userPress(userTargetFromMessage(message))}
           suppressHighlighting>
           {highlightText(name, highlight)}
@@ -685,6 +685,7 @@ const SearchResultRow = memo(function SearchResultRow({
             onUserPress: userPress,
             onEmotePress,
             highlight,
+            fonts: display.fonts,
           })}
         </Text>
       </Text>
@@ -896,12 +897,6 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: Fonts.regular,
     fontVariant: ['tabular-nums'],
-  },
-  resultMessage: {
-    fontFamily: Fonts.regular,
-  },
-  resultName: {
-    fontFamily: Fonts.bold,
   },
   italic: {
     fontStyle: 'italic',

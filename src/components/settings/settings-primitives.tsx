@@ -1,12 +1,12 @@
 import { Image } from 'expo-image'
 import { Children, Fragment, isValidElement, useState, type ReactNode } from 'react'
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native'
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type TextStyle } from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Slider } from '@/components/ui/slider'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -175,7 +175,13 @@ export function SettingsSwitchRow({
   )
 }
 
-export type SelectOption<T extends string> = { value: T; label: string; description?: string }
+export type SelectOption<T extends string> = {
+  value: T
+  label: string
+  description?: string
+  /** E.g. drawing a font's name in that font. */
+  labelStyle?: StyleProp<TextStyle>
+}
 
 /** Shows the current choice; tapping opens a sheet of options. */
 export function SettingsSelectRow<T extends string>({
@@ -223,33 +229,35 @@ export function SettingsSelectRow<T extends string>({
 
       <Sheet visible={open} onClose={() => setOpen(false)}>
         <Text style={[styles.sheetTitle, { color: colors.text }]}>{label.title}</Text>
-        <View style={styles.sheetList}>
-          {options.map((option) => {
-            const selected = option.value === value
-            return (
-              <Pressable
-                key={option.value}
-                onPress={() => {
-                  setOpen(false)
-                  if (!selected) onChange(option.value)
-                }}
-                accessibilityRole="radio"
-                accessibilityState={{ selected }}
-                android_ripple={{ color: colors.backgroundSelected }}
-                style={({ pressed }) => [styles.option, pressed && { backgroundColor: colors.backgroundElement }]}>
-                <View style={styles.rowText}>
-                  <Text style={[styles.rowTitle, { color: colors.text }]}>{option.label}</Text>
-                  {option.description ? (
-                    <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
-                      {option.description}
-                    </Text>
-                  ) : null}
-                </View>
-                {selected ? <Icon name="check" size={20} color={colors.text} /> : null}
-              </Pressable>
-            )
-          })}
-        </View>
+        <SheetScrollable>
+          <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetList} bounces={false}>
+            {options.map((option) => {
+              const selected = option.value === value
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => {
+                    setOpen(false)
+                    if (!selected) onChange(option.value)
+                  }}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  android_ripple={{ color: colors.backgroundSelected }}
+                  style={({ pressed }) => [styles.option, pressed && { backgroundColor: colors.backgroundElement }]}>
+                  <View style={styles.rowText}>
+                    <Text style={[styles.rowTitle, option.labelStyle, { color: colors.text }]}>{option.label}</Text>
+                    {option.description ? (
+                      <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+                        {option.description}
+                      </Text>
+                    ) : null}
+                  </View>
+                  {selected ? <Icon name="check" size={20} color={colors.text} /> : null}
+                </Pressable>
+              )
+            })}
+          </ScrollView>
+        </SheetScrollable>
       </Sheet>
     </>
   )
@@ -528,6 +536,9 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.semiBold,
     paddingHorizontal: Spacing.four - 4,
     paddingBottom: Spacing.two,
+  },
+  sheetScroll: {
+    flexShrink: 1,
   },
   sheetList: {
     paddingHorizontal: Spacing.two,
