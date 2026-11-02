@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ChatModesSheet } from '@/components/chat/chat-modes-sheet'
 import { useComposerOverlay, type ComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { ComposerNoticeBanner } from '@/components/chat/composer-notice'
+import { ReplyCard } from '@/components/chat/reply-card'
 import {
   CommandSuggestions,
   EmoteSuggestionList,
@@ -29,6 +30,7 @@ import {
   replaceRange,
   type TextRange,
 } from '@/lib/chat/completion'
+import type { ReplyTarget } from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 
@@ -38,11 +40,7 @@ const CONTROL_HEIGHT = 42
 // How long a sent message can still be bounced back into the composer.
 const RESTORE_WINDOW_MS = 8_000
 
-export type ComposerReply = {
-  messageId: string
-  displayName: string
-  text: string
-}
+export type ComposerReply = ReplyTarget
 
 export type ChatComposerHandle = {
   insert: (text: string) => void
@@ -57,6 +55,8 @@ type Props = {
   onCancelReply: () => void
   /** Twitch refused a reply, so put it back. */
   onRestoreReply: (reply: ComposerReply) => void
+  /** Tapping the reply bar shows the thread it's in. */
+  onOpenThread: (reply: ComposerReply) => void
   /** A message or command went through. */
   onSent: () => void
   onOpenEmotes: () => void
@@ -92,6 +92,7 @@ export function ChatComposer({
   reply,
   onCancelReply,
   onRestoreReply,
+  onOpenThread,
   onSent,
   onOpenEmotes,
   onOpenUserCard,
@@ -398,20 +399,11 @@ export function ChatComposer({
       ) : null}
 
       {reply ? (
-        <View style={styles.replyBar}>
-          <Icon name="reply" size={14} color={colors.textSecondary} />
-          <Text style={[styles.replyText, { color: colors.textSecondary }]} numberOfLines={1}>
-            Replying to <Text style={[styles.replyName, { color: colors.text }]}>@{reply.displayName}</Text>
-            : {reply.text}
-          </Text>
-          <Pressable
-            onPress={onCancelReply}
-            hitSlop={10}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel reply">
-            <Icon name="close" size={16} color={colors.textSecondary} />
-          </Pressable>
-        </View>
+        <ReplyCard
+          reply={reply}
+          onOpenThread={() => onOpenThread(reply)}
+          onCancel={onCancelReply}
+        />
       ) : null}
 
       <View style={styles.row}>
@@ -505,20 +497,6 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: Spacing.two,
-  },
-  replyBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingHorizontal: Spacing.one,
-  },
-  replyText: {
-    flex: 1,
-    fontSize: 12,
-    fontFamily: Fonts.regular,
-  },
-  replyName: {
-    fontFamily: Fonts.semiBold,
   },
   row: {
     flexDirection: 'row',
