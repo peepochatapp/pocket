@@ -1,0 +1,106 @@
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+
+import { Icon } from '@/components/ui/icon'
+import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { useTheme } from '@/hooks/use-theme'
+import type { ReplyTarget } from '@/lib/chat/reply-threads'
+import { readableUsernameColor } from '@/lib/chat/username-color'
+
+type Props = {
+  reply: ReplyTarget
+  onOpenThread: () => void
+  onCancel: () => void
+}
+
+/** The message being replied to, above the composer. Tap it to see the thread. */
+export function ReplyCard({ reply, onOpenThread, onCancel }: Props) {
+  const colors = useTheme()
+  const nameColor = readableUsernameColor(reply.color, reply.userName, colors.chatBackground)
+
+  return (
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+      <Pressable
+        onPress={onOpenThread}
+        accessibilityRole="button"
+        accessibilityLabel={`Replying to ${reply.displayName}. View thread`}
+        style={({ pressed }) => [styles.target, pressed && { backgroundColor: colors.backgroundSelected }]}>
+        <View style={styles.text}>
+          <Text style={[styles.label, { color: colors.textSecondary }]} numberOfLines={1}>
+            Replying to <Text style={[styles.name, { color: nameColor }]}>{reply.displayName}</Text>
+          </Text>
+          <Text style={[styles.quote, { color: colors.text }]} numberOfLines={1}>
+            {reply.text}
+          </Text>
+          <Text style={[styles.link, { color: colors.chatLink }]}>
+            Tap to view full thread
+          </Text>
+        </View>
+      </Pressable>
+      <Pressable
+        onPress={onCancel}
+        accessibilityRole="button"
+        accessibilityLabel="Cancel reply"
+        style={styles.cancel}>
+        {({ pressed }) => (
+          <View
+            style={[
+              styles.cancelCircle,
+              { backgroundColor: pressed ? colors.chromeButtonBorder : colors.backgroundSelected },
+            ]}>
+            <Icon name="close" size={18} color={colors.text} />
+          </View>
+        )}
+      </Pressable>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  target: {
+    flex: 1,
+    flexDirection: 'row',
+    alignSelf: 'stretch',
+    paddingVertical: Spacing.two,
+    paddingLeft: Spacing.three - 4,
+  },
+  text: {
+    flex: 1,
+    gap: 1,
+  },
+  label: {
+    fontSize: 12,
+    fontFamily: Fonts.medium,
+  },
+  name: {
+    fontFamily: Fonts.semiBold,
+  },
+  quote: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontFamily: Fonts.regular,
+  },
+  link: {
+    fontSize: 12,
+    fontFamily: Fonts.semiBold,
+  },
+  cancel: {
+    width: 52,
+    alignSelf: 'stretch',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+})

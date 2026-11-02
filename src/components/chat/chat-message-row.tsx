@@ -23,6 +23,8 @@ import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch
 export type ChatPressHandlers = {
   onUserPress?: (target: UserCardTarget) => void
   onEmotePress?: (emote: EmoteEntry) => void
+  /** Tapping a reply's "Replying to" line opens its thread. */
+  onReplyPress?: (row: ChatMessageRow) => void
 }
 
 type RowProps = ChatPressHandlers & {
@@ -213,7 +215,7 @@ function SourceBadge({ source, size, colors }: { source: SourceChannel; size: nu
 }
 
 /** Source channel, Twitch badges, then the OwO+ badge, in Peepochat's order. */
-function badgeList(
+export function badgeList(
   parts: { badges: ChatMessageRow['badges']; source?: SourceChannel | null; memberBadge?: ChatMessageRow['memberBadge'] },
   display: ChatDisplay,
   colors: ThemeColors
@@ -271,12 +273,61 @@ function GifImage({
   )
 }
 
+/** "Replying to @name: text" above a reply. Tapping it opens the thread when that's wired up. */
+function ReplyHeader({
+  reply,
+  colors,
+  onPress,
+  onLongPress,
+  onUserPress,
+}: {
+  reply: NonNullable<ChatMessageRow['message']['reply']>
+  colors: ThemeColors
+  onPress?: () => void
+  onLongPress?: () => void
+  onUserPress?: (target: UserCardTarget) => void
+}) {
+  const content = (
+    <>
+      <Icon name="reply" size={13} color={colors.chatTimestamp} />
+      <Text style={[styles.replyText, { color: colors.chatTimestamp }]} numberOfLines={1}>
+        Replying to{' '}
+        <Text
+          style={styles.replyName}
+          // With a thread to open, the whole line opens it; the user card is a tap away in there.
+          onPress={
+            !onPress && onUserPress
+              ? () => onUserPress(userTargetFromLogin(reply.parentUserName, reply.parentDisplayName))
+              : undefined
+          }
+          suppressHighlighting>
+          @{reply.parentDisplayName}
+        </Text>
+        : {reply.parentBody}
+      </Text>
+    </>
+  )
+  if (!onPress) return <View style={styles.reply}>{content}</View>
+  return (
+    <Pressable
+      onPress={onPress}
+      onLongPress={onLongPress}
+      hitSlop={{ top: 4, bottom: 2 }}
+      accessibilityRole="button"
+      accessibilityLabel={`Open reply thread from ${reply.parentDisplayName}`}
+      style={({ pressed }) => [styles.reply, pressed && styles.replyPressed]}>
+      {content}
+    </Pressable>
+  )
+}
+
 function MessageRow({
   row,
   colors,
   onLongPress,
   onUserPress,
   onEmotePress,
+  onReplyPress,
 }: RowProps & { row: ChatMessageRow }) {
   const { message } = row
   const display = useChatDisplay()
@@ -293,27 +344,13 @@ function MessageRow({
   let content: ReactNode = (
     <>
       {message.reply ? (
-        <View style={styles.reply}>
-          <Icon name="reply" size={13} color={colors.chatTimestamp} />
-          <Text style={[styles.replyText, { color: colors.chatTimestamp }]} numberOfLines={1}>
-            Replying to{' '}
-            <Text
-              style={styles.replyName}
-              onPress={
-                onUserPress && message.reply
-                  ? () =>
-                      onUserPress(
-                        userTargetFromLogin(message.reply!.parentUserName, message.reply!.parentDisplayName)
-                      )
-                  : undefined
-              }
-              suppressHighlighting>
-              @{message.reply.parentDisplayName}
-            </Text>
-            :{' '}
-            {message.reply.parentBody}
-          </Text>
-        </View>
+        <ReplyHeader
+          reply={message.reply}
+          colors={colors}
+          onPress={onReplyPress ? () => onReplyPress(row) : undefined}
+          onLongPress={longPress}
+          onUserPress={onUserPress}
+        />
       ) : null}
       <Text
         style={[
@@ -737,6 +774,7 @@ export const ChatRowView = memo(function ChatRowView({
   onAutomodPress,
   onUserPress,
   onEmotePress,
+  onReplyPress,
 }: RowProps) {
   switch (row.kind) {
     case 'chat':
@@ -747,6 +785,7 @@ export const ChatRowView = memo(function ChatRowView({
           onLongPress={onLongPress}
           onUserPress={onUserPress}
           onEmotePress={onEmotePress}
+          onReplyPress={onReplyPress}
         />
       )
     case 'automod':
@@ -802,10 +841,14 @@ const styles = StyleSheet.create({
     gap: 4,
     marginBottom: 1,
   },
+  replyPressed: {
+    opacity: 0.6,
+  },
   replyText: {
     flexShrink: 1,
     fontSize: 12,
     lineHeight: 16,
+    fontFamily: Fonts.regular,
   },
   replyName: {
     fontFamily: Fonts.semiBold,

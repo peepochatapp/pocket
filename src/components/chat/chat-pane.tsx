@@ -27,6 +27,7 @@ import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/co
 import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet'
+import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -34,6 +35,7 @@ import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import type { ChatAutomodRow, ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
 import { hasScope } from '@/lib/chat/moderation'
+import { replyTargetFromMessage, replyTargetFromReply, type ReplyTarget } from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 
@@ -56,6 +58,7 @@ function ChatMessages({
   onAutomodPress,
   onUserPress,
   onEmotePress,
+  onReplyPress,
 }: ChatPressHandlers & {
   channelLogin: string
   colors: ThemeColors
@@ -107,9 +110,10 @@ function ChatMessages({
         onAutomodPress={onAutomodPress}
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
+        onReplyPress={onReplyPress}
       />
     ),
-    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress]
+    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress]
   )
 
   return (
@@ -209,7 +213,8 @@ function useKeyboardPadding() {
 
 export function ChatPane({ channelLogin, canSend }: Props) {
   const colors = useTheme()
-  const { account } = usePeepochat()
+  const { account, config } = usePeepochat()
+  const canReply = canSend && config.chat.messageQuickActions.replyEnabled
   const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
   const keyboardPadding = useKeyboardPadding()
   const composerRef = useRef<ChatComposerHandle>(null)
@@ -220,6 +225,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
   const [automodId, setAutomodId] = useState<string | null>(null)
+  const [thread, setThread] = useState<ReplyTarget | null>(null)
   const [replyChannel, setReplyChannel] = useState(channelLogin)
 
   // A reply only makes sense in the channel it was started in.
@@ -229,6 +235,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     setUserCard(null)
     setEmoteCard(null)
     setAutomodId(null)
+    setThread(null)
   }
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
@@ -242,10 +249,34 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     composerRef.current?.insert(`@${displayName}`)
   }, [])
 
-  const handleReply = useCallback((row: ChatMessageRow) => {
-    setSelected(null)
-    setReply({ messageId: row.message.id, displayName: row.message.displayName, text: row.message.text })
+  const startReply = useCallback((target: ReplyTarget) => {
+    setReply(target)
     setTimeout(() => composerRef.current?.focus(), 250)
+  }, [])
+
+  const handleReply = useCallback(
+    (row: ChatMessageRow) => {
+      setSelected(null)
+      startReply(replyTargetFromMessage(row.message))
+    },
+    [startReply]
+  )
+
+  const handleReplyPress = useCallback((row: ChatMessageRow) => {
+    if (row.message.reply) setThread(replyTargetFromReply(row.message.reply))
+  }, [])
+
+  const handleThreadSelect = useCallback(
+    (target: ReplyTarget) => {
+      setThread(null)
+      startReply(target)
+    },
+    [startReply]
+  )
+
+  const handleThreadMention = useCallback((displayName: string) => {
+    setThread(null)
+    composerRef.current?.insert(`@${displayName}`)
   }, [])
 
   const handleMenuMention = useCallback((displayName: string) => {
@@ -276,6 +307,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
           onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
           onUserPress={setUserCard}
           onEmotePress={setEmoteCard}
+          onReplyPress={handleReplyPress}
         />
         <ComposerOverlaySlot overlayRef={overlayRef} />
       </View>
@@ -286,6 +318,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         reply={reply}
         onCancelReply={() => setReply(null)}
         onRestoreReply={setReply}
+        onOpenThread={setThread}
         onSent={() => setReply(null)}
         onOpenEmotes={() => setPickerOpen(true)}
         onOpenUserCard={setUserCard}
@@ -299,6 +332,15 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         onClose={() => setSelected(null)}
         onReply={handleReply}
         onMention={handleMenuMention}
+      />
+
+      <ReplyThreadSheet
+        seed={thread}
+        channelLogin={channelLogin}
+        selectedId={reply?.messageId ?? null}
+        onSelect={canReply ? handleThreadSelect : undefined}
+        onMention={canSend ? handleThreadMention : undefined}
+        onClose={() => setThread(null)}
       />
 
       <UserCardSheet
