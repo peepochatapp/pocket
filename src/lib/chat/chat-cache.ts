@@ -24,8 +24,15 @@ export type ChannelCache = {
 
 // 2: chat messages only. Version 1 also saved system notices, which came back as duplicates.
 const CACHE_VERSION = 2
-// Saved chat older than this isn't worth showing as "where you left off".
+// Saved messages older than this are out of context next to current chat, so
+// they're dropped. Checked per message: the file is re-saved whenever anything
+// changes, so its own save time says nothing about how old the messages are.
 const MAX_AGE_MS = 24 * 60 * 60 * 1000
+
+function isFresh(item: CachedItem, now: number) {
+  const sentAt = Date.parse(item.message.receivedAt)
+  return Number.isFinite(sentAt) && now - sentAt <= MAX_AGE_MS
+}
 
 function cacheDirectory() {
   return new Directory(Paths.document, 'chat-cache')
@@ -50,8 +57,10 @@ export async function loadChannelCaches(): Promise<ChannelCache[]> {
       files.map(async (file) => {
         try {
           const parsed: unknown = JSON.parse(await file.text())
-          if (!isChannelCache(parsed) || Date.now() - parsed.savedAt > MAX_AGE_MS) return null
-          return parsed
+          const now = Date.now()
+          if (!isChannelCache(parsed) || now - parsed.savedAt > MAX_AGE_MS) return null
+          const items = parsed.items.filter((item) => isFresh(item, now))
+          return items.length > 0 ? { ...parsed, items } : null
         } catch {
           return null
         }
