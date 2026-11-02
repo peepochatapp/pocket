@@ -46,6 +46,13 @@ export type TwitchEmote = {
   cheermote?: TwitchCheermoteMeta;
   overlays?: TwitchEmote[];
 };
+/** A Tier 2/3 subscriber GIF, covering `start..end` of the message text. */
+export type TwitchChatGif = {
+  id: string;
+  url: string;
+  start: number;
+  end: number;
+};
 export function getEmoteConsumedEnd(emote: TwitchEmote): number {
   let end = emote.end;
   for (const overlay of emote.overlays ?? []) {
@@ -81,6 +88,12 @@ export type TwitchChatMessage = {
   id: string;
   channel: string;
   roomId: string | null;
+  /**
+   * Shared chat: the room the message was sent in, when that isn't this one.
+   * `badges` are then the sender's badges in that room. Optional because
+   * chat saved by older versions doesn't have it.
+   */
+  sourceRoomId?: string | null;
   userId: string | null;
   userName: string;
   displayName: string;
@@ -90,6 +103,8 @@ export type TwitchChatMessage = {
   badges: TwitchBadge[];
   badgeInfo: TwitchBadge[];
   emotes: TwitchEmote[];
+  /** Optional for the same reason as `sourceRoomId`. */
+  gifs?: TwitchChatGif[];
   reply: TwitchChatReply | null;
   bits: number | null;
   deletedAt: string | null;
@@ -895,44 +910,106 @@ function parsePrivmsg(tagged: IrcTaggedLine): TwitchChatMessage | null {
   if (isAction) {
     messageText = messageText.slice(8, -1);
   }
-  const badges = tags.get("badges") ?? "";
-  const badgeInfo = tags.get("badge-info") ?? "";
-  const parsedBadges = parseBadgesTag(badges);
-  const parsedBadgeInfo = parseBadgesTag(badgeInfo);
+  const roomId = tags.get("room-id") || null;
+  const source = resolveSharedChatSource(tags, roomId);
   const parsedEmotes = parseEmotesTag(tags.get("emotes") ?? "", messageText);
+  const parsedGifs = parseGifsTag(tags.get("gifs") ?? "", messageText);
   const displayName =
     decodeTagValue(tags.get("display-name") || "") || userName;
   const color = tags.get("color") || null;
   const id = tags.get("id") || stableMessageId(channel, userName, messageText);
-  const roomId = tags.get("room-id") || null;
   const userId = tags.get("user-id") || null;
   const reply = parseReplyTag(tags);
   const receivedAt = parseMessageReceivedAt(tags);
+  // In shared chat the mod/sub/vip tags describe this room, but the badges
+  // shown are from the room the message came from, so read roles from those.
+  const fromOtherRoom = Boolean(source.sourceRoomId);
+  const hasBadge = (...sets: string[]) =>
+    source.badges.some((badge) => sets.includes(badge.set));
   return {
     id,
     channel,
     roomId,
+    sourceRoomId: source.sourceRoomId,
     userId,
     userName,
     displayName,
     text: messageText,
     color,
     receivedAt,
-    badges: parsedBadges,
-    badgeInfo: parsedBadgeInfo,
+    badges: source.badges,
+    badgeInfo: source.badgeInfo,
     emotes: parsedEmotes,
+    gifs: parsedGifs,
     reply,
     bits: parseOptionalInt(tags.get("bits")),
     deletedAt: null,
     flags: {
-      isBroadcaster: badges.includes("broadcaster/"),
-      isModerator: tags.get("mod") === "1",
-      isSubscriber: tags.get("subscriber") === "1",
-      isVip: tags.has("vip"),
+      isBroadcaster: hasBadge("broadcaster"),
+      isModerator: fromOtherRoom ? hasBadge("moderator") : tags.get("mod") === "1",
+      isSubscriber: fromOtherRoom
+        ? hasBadge("subscriber", "founder")
+        : tags.get("subscriber") === "1",
+      isVip: fromOtherRoom ? hasBadge("vip") : tags.has("vip"),
       isFirst: tags.get("first-msg") === "1",
       isAction,
     },
   };
+}
+/**
+ * Shared chat sends each message to every room in the session, tagged with
+ * the room it came from and the sender's badges there.
+ */
+function resolveSharedChatSource(
+  tags: Map<string, string>,
+  roomId: string | null,
+): {
+  sourceRoomId: string | null;
+  badges: TwitchBadge[];
+  badgeInfo: TwitchBadge[];
+} {
+  const currentRoomId = roomId?.trim() ?? "";
+  const sourceRoomId = (tags.get("source-room-id") ?? "").trim();
+  const badges = parseBadgesTag(tags.get("badges") ?? "");
+  const badgeInfo = parseBadgesTag(tags.get("badge-info") ?? "");
+  if (!sourceRoomId || !currentRoomId || sourceRoomId === currentRoomId) {
+    return { sourceRoomId: null, badges, badgeInfo };
+  }
+  const sourceBadges = parseBadgesTag(tags.get("source-badges") ?? "");
+  const sourceBadgeInfo = parseBadgesTag(tags.get("source-badge-info") ?? "");
+  return {
+    sourceRoomId,
+    badges: sourceBadges.length > 0 ? sourceBadges : badges,
+    badgeInfo: sourceBadgeInfo.length > 0 ? sourceBadgeInfo : badgeInfo,
+  };
+}
+function decodeGifsTagValue(raw: string): string {
+  const unescaped = decodeTagValue(raw);
+  if (!/%7[Cc]/.test(unescaped)) return unescaped;
+  try {
+    return decodeURIComponent(unescaped);
+  } catch {
+    return unescaped;
+  }
+}
+/** The `gifs` tag: `start-end|id|url`, comma separated, positions in code points. */
+export function parseGifsTag(raw: string, text: string): TwitchChatGif[] {
+  if (!raw) return [];
+  const gifs: TwitchChatGif[] = [];
+  const pattern = /(\d+)-(\d+)\|([^|,]+)\|(https?:\/\/[^,]*)/g;
+  for (const match of decodeGifsTagValue(raw).matchAll(pattern)) {
+    const parsedStart = Number.parseInt(match[1]!, 10);
+    const parsedEnd = Number.parseInt(match[2]!, 10);
+    const id = match[3]?.trim() ?? "";
+    const url = match[4]?.trim() ?? "";
+    if (!id || !url || !Number.isFinite(parsedStart) || !Number.isFinite(parsedEnd)) {
+      continue;
+    }
+    const range = codePointRangeToUtf16Indices(text, parsedStart, parsedEnd);
+    if (!range) continue;
+    gifs.push({ id, url, start: range.start, end: range.end });
+  }
+  return gifs.sort((a, b) => a.start - b.start);
 }
 function parseClearMsg(tagged: IrcTaggedLine): TwitchClearMsgEvent | null {
   const match = tagged.rest.match(/^:\S+ CLEARMSG #(\S+)(?:\s(.*))?$/);

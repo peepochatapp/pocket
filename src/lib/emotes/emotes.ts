@@ -9,6 +9,8 @@ export type EmoteEntry = {
   /** width / height when the provider tells us; otherwise measured on load. */
   aspect?: number
   zeroWidth?: boolean
+  /** 7TV only: false while the emote isn't approved for listing on 7tv.app. */
+  listed?: boolean
 }
 
 export type EmoteCatalog = Map<string, EmoteEntry>
@@ -131,11 +133,12 @@ async function fetchFfzRoom(roomId: string) {
 
 // ---------- 7TV ----------
 
-type SevenTvEmote = {
+export type SevenTvEmote = {
   id: string
   name: string
   data?: {
     flags?: number
+    listed?: boolean
     host?: {
       url?: string
       files?: { name: string; width?: number; height?: number; format?: string }[]
@@ -143,7 +146,10 @@ type SevenTvEmote = {
   }
 }
 
-function mapSevenTv(emote: SevenTvEmote): EmoteEntry | null {
+type SevenTvEmoteSet = { id?: string; name?: string; emotes?: SevenTvEmote[] }
+
+/** Maps a 7TV emote, from the REST API or an EventAPI push. */
+export function mapSevenTv(emote: SevenTvEmote): EmoteEntry | null {
   const host = emote.data?.host
   if (!host?.url) return null
   const files = host.files ?? []
@@ -159,21 +165,58 @@ function mapSevenTv(emote: SevenTvEmote): EmoteEntry | null {
     url: `https:${host.url}/${file.name}`,
     aspect: file.width && file.height ? file.width / file.height : undefined,
     zeroWidth: ((emote.data?.flags ?? 0) & SEVENTV_ZERO_WIDTH_FLAG) !== 0,
+    listed: emote.data?.listed,
   }
 }
 
 async function fetchSevenTvGlobal() {
-  const payload = await fetchJson<{ emotes?: SevenTvEmote[] }>(
-    'https://7tv.io/v3/emote-sets/global'
-  )
+  const payload = await fetchJson<SevenTvEmoteSet>('https://7tv.io/v3/emote-sets/global')
   return compact((payload.emotes ?? []).map(mapSevenTv))
 }
 
+/** Which 7TV emote set and user a Twitch channel uses, for live updates. */
+export type SevenTvBinding = {
+  emoteSetId: string
+  userId: string
+  /** Index of the Twitch connection in the 7TV user's connections. */
+  connectionIndex: number
+}
+
+const sevenTvBindings = new Map<string, SevenTvBinding>()
+
+export function getSevenTvBinding(roomId: string): SevenTvBinding | null {
+  return sevenTvBindings.get(roomId) ?? null
+}
+
 async function fetchSevenTvRoom(roomId: string) {
-  const payload = await fetchJson<{ emote_set?: { emotes?: SevenTvEmote[] } }>(
-    `https://7tv.io/v3/users/twitch/${encodeURIComponent(roomId)}`
-  )
+  const payload = await fetchJson<{
+    emote_set?: SevenTvEmoteSet
+    user?: { id?: string; connections?: { platform?: string }[] }
+  }>(`https://7tv.io/v3/users/twitch/${encodeURIComponent(roomId)}`)
+  const emoteSetId = payload.emote_set?.id?.trim() ?? ''
+  const userId = payload.user?.id?.trim() ?? ''
+  if (emoteSetId || userId) {
+    const connectionIndex = (payload.user?.connections ?? []).findIndex(
+      (connection) => connection.platform === 'TWITCH'
+    )
+    sevenTvBindings.set(roomId, { emoteSetId, userId, connectionIndex: Math.max(connectionIndex, 0) })
+  } else {
+    sevenTvBindings.delete(roomId)
+  }
   return compact((payload.emote_set?.emotes ?? []).map(mapSevenTv))
+}
+
+/** A channel switched 7TV emote sets: fetch the new one and remember it. */
+export async function fetchSevenTvEmoteSet(
+  roomId: string,
+  emoteSetId: string
+): Promise<{ name: string; emotes: EmoteEntry[] }> {
+  const payload = await fetchJson<SevenTvEmoteSet>(
+    `https://7tv.io/v3/emote-sets/${encodeURIComponent(emoteSetId)}`
+  )
+  const binding = sevenTvBindings.get(roomId)
+  if (binding) sevenTvBindings.set(roomId, { ...binding, emoteSetId })
+  return { name: payload.name?.trim() || 'emote set', emotes: compact((payload.emotes ?? []).map(mapSevenTv)) }
 }
 
 // ---------- loading + caching ----------
@@ -219,6 +262,11 @@ export function loadRoomEmotes(roomId: string): Promise<ProviderEmotes> {
     roomEmotes.set(roomId, pending)
   }
   return pending
+}
+
+/** Replace a channel's cached emotes after a live change, so later loads see it. */
+export function setCachedRoomEmotes(roomId: string, emotes: ProviderEmotes) {
+  roomEmotes.set(roomId, Promise.resolve(emotes))
 }
 
 export type EmoteReloadResult = {

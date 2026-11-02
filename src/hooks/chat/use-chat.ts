@@ -26,6 +26,8 @@ export function useChatSession() {
         '7tv': chat.emotes.seventvEnabled,
       },
       zeroWidth: chat.emotes.zeroWidthEmotesEnabled,
+      showUnlisted: chat.emotes.showUnlistedEmotes,
+      liveEmoteUpdates: chat.emotes.liveEmoteUpdatesEnabled,
       mentionPings: highlights.pingOnUsernameMention,
       pingRules: highlights.pings,
     }),
@@ -36,6 +38,8 @@ export function useChatSession() {
       chat.emotes.ffzEnabled,
       chat.emotes.seventvEnabled,
       chat.emotes.zeroWidthEmotesEnabled,
+      chat.emotes.showUnlistedEmotes,
+      chat.emotes.liveEmoteUpdatesEnabled,
       highlights.pingOnUsernameMention,
       highlights.pings,
     ]

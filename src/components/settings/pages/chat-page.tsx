@@ -102,7 +102,6 @@ export function ChatPage() {
           <SettingsSelectRow
             title="GIF messages"
             description="How Tier 2 and Tier 3 subscriber GIFs appear."
-            soon
             value={chat.gifMessageAppearance}
             options={GIF_OPTIONS}
             onChange={(gifMessageAppearance) => updateSettings('chat', { gifMessageAppearance })}

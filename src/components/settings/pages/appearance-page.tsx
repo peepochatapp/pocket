@@ -210,7 +210,6 @@ export function AppearancePage() {
           <SettingsSwitchRow
             title="OwO+ badges"
             description="Awarded by subscribing to my Patreon."
-            soon
             value={chat.badges.owoMemberEnabled}
             onValueChange={(owoMemberEnabled) =>
               updateSettings('chat', (current) => ({ badges: { ...current.badges, owoMemberEnabled } }))

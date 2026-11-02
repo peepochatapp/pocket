@@ -6,6 +6,7 @@ import {
   CHAT_EMOTE_SCALE_DEFAULT,
   CHAT_FONT_SIZE_DEFAULT,
   type DeletedMessagesBehavior,
+  type GifMessageAppearance,
   type MessageTimestampFormat,
 } from '@/lib/peepochat/config'
 
@@ -18,11 +19,18 @@ export type ChatDisplay = {
   emoteSize: number
   badgeSize: number
   twitchBadges: boolean
+  memberBadges: boolean
+  gifAppearance: GifMessageAppearance
+  /** Tallest a subscriber GIF gets; scales with emotes, like Peepochat. */
+  gifHeight: number
   highlightPings: boolean
   deletedMessages: DeletedMessagesBehavior
   /** Login to nickname. */
   nicknames: ReadonlyMap<string, string>
 }
+
+// Peepochat: 140px GIFs next to 28px emotes.
+const GIF_HEIGHT_PER_EMOTE = 5
 
 const DEFAULT_DISPLAY: ChatDisplay = {
   timestampFormat: '24-hour',
@@ -32,6 +40,9 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   emoteSize: ChatMetrics.emoteSize,
   badgeSize: ChatMetrics.badgeSize,
   twitchBadges: true,
+  memberBadges: true,
+  gifAppearance: 'display',
+  gifHeight: GIF_HEIGHT_PER_EMOTE * ChatMetrics.emoteSize,
   highlightPings: true,
   deletedMessages: 'strikethrough',
   nicknames: new Map(),
@@ -48,6 +59,8 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
     [nicknames.entries]
   )
 
+  const emoteSize = Math.round((ChatMetrics.emoteSize * chat.emoteScale) / CHAT_EMOTE_SCALE_DEFAULT)
+
   const value = useMemo<ChatDisplay>(
     () => ({
       timestampFormat: chat.messageTimestampFormat,
@@ -55,9 +68,12 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       separators: chat.messageSeparators,
       fontSize: chat.fontSizePx,
       // Sizes scale from Pocket's defaults, so 100% matches the old look.
-      emoteSize: Math.round((ChatMetrics.emoteSize * chat.emoteScale) / CHAT_EMOTE_SCALE_DEFAULT),
+      emoteSize,
       badgeSize: Math.round((ChatMetrics.badgeSize * chat.fontSizePx) / CHAT_FONT_SIZE_DEFAULT),
       twitchBadges: chat.badges.twitchEnabled,
+      memberBadges: chat.badges.owoMemberEnabled,
+      gifAppearance: chat.gifMessageAppearance,
+      gifHeight: GIF_HEIGHT_PER_EMOTE * emoteSize,
       highlightPings: highlights.highlightPingedMessages,
       deletedMessages: chat.deletedMessagesBehavior,
       nicknames: nicknameMap,
@@ -67,8 +83,10 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       chat.alternatingRowBackgrounds,
       chat.messageSeparators,
       chat.fontSizePx,
-      chat.emoteScale,
+      emoteSize,
       chat.badges.twitchEnabled,
+      chat.badges.owoMemberEnabled,
+      chat.gifMessageAppearance,
       chat.deletedMessagesBehavior,
       highlights.highlightPingedMessages,
       nicknameMap,

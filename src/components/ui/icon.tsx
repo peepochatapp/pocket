@@ -55,6 +55,11 @@ const ICONS = {
   restore: { ios: 'arrow.counterclockwise', android: 'restore', web: 'restore' },
   reset: { ios: 'arrow.uturn.backward', android: 'settings_backup_restore', web: 'settings_backup_restore' },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
+  gift: { ios: 'gift', android: 'redeem', web: 'redeem' },
+  star: { ios: 'star.fill', android: 'star', web: 'star' },
+  megaphone: { ios: 'megaphone', android: 'campaign', web: 'campaign' },
+  shield: { ios: 'shield', android: 'shield', web: 'shield' },
+  firstMessage: { ios: 'text.bubble', android: 'add_comment', web: 'add_comment' },
   chatModes: { ios: 'shield.lefthalf.filled', android: 'swords', web: 'swords' },
 } satisfies Record<string, SymbolViewProps['name']>
 

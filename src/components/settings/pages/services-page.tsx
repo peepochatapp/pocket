@@ -45,7 +45,6 @@ export function ServicesPage() {
             <SettingsSwitchRow
               title="Show unlisted emotes"
               description="Show 7TV emotes that aren't approved for listing on 7tv.app yet."
-              soon
               value={emotes.showUnlistedEmotes}
               onValueChange={(showUnlistedEmotes) => setEmotes({ showUnlistedEmotes })}
             />
@@ -58,7 +57,6 @@ export function ServicesPage() {
             <SettingsSwitchRow
               title="Real-time emote updates"
               description="Apply channel emote changes as they happen, without reloading."
-              soon
               value={emotes.liveEmoteUpdatesEnabled}
               onValueChange={(liveEmoteUpdatesEnabled) => setEmotes({ liveEmoteUpdatesEnabled })}
             />
