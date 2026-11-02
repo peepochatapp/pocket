@@ -1,8 +1,8 @@
 import { Image } from 'expo-image'
 import { memo, useState } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 
-import { useChatDisplay } from '@/components/chat/chat-display'
+import { inlineFit, useChatDisplay } from '@/components/chat/chat-display'
 import { getEmoteAspect, rememberEmoteAspect, type EmoteEntry } from '@/lib/emotes/emotes'
 
 const MAX_ASPECT = 4
@@ -12,20 +12,22 @@ type Props = {
   overlays?: EmoteEntry[] | null
   /** Defaults to the chat's emote size setting. */
   size?: number
+  onPress?: () => void
+  onLongPress?: () => void
 }
 
-// Inline emotes sit on the text baseline; this nudge centers a 28px emote on
-// the line, and scales with the emote.
-const NUDGE_RATIO = 5 / 28
-
 /**
- * Inline emote. Width follows the emote's aspect ratio; when the provider
- * didn't report one, it's measured on first load and remembered app-wide.
+ * Inline emote. It takes a short slot on the text line and draws its full
+ * height past it, so it doesn't make the line taller. Width follows the
+ * emote's aspect ratio; when the provider didn't report one, it's measured on
+ * first load and remembered app-wide.
  */
 export const EmoteImage = memo(function EmoteImage({
   emote,
   overlays,
   size: sizeOverride,
+  onPress,
+  onLongPress,
 }: Props) {
   const display = useChatDisplay()
   const size = sizeOverride ?? display.emoteSize
@@ -37,14 +39,14 @@ export const EmoteImage = memo(function EmoteImage({
     setMeasured({ url: emote.url, aspect })
   }
   const width = Math.round(size * Math.min(aspect, MAX_ASPECT))
+  const { slot, top } = inlineFit(size, display.fontSize)
+  const frame = { position: 'absolute', left: 0, top, width, height: size } as const
 
-  return (
-    <View
-      style={{ width, height: size, transform: [{ translateY: Math.round(size * NUDGE_RATIO) }] }}
-      accessibilityLabel={emote.code}>
+  const images = (
+    <>
       <Image
         source={emote.url}
-        style={{ width, height: size }}
+        style={frame}
         contentFit="contain"
         cachePolicy="memory-disk"
         transition={0}
@@ -62,12 +64,32 @@ export const EmoteImage = memo(function EmoteImage({
         <Image
           key={`${overlay.id}-${index}`}
           source={overlay.url}
-          style={[StyleSheet.absoluteFill, { width, height: size }]}
+          style={frame}
           contentFit="contain"
           cachePolicy="memory-disk"
           transition={0}
         />
       ))}
-    </View>
+    </>
+  )
+
+  if (!onPress) {
+    return (
+      <View style={{ width, height: slot }} accessibilityLabel={emote.code}>
+        {images}
+      </View>
+    )
+  }
+  // The slot is shorter than the emote; stretch the tap area over all of it.
+  return (
+    <Pressable
+      style={{ width, height: slot }}
+      hitSlop={{ top: Math.max(0, -top), bottom: Math.max(0, top + size - slot) }}
+      onPress={onPress}
+      onLongPress={onLongPress}
+      accessibilityRole="button"
+      accessibilityLabel={emote.code}>
+      {images}
+    </Pressable>
   )
 })

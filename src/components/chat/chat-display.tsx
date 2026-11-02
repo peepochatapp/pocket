@@ -24,6 +24,10 @@ export type ChatDisplay = {
   /** The chat font, per weight. Outfit unless the user picked another. */
   fonts: ChatFonts
   emoteSize: number
+  /** Height of every chat text line. */
+  lineHeight: number
+  /** Line height for messages with emotes: the same, unless emotes are scaled up a lot. */
+  emoteLineHeight: number
   badgeSize: number
   twitchBadges: boolean
   memberBadges: boolean
@@ -48,6 +52,8 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   fontSize: ChatMetrics.fontSize,
   fonts: OUTFIT_FONTS,
   emoteSize: ChatMetrics.emoteSize,
+  lineHeight: chatLineHeight(ChatMetrics.fontSize),
+  emoteLineHeight: chatLineHeight(ChatMetrics.fontSize),
   badgeSize: ChatMetrics.badgeSize,
   twitchBadges: true,
   memberBadges: true,
@@ -92,6 +98,8 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       fonts,
       // Sizes scale from Pocket's defaults, so 100% matches the old look.
       emoteSize,
+      lineHeight: chatLineHeight(chat.fontSizePx),
+      emoteLineHeight: emoteLineHeight(emoteSize, chat.fontSizePx),
       badgeSize: Math.round((ChatMetrics.badgeSize * chat.fontSizePx) / CHAT_FONT_SIZE_DEFAULT),
       twitchBadges: chat.badges.twitchEnabled,
       memberBadges: chat.badges.owoMemberEnabled,
@@ -120,6 +128,42 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
   )
 
   return <ChatDisplayContext.Provider value={value}>{children}</ChatDisplayContext.Provider>
+}
+
+// A little roomier than Peepochat's 1.25, which is about Outfit's natural height.
+const LINE_HEIGHT_EM = 1.35
+// Peepochat's line height. Emotes spill past it by up to this much (28px
+// emotes on 14px text) before lines start to grow.
+const PEEPOCHAT_LINE_HEIGHT_EM = 1.25
+const NOMINAL_EMOTE_OVERFLOW = ChatMetrics.emoteSize - ChatMetrics.fontSize * PEEPOCHAT_LINE_HEIGHT_EM
+
+function chatLineHeight(fontSize: number) {
+  return Math.round(fontSize * LINE_HEIGHT_EM)
+}
+
+/**
+ * Peepochat's emote margin cap: past the nominal overflow, lines grow toward
+ * the emote's full height, reaching it at twice the nominal overflow.
+ */
+function emoteLineHeight(emoteSize: number, fontSize: number) {
+  const base = fontSize * PEEPOCHAT_LINE_HEIGHT_EM
+  const overflow = emoteSize - base
+  const t = Math.min(1, Math.max(0, overflow - NOMINAL_EMOTE_OVERFLOW) / NOMINAL_EMOTE_OVERFLOW)
+  return Math.max(chatLineHeight(fontSize), Math.round(base + Math.max(0, overflow) * t))
+}
+
+// An inline view inside <Text> sits on the baseline, and the line grows to
+// hold its full height (with a fixed lineHeight, it shifts the baseline
+// instead). So emotes and badges take a slot shorter than the font's ascent
+// and draw past it, centered on the text, like Peepochat's negative margins.
+// Lines with and without them then come out the same.
+const SLOT_EM = 0.8
+const CENTER_EM = 0.3
+
+/** Where an inline item of `size` goes: the `slot` height it takes on the line, and its `top` within that slot. */
+export function inlineFit(size: number, fontSize: number): { slot: number; top: number } {
+  const slot = Math.round(fontSize * SLOT_EM)
+  return { slot, top: Math.round(slot - fontSize * CENTER_EM - size / 2) }
 }
 
 export function useChatDisplay() {

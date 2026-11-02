@@ -71,7 +71,7 @@ function TypographyPreview() {
   const timestamp = formatTimestamp(new Date().toISOString(), display.timestampFormat)
   return (
     <View style={[styles.preview, { backgroundColor: colors.chatBackground }]}>
-      <Text style={[display.fonts.regular, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+      <Text style={[display.fonts.regular, { fontSize: display.fontSize, lineHeight: display.emoteLineHeight, color: colors.chatMessage }]}>
         {timestamp ? (
           <Text style={{ fontSize: Math.max(9, display.fontSize - 3), color: colors.chatTimestamp }}>
             {timestamp}{' '}
