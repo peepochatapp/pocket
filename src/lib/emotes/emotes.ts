@@ -206,6 +206,11 @@ async function fetchSevenTvRoom(roomId: string) {
   return compact((payload.emote_set?.emotes ?? []).map(mapSevenTv))
 }
 
+/** The channel's current 7TV emotes, fetched fresh. Also updates its binding. */
+export function fetchSevenTvRoomEmotes(roomId: string): Promise<EmoteEntry[]> {
+  return fetchSevenTvRoom(roomId)
+}
+
 /** A channel switched 7TV emote sets: fetch the new one and remember it. */
 export async function fetchSevenTvEmoteSet(
   roomId: string,
@@ -217,6 +222,29 @@ export async function fetchSevenTvEmoteSet(
   const binding = sevenTvBindings.get(roomId)
   if (binding) sevenTvBindings.set(roomId, { ...binding, emoteSetId })
   return { name: payload.name?.trim() || 'emote set', emotes: compact((payload.emotes ?? []).map(mapSevenTv)) }
+}
+
+// ---------- image size ----------
+
+/**
+ * The 1x image instead of the 2x one chat loads: about a quarter of the
+ * pixels, so less memory and data, but softer on most phones.
+ */
+export function smallEmoteUrl(emote: Pick<EmoteEntry, 'provider' | 'url'>): string {
+  switch (emote.provider) {
+    case 'twitch':
+      return emote.url.replace(/\/2\.0$/, '/1.0')
+    case '7tv':
+    case 'bttv':
+      return emote.url.replace(/\/2x\.(\w+)$/, '/1x.$1')
+    case 'ffz':
+      return emote.url.replace(/\/2(\.\w+)?$/, '/1$1')
+  }
+}
+
+/** Twitch badges load at 2x; this is the 1x image. Other URLs are returned as they are. */
+export function smallBadgeUrl(url: string): string {
+  return url.startsWith('https://static-cdn.jtvnw.net/badges/') ? url.replace(/\/2$/, '/1') : url
 }
 
 // ---------- loading + caching ----------

@@ -105,10 +105,30 @@ const appearanceSchema = section({
   dynamicColors: bool(true),
 })
 
+export const KEEP_SCREEN_ON_OPTIONS = ['off', 'chat', 'live'] as const
+export const CHAT_UPDATE_SPEED_OPTIONS = ['smooth', 'balanced', 'battery'] as const
+export const EMOTE_QUALITY_OPTIONS = ['system', 'standard', 'low'] as const
+/** Follow the Android setting, or override it either way. */
+export const SYSTEM_TOGGLE_OPTIONS = ['system', 'on', 'off'] as const
+/** Minutes in the background before 7TV live emote updates pause. */
+export const SEVENTV_PAUSE_OPTIONS = ['never', '1', '5', '15', '60'] as const
+
 /** Pocket-only, and tied to this phone, so restoring a backup keeps the current values. */
 const performanceSchema = section({
   /** Keep chat connected with a foreground service while Pocket is in the background. */
   stayConnectedInBackground: bool(true),
+  keepScreenOn: oneOf(KEEP_SCREEN_ON_OPTIONS, 'off'),
+  /** Off shows the first frame of animated emotes, badges and GIFs. */
+  animateEmotes: bool(true),
+  /** How often new messages are added to the list. */
+  chatUpdateSpeed: oneOf(CHAT_UPDATE_SPEED_OPTIONS, 'smooth'),
+  /** 'system' loads smaller images while Android Data Saver is on. */
+  emoteQuality: oneOf(EMOTE_QUALITY_OPTIONS, 'system'),
+  /** 'system' follows Android's "Remove animations". */
+  reduceMotion: oneOf(SYSTEM_TOGGLE_OPTIONS, 'system'),
+  pauseSevenTvInBackground: oneOf(SEVENTV_PAUSE_OPTIONS, '5'),
+  /** 'system' turns on with Android Battery Saver. */
+  batterySaver: oneOf(SYSTEM_TOGGLE_OPTIONS, 'system'),
 })
 
 // Field names below match Peepochat's config so backups map one-to-one.
@@ -218,6 +238,11 @@ export type ThemePreference = AppearanceConfig['theme']
 export type MessageTimestampFormat = ChatConfig['messageTimestampFormat']
 export type DeletedMessagesBehavior = ChatConfig['deletedMessagesBehavior']
 export type GifMessageAppearance = ChatConfig['gifMessageAppearance']
+export type KeepScreenOn = PerformanceConfig['keepScreenOn']
+export type ChatUpdateSpeed = PerformanceConfig['chatUpdateSpeed']
+export type EmoteQuality = PerformanceConfig['emoteQuality']
+export type SystemToggle = PerformanceConfig['reduceMotion']
+export type SevenTvPause = PerformanceConfig['pauseSevenTvInBackground']
 
 /** The settings sections a user can change, i.e. everything but the session. */
 export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'

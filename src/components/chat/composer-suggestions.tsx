@@ -2,6 +2,7 @@ import { Image } from 'expo-image'
 import { memo, useCallback, useEffect, useRef } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
+import { emoteSource, useChatDisplay } from '@/components/chat/chat-display'
 import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
 import { usageLine, type ChatCommand, type CommandCompletion } from '@/lib/chat/commands/definitions'
 import type { ChatterSuggestion, EmoteSuggestion } from '@/lib/chat/completion'
@@ -131,6 +132,7 @@ const EmoteSuggestionRow = memo(function EmoteSuggestionRow({
   colors: ThemeColors
   onPick: (emote: EmoteSuggestion) => void
 }) {
+  const display = useChatDisplay()
   return (
     <Pressable
       onPress={() => onPick(emote)}
@@ -143,10 +145,11 @@ const EmoteSuggestionRow = memo(function EmoteSuggestionRow({
       ]}>
       <View style={styles.emoteSlot}>
         <Image
-          source={emote.url}
+          source={emoteSource(emote, display)}
           style={{ width: emoteWidth(emote, LIST_EMOTE_SIZE), height: LIST_EMOTE_SIZE }}
           contentFit="contain"
           recyclingKey={emote.url}
+          autoplay={display.animateEmotes}
         />
       </View>
       <Text style={[styles.emoteCode, { color: colors.text }]} numberOfLines={1}>
@@ -230,13 +233,15 @@ const SuggestionChip = memo(function SuggestionChip({
 })
 
 function EmoteChip({ emote, colors }: { emote: EmoteSuggestion; colors: ThemeColors }) {
+  const display = useChatDisplay()
   return (
     <>
       <Image
-        source={emote.url}
+        source={emoteSource(emote, display)}
         style={{ width: emoteWidth(emote, CHIP_EMOTE_SIZE), height: CHIP_EMOTE_SIZE }}
         contentFit="contain"
         recyclingKey={emote.url}
+        autoplay={display.animateEmotes}
       />
       <Text style={[styles.chipText, { color: colors.text }]} numberOfLines={1}>
         {emote.code}

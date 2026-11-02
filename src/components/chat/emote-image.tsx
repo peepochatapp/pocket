@@ -2,7 +2,7 @@ import { Image } from 'expo-image'
 import { memo, useState } from 'react'
 import { Pressable, View } from 'react-native'
 
-import { inlineFit, useChatDisplay } from '@/components/chat/chat-display'
+import { emoteSource, inlineFit, useChatDisplay } from '@/components/chat/chat-display'
 import { getEmoteAspect, rememberEmoteAspect, type EmoteEntry } from '@/lib/emotes/emotes'
 
 const MAX_ASPECT = 4
@@ -45,13 +45,14 @@ export const EmoteImage = memo(function EmoteImage({
   const images = (
     <>
       <Image
-        source={emote.url}
+        source={emoteSource(emote, display)}
         // Chat recycles rows; drop the last emote right away instead of showing it until this one loads.
         recyclingKey={emote.url}
         style={frame}
         contentFit="contain"
         cachePolicy="memory-disk"
         transition={0}
+        autoplay={display.animateEmotes}
         onLoad={
           emote.aspect
             ? undefined
@@ -65,11 +66,12 @@ export const EmoteImage = memo(function EmoteImage({
       {overlays?.map((overlay, index) => (
         <Image
           key={`${overlay.id}-${index}`}
-          source={overlay.url}
+          source={emoteSource(overlay, display)}
           style={frame}
           contentFit="contain"
           cachePolicy="memory-disk"
           transition={0}
+          autoplay={display.animateEmotes}
         />
       ))}
     </>

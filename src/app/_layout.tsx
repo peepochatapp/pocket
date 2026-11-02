@@ -11,6 +11,7 @@ import { KeyboardProvider } from 'react-native-keyboard-controller'
 import { Fonts } from '@/constants/theme'
 import { outfitFontMap } from '@/constants/fonts'
 import { PeepochatProvider, usePeepochat } from '@/context/peepochat-context'
+import { PerformanceProvider } from '@/context/performance-context'
 import { useBackgroundConnection } from '@/hooks/chat/use-background-connection'
 import { useChatSession } from '@/hooks/chat/use-chat'
 import { useNotifications } from '@/hooks/chat/use-notifications'
@@ -121,11 +122,13 @@ export default function RootLayout() {
   return (
     <KeyboardProvider>
       <PeepochatProvider>
-        <ThemeProvider value={navigationTheme}>
-          <SystemChrome />
-          <SplashController fontsReady={fontsReady} />
-          <RootNavigator fontsReady={fontsReady} />
-        </ThemeProvider>
+        <PerformanceProvider>
+          <ThemeProvider value={navigationTheme}>
+            <SystemChrome />
+            <SplashController fontsReady={fontsReady} />
+            <RootNavigator fontsReady={fontsReady} />
+          </ThemeProvider>
+        </PerformanceProvider>
       </PeepochatProvider>
     </KeyboardProvider>
   )

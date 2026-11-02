@@ -10,6 +10,8 @@ export type BackgroundConnectionEvents = {
   onTaskRemoved: () => void
   /** Android stopped the service on its own (e.g. a type time limit). */
   onServiceStopped: (event: { reason: string }) => void
+  /** Android Data Saver was turned on or off. */
+  onDataSaverChanged: (event: { enabled: boolean }) => void
 }
 
 export type BackgroundConnectionStartOptions = {
@@ -41,6 +43,8 @@ declare class BackgroundConnectionModule extends NativeModule<BackgroundConnecti
   /** Clears a channel's ping and live notifications. */
   cancelChannelNotifications?(channelLogin: string): void
   cancelAllChatNotifications?(): void
+  /** Android Data Saver is on and Pocket isn't exempt. Missing in builds made before performance settings. */
+  isDataSaverEnabled?(): boolean
 }
 
 /** Null off Android, or in a build made before the module was added. */

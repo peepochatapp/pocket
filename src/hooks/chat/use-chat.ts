@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
+import { usePerformance } from '@/context/performance-context'
 import { chatStore, type ChatMeta, type ChatRow, type ChatStoreOptions } from '@/lib/chat/chat-store'
+import { CHAT_UPDATE_INTERVAL_MS, sevenTvPauseMs } from '@/lib/performance/performance'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 /**
@@ -14,6 +16,7 @@ import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 export function useChatSession() {
   const { account, channels, activeChannelLogin, config } = usePeepochat()
   const { chat, highlights } = config
+  const { chatUpdateSpeed, pauseSevenTvInBackground } = usePerformance()
   const maxRows = chat.maxLiveMessagesPerChannel
   const signedIn = Boolean(account?.accessToken)
 
@@ -33,6 +36,8 @@ export function useChatSession() {
       pingRules: highlights.pings,
       showSuspiciousActivity: chat.showSuspiciousActivity,
       hideBlockedUsers: chat.hideBlockedUsers,
+      flushIntervalMs: CHAT_UPDATE_INTERVAL_MS[chatUpdateSpeed],
+      sevenTvBackgroundPauseMs: sevenTvPauseMs(pauseSevenTvInBackground),
     }),
     [
       chat.recentMessagesEnabled,
@@ -47,6 +52,8 @@ export function useChatSession() {
       highlights.pings,
       chat.showSuspiciousActivity,
       chat.hideBlockedUsers,
+      chatUpdateSpeed,
+      pauseSevenTvInBackground,
     ]
   )
 

@@ -3,7 +3,13 @@ import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Linking, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 
-import { formatTimestamp, inlineFit, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
+import {
+  badgeSource,
+  formatTimestamp,
+  inlineFit,
+  useChatDisplay,
+  type ChatDisplay,
+} from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
@@ -221,7 +227,14 @@ function InlineIcon({ name, size, fontSize, color }: { name: IconName; size: num
 
 type BadgeSize = { size: number; fontSize: number }
 
-function BadgeImage({ url, title, size, fontSize, round }: BadgeSize & { url: string; title: string; round?: boolean }) {
+function BadgeImage({
+  url,
+  title,
+  size,
+  fontSize,
+  round,
+  autoplay = true,
+}: BadgeSize & { url: string; title: string; round?: boolean; autoplay?: boolean }) {
   const { slot, frame } = inlineSquare(size, fontSize, 4)
   return (
     <View style={slot}>
@@ -231,6 +244,7 @@ function BadgeImage({ url, title, size, fontSize, round }: BadgeSize & { url: st
         style={[frame, round && { borderRadius: size / 2 }]}
         cachePolicy="memory-disk"
         transition={0}
+        autoplay={autoplay}
         accessibilityLabel={title}
       />
     </View>
@@ -264,31 +278,68 @@ export function badgeList(
   if (display.twitchBadges) {
     if (parts.source) nodes.push(<SourceBadge key="source" source={parts.source} {...size} colors={colors} />)
     parts.badges.forEach((badge, index) =>
-      nodes.push(<BadgeImage key={`${badge.url}-${index}`} url={badge.url} title={badge.title} {...size} />)
+      nodes.push(
+        <BadgeImage
+          key={`${badge.url}-${index}`}
+          url={badgeSource(badge.url, display)}
+          title={badge.title}
+          autoplay={display.animateEmotes}
+          {...size}
+        />
+      )
     )
   }
   if (display.memberBadges && parts.memberBadge) {
-    nodes.push(<BadgeImage key="member" url={parts.memberBadge.url} title={parts.memberBadge.title} {...size} />)
+    nodes.push(
+      <BadgeImage
+        key="member"
+        url={parts.memberBadge.url}
+        title={parts.memberBadge.title}
+        autoplay={display.animateEmotes}
+        {...size}
+      />
+    )
   }
   return nodes
 }
 
 /** Subscriber GIFs, each on its own line below the message. */
-function GifImages({ tokens, height, onLongPress }: { tokens: MessageToken[]; height: number; onLongPress?: () => void }) {
+function GifImages({
+  tokens,
+  height,
+  autoplay,
+  onLongPress,
+}: {
+  tokens: MessageToken[]
+  height: number
+  autoplay: boolean
+  onLongPress?: () => void
+}) {
   const gifs = tokens.filter((token) => token.kind === 'gif')
   if (gifs.length === 0) return null
-  return gifs.map((gif, index) => <GifImage key={`${gif.id}-${index}`} url={gif.url} label={gif.text} height={height} onLongPress={onLongPress} />)
+  return gifs.map((gif, index) => (
+    <GifImage
+      key={`${gif.id}-${index}`}
+      url={gif.url}
+      label={gif.text}
+      height={height}
+      autoplay={autoplay}
+      onLongPress={onLongPress}
+    />
+  ))
 }
 
 function GifImage({
   url,
   label,
   height,
+  autoplay,
   onLongPress,
 }: {
   url: string
   label: string
   height: number
+  autoplay: boolean
   onLongPress?: () => void
 }) {
   // Square until it loads; then the real shape, capped to the row's width.
@@ -301,6 +352,7 @@ function GifImage({
         contentFit="contain"
         cachePolicy="memory-disk"
         transition={0}
+        autoplay={autoplay}
         onLoad={(event) => {
           const next = event.source.width / event.source.height
           if (Number.isFinite(next) && next > 0 && Math.abs(next - aspect) > 0.01) setAspect(next)
@@ -433,7 +485,12 @@ function MessageRow({
         )}
       </Text>
       {!hidden && display.gifAppearance === 'display' ? (
-        <GifImages tokens={row.tokens} height={display.gifHeight} onLongPress={longPress} />
+        <GifImages
+          tokens={row.tokens}
+          height={display.gifHeight}
+          autoplay={display.animateEmotes}
+          onLongPress={longPress}
+        />
       ) : null}
     </>
   )
@@ -896,10 +953,16 @@ const JUMP_FADE_MS = 1300
 export const JUMP_HIGHLIGHT_MS = JUMP_HOLD_MS + JUMP_FADE_MS
 
 function JumpFlash({ colors }: { colors: ThemeColors }) {
+  // Reduced motion: no fade. It stays solid until the list removes it.
+  const { reduceMotion } = useChatDisplay()
   const opacity = useSharedValue(1)
   useEffect(() => {
+    if (reduceMotion) {
+      opacity.set(1)
+      return
+    }
     opacity.set(withDelay(JUMP_HOLD_MS, withTiming(0, { duration: JUMP_FADE_MS })))
-  }, [opacity])
+  }, [opacity, reduceMotion])
   const style = useAnimatedStyle(() => ({ opacity: opacity.get() }))
   return (
     <Animated.View

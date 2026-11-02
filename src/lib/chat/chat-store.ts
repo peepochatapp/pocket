@@ -12,6 +12,7 @@ import { devChatLogger } from '@/lib/dev-logger'
 import {
   buildEmoteCatalog,
   fetchSevenTvEmoteSet,
+  fetchSevenTvRoomEmotes,
   getSevenTvBinding,
   loadGlobalEmotes,
   loadRoomEmotes,
@@ -270,6 +271,10 @@ export type ChatStoreOptions = {
   showSuspiciousActivity: boolean
   /** Blocked users can't ping you or mark a channel unread. Their rows are hidden at display time. */
   hideBlockedUsers: boolean
+  /** How long new messages wait before they're added to the list, so they render in batches. */
+  flushIntervalMs: number
+  /** Close the 7TV live update socket after this long in the background. Null keeps it open. */
+  sevenTvBackgroundPauseMs: number | null
 }
 
 const DEFAULT_OPTIONS: ChatStoreOptions = {
@@ -283,6 +288,8 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   pingRules: [],
   showSuspiciousActivity: true,
   hideBlockedUsers: true,
+  flushIntervalMs: 100,
+  sevenTvBackgroundPauseMs: null,
 }
 
 type CompiledPingRule = { id: string; pattern: string; regex: RegExp; notify: boolean }
@@ -301,7 +308,6 @@ function compilePingRules(rules: PingRule[]): CompiledPingRule[] {
 
 type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVip'>
 
-const FLUSH_INTERVAL_MS = 100
 const LIVE_POLL_MS = 60_000
 /** Runs `pump()` while JS timers work; the native service's tick takes over in the background. */
 const PUMP_INTERVAL_MS = 5_000
@@ -437,6 +443,11 @@ function sameStream(a: TwitchLiveStream, b: TwitchLiveStream | undefined) {
     a.title === b.title &&
     a.gameName === b.gameName
   )
+}
+
+function sameEmotes(a: EmoteEntry[], b: EmoteEntry[]) {
+  if (a.length !== b.length) return false
+  return a.every((emote, index) => emote.id === b[index]!.id && emote.code === b[index]!.code && emote.url === b[index]!.url)
 }
 
 function sameMemberBadges(a: Map<string, MemberBadge>, b: Map<string, MemberBadge>) {
@@ -824,7 +835,9 @@ class ChatStore {
     // 2. Make sure the sockets are alive; gaps fill once the reader reconnects.
     this.reconnectIfNecessary()
     if (changed) {
-      this.sevenTv.ensureAlive()
+      // Paused while away: reopen it and fetch what changed meanwhile.
+      if (this.sevenTv.resume()) this.catchUpSevenTv()
+      else this.sevenTv.ensureAlive()
       this.eventSub.resume()
     }
     if (now - this.lastLivePollAt > LIVE_STALE_MS) void this.pollLive()
@@ -864,6 +877,7 @@ class ChatStore {
     if (now - this.lastSaveAt >= (this.foreground ? FOREGROUND_SAVE_MS : BACKGROUND_SAVE_MS)) {
       this.saveCache(false)
     }
+    if (!this.foreground) this.maybePauseSevenTv(now)
     if (this.foreground) {
       const active = this.rooms.get(this.activeChannel)
       if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
@@ -2377,6 +2391,30 @@ class ChatStore {
     room.sevenTvSubscription = null
   }
 
+  /** Long enough in the background: stop listening for 7TV changes until Pocket comes back. */
+  private maybePauseSevenTv(now: number) {
+    const after = this.options.sevenTvBackgroundPauseMs
+    if (after === null || !this.hiddenAt || this.sevenTv.isPaused || now - this.hiddenAt < after) return
+    this.sevenTv.pause()
+    devChatLogger.debug('7tv:pause', { awayMs: now - this.hiddenAt })
+  }
+
+  /** After a pause, refetch each followed channel's 7TV emotes quietly, in case they changed. */
+  private catchUpSevenTv() {
+    for (const room of this.rooms.values()) {
+      const roomId = room.roomId
+      if (!roomId || !room.roomEmotes || !room.sevenTvSubscription) continue
+      void fetchSevenTvRoomEmotes(roomId)
+        .then((emotes) => {
+          if (this.rooms.get(room.login) !== room || room.roomId !== roomId || !room.roomEmotes) return
+          if (!sameEmotes(room.roomEmotes['7tv'], emotes)) this.setSevenTvEmotes(room, emotes)
+          // The channel may have switched sets.
+          this.syncSevenTv(room)
+        })
+        .catch(() => {})
+    }
+  }
+
   /** Swap the room's 7TV emotes and redraw chat, keeping the fetch cache in step. */
   private setSevenTvEmotes(room: Room, seventv: EmoteEntry[]) {
     if (!room.roomEmotes || !room.roomId) return
@@ -2446,7 +2484,7 @@ class ChatStore {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
       this.flushAll()
-    }, FLUSH_INTERVAL_MS)
+    }, this.options.flushIntervalMs)
   }
 
   private flushAll() {

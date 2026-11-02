@@ -1,4 +1,4 @@
-import { useEffect, useState, type ComponentType } from 'react'
+import { useCallback, useEffect, useState, type ComponentType } from 'react'
 import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Easing,
@@ -20,6 +20,7 @@ import { NotificationsPage } from '@/components/settings/pages/notifications-pag
 import { PerformancePage } from '@/components/settings/pages/performance-page'
 import { PingsPage } from '@/components/settings/pages/pings-page'
 import { ServicesPage } from '@/components/settings/pages/services-page'
+import { SettingsNavigationProvider, type SettingsPageId } from '@/components/settings/settings-navigation'
 import {
   PAGE_PADDING,
   SettingsButtonRow,
@@ -33,16 +34,7 @@ import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { useTheme } from '@/hooks/use-theme'
 import { pocketVersion } from '@/lib/peepochat/backup'
 
-type PageId =
-  | 'appearance'
-  | 'chat'
-  | 'services'
-  | 'notifications'
-  | 'pings'
-  | 'nicknames'
-  | 'performance'
-  | 'data'
-  | 'about'
+type PageId = SettingsPageId
 
 const PAGES: Record<PageId, { label: string; title?: string; icon: IconName; component: ComponentType }> = {
   appearance: { label: 'Appearance', icon: 'palette', component: AppearancePage },
@@ -157,24 +149,29 @@ function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
 export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const [page, setPage] = useState<PageId | null>(null)
+  // Pages opened from other pages stack, so back returns to where you were.
+  const [stack, setStack] = useState<PageId[]>([])
   const [wasVisible, setWasVisible] = useState(visible)
+  const page = stack.at(-1) ?? null
+  const openRoot = useCallback((next: PageId) => setStack([next]), [])
+  const push = useCallback((next: PageId) => setStack((current) => [...current, next]), [])
+  const back = useCallback(() => setStack((current) => current.slice(0, -1)), [])
 
   // Always open on the main list.
   if (visible !== wasVisible) {
     setWasVisible(visible)
-    if (visible) setPage(null)
+    if (visible) setStack([])
   }
 
   useEffect(() => {
     if (!visible) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (page) setPage(null)
+      if (page) back()
       else onClose()
       return true
     })
     return () => subscription.remove()
-  }, [onClose, page, visible])
+  }, [back, onClose, page, visible])
 
   if (!visible) return null
 
@@ -191,7 +188,7 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
         <View style={styles.headerRow}>
           {current ? (
             <View style={styles.slot}>
-              <HeaderButton icon="back" label="Back to settings" onPress={() => setPage(null)} />
+              <HeaderButton icon="back" label={stack.length > 1 ? 'Back' : 'Back to settings'} onPress={back} />
             </View>
           ) : (
             <View style={styles.titleInset} />
@@ -206,14 +203,16 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
       </View>
 
       <View style={styles.body}>
-        <RootList onOpen={setPage} />
+        <RootList onOpen={openRoot} />
         {Page ? (
           <Animated.View
             key={page}
             entering={PUSH}
             exiting={POP}
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}>
-            <Page />
+            <SettingsNavigationProvider value={push}>
+              <Page />
+            </SettingsNavigationProvider>
           </Animated.View>
         ) : null}
       </View>
