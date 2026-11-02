@@ -1,6 +1,6 @@
 import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 
 import { CARD_PADDING, PageHeader, StatusNote, type CardStatus } from '@/components/cards/card-parts'
@@ -28,24 +28,53 @@ type Props = {
 
 type Page = 'main' | 'timeout'
 
+type Shown = { row: ChatMessageRow; channelLogin: string }
+
 /** What you can do with a long-pressed message, per the quick action settings. */
-export function MessageActionsSheet({ row, channelLogin, canSend, onClose, onReply, onMention }: Props) {
+export function MessageActionsSheet({ row, channelLogin, ...rest }: Props) {
+  // Keep the last message (and its channel) while the sheet animates out.
+  const [shown, setShown] = useState<Shown | null>(row ? { row, channelLogin } : null)
+  if (row && row !== shown?.row) {
+    setShown({ row, channelLogin })
+  }
+  const handleDismissed = useCallback(() => setShown(null), [])
+  if (!shown) return null
+  return (
+    <MessageActionsBody
+      {...rest}
+      shown={shown}
+      visible={row !== null}
+      onDismissed={handleDismissed}
+    />
+  )
+}
+
+function MessageActionsBody({
+  shown: { row: shown, channelLogin },
+  visible,
+  canSend,
+  onClose,
+  onReply,
+  onMention,
+  onDismissed,
+}: Omit<Props, 'row' | 'channelLogin'> & { shown: Shown; visible: boolean; onDismissed: () => void }) {
   const colors = useTheme()
   const { account, config } = usePeepochat()
   const quickActions = config.chat.messageQuickActions
   const role = useChatMeta().roles[channelLogin] ?? null
-  const [shown, setShown] = useState(row)
   const [page, setPage] = useState<Page>('main')
   const [pending, setPending] = useState(false)
   const [status, setStatus] = useState<CardStatus | null>(null)
+  const [shownRow, setShownRow] = useState(shown)
+  const [wasVisible, setWasVisible] = useState(visible)
 
-  // Keep the last message on screen while the sheet animates out; start fresh for a new one.
-  if (row && row !== shown) {
-    setShown(row)
+  // Start fresh for a new message, and on every reopen.
+  if (shownRow !== shown || (visible && !wasVisible)) {
+    setShownRow(shown)
     setPage('main')
     setStatus(null)
   }
-  if (!shown) return null
+  if (wasVisible !== visible) setWasVisible(visible)
 
   const { message } = shown
   const name = message.displayName || message.userName
@@ -142,7 +171,7 @@ export function MessageActionsSheet({ row, channelLogin, canSend, onClose, onRep
   }
 
   return (
-    <Sheet visible={row !== null} onClose={onClose}>
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed}>
       {page === 'main' ? (
         <>
           <View style={styles.preview}>

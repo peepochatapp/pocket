@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
+  css,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
@@ -84,7 +85,7 @@ function dragFeedback() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
 }
 
-function RailItem({
+const RailItem = memo(function RailItem({
   channel,
   index,
   count,
@@ -107,6 +108,9 @@ function RailItem({
   const top = useSharedValue(index * CHANNEL_STRIDE)
   const lifted = useSharedValue(0)
   const startSlot = useSharedValue(index)
+  // Set only when this tile won the drag. dragLogin is shared, so a second
+  // long press must not take over (or skip) the first tile's cleanup.
+  const dragging = useSharedValue(false)
 
   // Slide into a new slot when it changes (neighbour dragged past, channel
   // added or removed). The dragged icon follows the finger instead.
@@ -128,6 +132,9 @@ function RailItem({
     const pan = Gesture.Pan()
       .activateAfterLongPress(260)
       .onStart(() => {
+        const owner = dragLogin.get()
+        if (owner !== null && owner !== login) return
+        dragging.set(true)
         const slot = slots.get()[login] ?? index
         startSlot.set(slot)
         top.set(slot * CHANNEL_STRIDE)
@@ -137,6 +144,7 @@ function RailItem({
         scheduleOnRN(onDragStart)
       })
       .onUpdate((event) => {
+        if (!dragging.get()) return
         const y = clamp(startSlot.get() * CHANNEL_STRIDE + event.translationY, 0, (count - 1) * CHANNEL_STRIDE)
         top.set(y)
         const current = slots.get()
@@ -154,11 +162,13 @@ function RailItem({
         slots.set(next)
       })
       .onEnd((event) => {
+        if (!dragging.get()) return
         const slot = slots.get()[login]
         if (Math.abs(event.translationY) <= 8 && slot === startSlot.get()) scheduleOnRN(openOptions)
       })
       .onFinalize(() => {
-        if (dragLogin.get() !== login) return
+        if (!dragging.get()) return
+        dragging.set(false)
         const current = slots.get()
         const slot = current[login] ?? startSlot.get()
         top.set(withSpring(slot * CHANNEL_STRIDE, SPRING))
@@ -175,37 +185,19 @@ function RailItem({
       })
 
     return Gesture.Exclusive(pan, tap)
-  }, [count, dragLogin, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, slots, startSlot, top])
+  }, [count, dragLogin, dragging, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, slots, startSlot, top])
 
   const itemStyle = useAnimatedStyle(() => ({
     zIndex: dragLogin.get() === login ? 10 : 0,
     transform: [{ translateY: top.get() }, { scale: 1 + lifted.get() * 0.1 }],
   }))
 
-  // Animate shared values from effects rather than inside the style
-  // updaters: updaters rebuilt on every re-render (each chat message) could
-  // leave a tile stuck looking active.
-  const showDot = unread && !active
-  const pillTarget = active ? PILL_ACTIVE_HEIGHT : showDot ? UNREAD_DOT : 0
-  const pillHeight = useSharedValue(pillTarget)
-  const pillOpacity = useSharedValue(pillTarget > 0 ? 1 : 0)
-  const radius = useSharedValue(active ? Radius.lg : ROUND)
-
-  useEffect(() => {
-    pillHeight.set(withSpring(pillTarget, SPRING))
-    pillOpacity.set(withTiming(pillTarget > 0 ? 1 : 0, { duration: 150 }))
-  }, [pillHeight, pillOpacity, pillTarget])
-
-  useEffect(() => {
-    radius.set(withTiming(active ? Radius.lg : ROUND, { duration: 200 }))
-  }, [active, radius])
-
-  const pillStyle = useAnimatedStyle(() => ({
-    height: Math.max(0, pillHeight.get()),
-    opacity: pillOpacity.get(),
-  }))
-
-  const tileStyle = useAnimatedStyle(() => ({ borderRadius: radius.get() }))
+  // CSS transitions, not shared values: React owns the resting style, so a
+  // re-render can't write an old animated value back and leave a tile
+  // looking active.
+  const pillHeight = active ? PILL_ACTIVE_HEIGHT : unread ? UNREAD_DOT : 0
+  const pillStyle = { height: pillHeight, opacity: pillHeight > 0 ? 1 : 0 }
+  const tileStyle = { borderRadius: active ? Radius.lg : ROUND }
 
   return (
     <GestureDetector gesture={gesture}>
@@ -215,9 +207,9 @@ function RailItem({
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
         accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}>
-        <Animated.View style={[styles.pill, { backgroundColor: colors.sidebarText }, pillStyle]} />
+        <Animated.View style={[styles.pill, transitions.pill, { backgroundColor: colors.sidebarText }, pillStyle]} />
         <View ref={setTile} collapsable={false}>
-          <Animated.View style={[styles.tile, { backgroundColor: colors.backgroundElement }, tileStyle]}>
+          <Animated.View style={[styles.tile, transitions.tile, { backgroundColor: colors.backgroundElement }, tileStyle]}>
             <ChannelAvatar login={login} uri={channel.profileImageUrl} size={CHANNEL_ICON_SIZE} style={styles.square} />
           </Animated.View>
           {mentions > 0 ? (
@@ -234,7 +226,7 @@ function RailItem({
       </Animated.View>
     </GestureDetector>
   )
-}
+})
 
 export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }: Props) {
   const colors = useTheme()
@@ -354,6 +346,7 @@ const styles = StyleSheet.create({
     height: CHANNEL_ICON_SIZE,
     overflow: 'hidden',
   },
+
   square: {
     borderRadius: 0,
   },
@@ -399,5 +392,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.two,
+  },
+})
+
+const transitions = css.create({
+  pill: {
+    transitionProperty: ['height', 'opacity'],
+    transitionDuration: 180,
+    transitionTimingFunction: 'ease-out',
+  },
+  tile: {
+    transitionProperty: 'borderRadius',
+    transitionDuration: 200,
+    transitionTimingFunction: 'ease-out',
   },
 })

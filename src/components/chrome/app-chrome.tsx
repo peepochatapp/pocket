@@ -41,18 +41,44 @@ import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
 
+/** Twitch's users endpoint takes at most 100 logins per request. */
+const PROFILE_BATCH = 100
+const PROFILE_RETRY_MS = 5_000
+const PROFILE_RETRY_MAX_MS = 5 * 60_000
+
 /** Refresh stored names/avatars once per session; streamers change them. */
 function useRefreshChannelProfiles() {
   const { account, channels, updateChannel } = usePeepochat()
   const refreshed = useRef(false)
+  const inFlight = useRef(false)
+  const failures = useRef(0)
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [attempt, setAttempt] = useState(0)
+
+  useEffect(
+    () => () => {
+      if (retryTimer.current) clearTimeout(retryTimer.current)
+    },
+    []
+  )
 
   useEffect(() => {
-    if (refreshed.current || !account || channels.length === 0) return
-    refreshed.current = true
+    if (refreshed.current || inFlight.current || retryTimer.current || !account || channels.length === 0) return
+    inFlight.current = true
     const logins = channels.map((channel) => channel.login)
-    void fetchTwitchUsersByLogin(logins.slice(0, 100), account.accessToken, account.clientId)
-      .then((users) => {
-        for (const user of users) {
+    const batches: string[][] = []
+    for (let i = 0; i < logins.length; i += PROFILE_BATCH) batches.push(logins.slice(i, i + PROFILE_BATCH))
+    void Promise.allSettled(
+      batches.map((batch) => fetchTwitchUsersByLogin(batch, account.accessToken, account.clientId))
+    ).then((results) => {
+      inFlight.current = false
+      let failed = false
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          failed = true
+          continue
+        }
+        for (const user of result.value) {
           const stored = channels.find((channel) => channel.login === user.login)
           if (
             stored &&
@@ -64,9 +90,20 @@ function useRefreshChannelProfiles() {
             })
           }
         }
-      })
-      .catch(() => {})
-  }, [account, channels, updateChannel])
+      }
+      if (!failed) {
+        refreshed.current = true
+        return
+      }
+      // Back off so a dead network or bad token doesn't hammer Twitch.
+      const delay = Math.min(PROFILE_RETRY_MS * 2 ** failures.current, PROFILE_RETRY_MAX_MS)
+      failures.current += 1
+      retryTimer.current = setTimeout(() => {
+        retryTimer.current = null
+        setAttempt((count) => count + 1)
+      }, delay)
+    })
+  }, [account, attempt, channels, updateChannel])
 }
 
 /** Whether someone pinged the user in a channel they aren't looking at. */

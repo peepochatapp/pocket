@@ -28,25 +28,25 @@ const GROUPS: { id: string; label: string; matches: (chatter: ChannelChatter) =>
 
 const NO_CHATTERS: ChannelChatter[] = []
 
-function compare(left: ChannelChatter, right: ChannelChatter, sort: Sort) {
-  if (sort === 'recency' && left.lastSeenAt !== right.lastSeenAt) {
-    return right.lastSeenAt - left.lastSeenAt
+type Sortable = { chatter: ChannelChatter; name: string }
+
+// Plain comparison on a lowercased key; localeCompare is slow on Hermes for big lists.
+function compare(left: Sortable, right: Sortable, sort: Sort) {
+  if (sort === 'recency' && left.chatter.lastSeenAt !== right.chatter.lastSeenAt) {
+    return right.chatter.lastSeenAt - left.chatter.lastSeenAt
   }
-  return left.displayName.localeCompare(right.displayName, undefined, { sensitivity: 'base' })
+  return left.name < right.name ? -1 : left.name > right.name ? 1 : 0
 }
 
 function buildRows(chatters: ChannelChatter[], query: string, sort: Sort): ListRow[] {
   const needle = query.trim().replace(/^@/, '').toLowerCase()
-  const buckets: ChannelChatter[][] = GROUPS.map(() => [])
+  const buckets: Sortable[][] = GROUPS.map(() => [])
   for (const chatter of chatters) {
-    if (
-      needle &&
-      !chatter.login.startsWith(needle) &&
-      !chatter.displayName.toLowerCase().startsWith(needle)
-    ) {
+    const name = chatter.displayName.toLowerCase()
+    if (needle && !chatter.login.startsWith(needle) && !name.startsWith(needle)) {
       continue
     }
-    buckets[GROUPS.findIndex((group) => group.matches(chatter))]!.push(chatter)
+    buckets[GROUPS.findIndex((group) => group.matches(chatter))]!.push({ chatter, name })
   }
 
   const rows: ListRow[] = []
@@ -55,7 +55,7 @@ function buildRows(chatters: ChannelChatter[], query: string, sort: Sort): ListR
     if (members.length === 0) return
     members.sort((left, right) => compare(left, right, sort))
     rows.push({ kind: 'header', key: `header:${group.id}`, label: group.label, count: members.length })
-    for (const chatter of members) rows.push({ kind: 'chatter', key: chatter.login, chatter })
+    for (const { chatter } of members) rows.push({ kind: 'chatter', key: chatter.login, chatter })
   })
   return rows
 }

@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 
 import { CARD_PADDING, CardButton, InfoTile, StatusNote, type CardStatus } from '@/components/cards/card-parts'
@@ -25,7 +25,16 @@ type Props = {
 type Action = 'ALLOW' | 'DENY'
 
 /** Approve or deny a message AutoMod is holding. */
-export function AutomodSheet({ channelLogin, rowId, onClose }: Props) {
+export function AutomodSheet(props: Props) {
+  // Only subscribe to the room while open or animating out.
+  const [mounted, setMounted] = useState(props.rowId !== null)
+  if (props.rowId !== null && !mounted) setMounted(true)
+  const handleDismissed = useCallback(() => setMounted(false), [])
+  if (!mounted) return null
+  return <AutomodBody {...props} onDismissed={handleDismissed} />
+}
+
+function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { onDismissed: () => void }) {
   const colors = useTheme()
   const display = useChatDisplay()
   const { account } = usePeepochat()
@@ -41,6 +50,11 @@ export function AutomodSheet({ channelLogin, rowId, onClose }: Props) {
   if (live && live !== shown) setShown(live)
   if (rowId && shown && shown.id !== rowId && !live) setShown(null)
   if (!rowId && error) setError(null)
+
+  // No sheet was shown, so nothing will report a dismissal.
+  useEffect(() => {
+    if (!rowId && !shown) onDismissed()
+  }, [onDismissed, rowId, shown])
 
   if (!shown) return null
   const { message } = shown
@@ -86,7 +100,7 @@ export function AutomodSheet({ channelLogin, rowId, onClose }: Props) {
         : null
 
   return (
-    <Sheet visible={rowId !== null} onClose={onClose}>
+    <Sheet visible={rowId !== null} onClose={onClose} onDismissed={onDismissed}>
       <View style={styles.body}>
         <View style={styles.header}>
           <View style={[styles.headerIcon, { backgroundColor: colors.backgroundElement }]}>

@@ -1,4 +1,14 @@
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react'
 import {
   BackHandler,
   FlatList,
@@ -178,7 +188,8 @@ export function SearchScreen({
   const parsed = useMemo(() => parseChatSearchQuery(query), [query])
   const hasQuery = isChatSearchQueryActive(parsed)
   const scopeLogins = useMemo(() => resolveSearchChannelLogins(parsed, knownChannels), [knownChannels, parsed])
-  const channelRows = useSearchRows(scopeLogins, visible)
+  // Chat pumps often; let typing and scrolling win over re-running the search.
+  const channelRows = useDeferredValue(useSearchRows(scopeLogins, visible))
 
   const token = useMemo(
     () => getChatSearchTokenAtCursor(remainder, Math.min(cursor, remainder.length)),
@@ -296,7 +307,7 @@ export function SearchScreen({
     ({ item, index }: { item: ChatSearchResult; index: number }) => (
       <SearchResultRow
         result={item}
-        index={index}
+        striped={display.alternatingRows && index % 2 === 1}
         channel={channelInfo.get(item.channel) ?? null}
         colors={colors}
         highlight={highlight}
@@ -305,7 +316,7 @@ export function SearchScreen({
         onEmotePress={setEmoteCard}
       />
     ),
-    [channelInfo, colors, handleJump, handleUserPress, highlight]
+    [channelInfo, colors, display.alternatingRows, handleJump, handleUserPress, highlight]
   )
 
   if (!visible) return null
@@ -345,6 +356,7 @@ export function SearchScreen({
               renderItem={renderItem}
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
+              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
               initialNumToRender={16}
               maxToRenderPerBatch={12}
               windowSize={9}
@@ -604,7 +616,7 @@ function SuggestionContent({ suggestion, colors }: { suggestion: ChatSearchSugge
 /** One result: where and when on top, then the message as it reads in chat. Tap to jump to it. */
 const SearchResultRow = memo(function SearchResultRow({
   result,
-  index,
+  striped,
   channel,
   colors,
   highlight,
@@ -613,7 +625,7 @@ const SearchResultRow = memo(function SearchResultRow({
   onEmotePress,
 }: {
   result: ChatSearchResult
-  index: number
+  striped: boolean
   channel: ChatSearchChannel | null
   colors: ThemeColors
   highlight: TextHighlight | null
@@ -628,7 +640,6 @@ const SearchResultRow = memo(function SearchResultRow({
   const name = display.nicknames.get(message.userName.toLowerCase()) ?? message.displayName
   const time = formatTimestamp(message.receivedAt, display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat)
   const isAction = message.flags.isAction
-  const striped = display.alternatingRows && index % 2 === 1
   const userPress = useCallback(
     (target: UserCardTarget) => onUserPress(target, result.channel),
     [onUserPress, result.channel]

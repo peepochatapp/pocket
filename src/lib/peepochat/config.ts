@@ -243,24 +243,36 @@ export function createPingRuleId() {
 }
 
 export function normalizeConfig(config: AppConfig): AppConfig {
-  const channels = config.twitch.channels
-    .map((channel) => ({
-      ...channel,
-      login: normalizeChannelLogin(channel.login),
-    }))
-    .filter((channel) => channel.login.length > 0)
-
-  const unique = new Map<string, (typeof channels)[number]>()
-  for (const channel of channels) {
-    unique.set(channel.login, channel)
+  // Keep the original objects when nothing changes, so memos downstream hold.
+  const unique = new Map<string, TwitchChannel>()
+  let channelsChanged = false
+  for (const channel of config.twitch.channels) {
+    const login = normalizeChannelLogin(channel.login)
+    if (!login) {
+      channelsChanged = true
+      continue
+    }
+    // Duplicates: the later entry wins but keeps the first one's position.
+    if (unique.has(login)) channelsChanged = true
+    if (login === channel.login) {
+      unique.set(login, channel)
+    } else {
+      channelsChanged = true
+      unique.set(login, { ...channel, login })
+    }
   }
-  const normalizedChannels = [...unique.values()]
+  const normalizedChannels = channelsChanged ? [...unique.values()] : config.twitch.channels
 
   const active = normalizeChannelLogin(config.twitch.activeChannelLogin)
   const activeChannelLogin =
     active && unique.has(active)
       ? active
       : (normalizedChannels[0]?.login ?? '')
+
+  const twitch =
+    channelsChanged || activeChannelLogin !== config.twitch.activeChannelLogin
+      ? { ...config.twitch, channels: normalizedChannels, activeChannelLogin }
+      : config.twitch
 
   // One nickname per user, and no two users sharing a nickname.
   const seenLogins = new Set<string>()
@@ -272,19 +284,18 @@ export function normalizeConfig(config: AppConfig): AppConfig {
     seenNicknames.add(nicknameKey)
     return true
   })
+  const nicknames =
+    nicknameEntries.length === config.nicknames.entries.length
+      ? config.nicknames
+      : { ...config.nicknames, entries: nicknameEntries }
 
-  const chat = config.chat.linkEmoteScaleToFontSize
-    ? { ...config.chat, emoteScale: config.chat.fontSizePx }
-    : config.chat
+  const chat =
+    config.chat.linkEmoteScaleToFontSize && config.chat.emoteScale !== config.chat.fontSizePx
+      ? { ...config.chat, emoteScale: config.chat.fontSizePx }
+      : config.chat
 
-  return {
-    ...config,
-    twitch: {
-      ...config.twitch,
-      channels: normalizedChannels,
-      activeChannelLogin,
-    },
-    chat,
-    nicknames: { entries: nicknameEntries },
+  if (twitch === config.twitch && chat === config.chat && nicknames === config.nicknames) {
+    return config
   }
+  return { ...config, twitch, chat, nicknames }
 }

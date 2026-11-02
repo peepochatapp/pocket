@@ -4,6 +4,7 @@ import {
   TwitchApiError,
 } from '@/lib/twitch/twitch-api'
 import { devChatLogger } from '@/lib/dev-logger'
+import { closeSocket } from '@/lib/net/http'
 
 import { asRecord, asString } from './parse'
 
@@ -65,10 +66,6 @@ function stringRecord(value: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, asString(entry)]))
 }
 
-function sleep(ms: number) {
-  return new Promise<void>((resolve) => setTimeout(resolve, ms))
-}
-
 /**
  * One EventSub WebSocket for every channel, ported from Peepochat. Keepalive
  * checks and reconnects also run from `pump()`, since timers stop while
@@ -80,7 +77,7 @@ export class EventSubClient {
   private desired = new Map<string, EventSubDesiredSubscription>()
   private desiredSignature = ''
   private active = new Map<string, ActiveSubscription>()
-  /** 403s: the user lost the role or scope. Not retried until the wanted set changes. */
+  /** 401s/403s: bad token, or the user lost the role or scope. Not retried until the wanted set or auth changes. */
   private denied = new Set<string>()
   private socket: WebSocket | null = null
   /** The old socket during a session_reconnect, kept until the new one says welcome. */
@@ -97,6 +94,8 @@ export class EventSubClient {
   private syncQueued = false
   private seenIds = new Set<string>()
   private seenOrder: string[] = []
+  /** Retry waits; `pump()` resolves them too, since timers stop in the background. */
+  private waits: { at: number; resolve: () => void }[] = []
 
   constructor(onNotification: (notification: EventSubNotification) => void) {
     this.onNotification = onNotification
@@ -114,6 +113,7 @@ export class EventSubClient {
     }
     // A different user or token: subscriptions made with the old one are useless.
     if (previous && (previous.userId !== auth.userId || previous.accessToken !== auth.accessToken)) {
+      this.denied.clear()
       this.disconnect()
     }
 
@@ -159,6 +159,7 @@ export class EventSubClient {
 
   /** Catches dead sockets and overdue reconnects. */
   pump(now: number) {
+    this.flushWaits(now)
     if (!this.wanted) return
     if (this.reconnectAt && now >= this.reconnectAt) {
       this.clearReconnect()
@@ -171,8 +172,11 @@ export class EventSubClient {
     }
   }
 
+  /** False once every wanted subscription was denied; an idle socket would just get closed by Twitch. */
   private get wanted() {
-    return Boolean(this.auth) && this.desired.size > 0
+    if (!this.auth) return false
+    for (const key of this.desired.keys()) if (!this.denied.has(key)) return true
+    return false
   }
 
   private ensureConnected() {
@@ -197,15 +201,14 @@ export class EventSubClient {
     const isCurrent = () => this.migrating === socket || (generation === this.connectGeneration && this.socket === socket)
 
     socket.onopen = () => {
-      if (!isCurrent()) return
-      this.reconnectAttempt = 0
-      this.lastMessageAt = Date.now()
+      // Backoff resets once a subscription works, not here: Twitch closes sockets with none.
+      if (isCurrent()) this.lastMessageAt = Date.now()
     }
     socket.onmessage = (event) => {
       if (isCurrent()) this.handleFrame(event.data)
     }
     socket.onerror = () => {
-      if (isCurrent()) socket.close()
+      if (isCurrent()) closeSocket(socket)
     }
     socket.onclose = () => {
       if (this.migrating === socket) {
@@ -393,17 +396,24 @@ export class EventSubClient {
           if (stale()) return
           pending.helixId = created.id || null
           pending.status = 'enabled'
+          this.reconnectAttempt = 0
         } catch (error) {
           if (stale()) return
           const status = error instanceof TwitchApiError ? error.status : 0
           // 409: it already exists for this session.
           pending.status = status === 409 ? 'enabled' : 'failed'
-          if (status === 403) this.denied.add(key)
+          if (status === 409) this.reconnectAttempt = 0
+          if (status === 401 || status === 403) this.denied.add(key)
           if (status !== 409) devChatLogger.debug('eventsub:subscribe-failed', { type: desired.type, status })
         }
       }
     }
     await Promise.all(Array.from({ length: Math.min(CREATE_CONCURRENCY, toCreate.length) }, worker))
+    if (stale()) return
+    if (!this.wanted) {
+      devChatLogger.debug('eventsub:all-denied', { count: this.desired.size })
+      this.disconnect()
+    }
   }
 
   private async create(
@@ -427,7 +437,7 @@ export class EventSubClient {
       } catch (error) {
         const rateLimited = error instanceof TwitchApiError && error.status === 429
         if (stale() || !rateLimited || attempt >= CREATE_RETRY_MAX) throw error
-        await sleep(error.retryAfterMs || CREATE_RETRY_FALLBACK_MS * 2 ** attempt)
+        await this.wait(error.retryAfterMs || CREATE_RETRY_FALLBACK_MS * 2 ** attempt)
       }
     }
   }
@@ -452,6 +462,24 @@ export class EventSubClient {
   }
 
   private closeSocket(socket: WebSocket | null) {
-    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000)
+    closeSocket(socket)
+  }
+
+  /** Resolves after `ms`, by timer in the foreground or by `pump()` in the background. */
+  private wait(ms: number) {
+    return new Promise<void>((resolve) => {
+      const entry = { at: Date.now() + ms, resolve: () => {} }
+      const timer = setTimeout(() => entry.resolve(), ms)
+      entry.resolve = () => {
+        clearTimeout(timer)
+        this.waits = this.waits.filter((wait) => wait !== entry)
+        resolve()
+      }
+      this.waits.push(entry)
+    })
+  }
+
+  private flushWaits(now: number) {
+    for (const wait of this.waits) if (now >= wait.at) wait.resolve()
   }
 }

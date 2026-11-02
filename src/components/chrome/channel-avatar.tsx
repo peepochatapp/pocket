@@ -1,4 +1,5 @@
 import { Image } from 'expo-image'
+import { useState } from 'react'
 import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Fonts } from '@/constants/theme'
@@ -10,6 +11,7 @@ export function ChannelAvatar({
   uri,
   size,
   live = false,
+  reserveRing = false,
   style,
 }: {
   login: string
@@ -17,12 +19,16 @@ export function ChannelAvatar({
   size: number
   /** Draws a red ring inside `size`, around a smaller picture. */
   live?: boolean
+  /** Leave room for the ring even when not live, so the picture keeps its size. */
+  reserveRing?: boolean
   /** Applies to the picture's circle, e.g. to change its corner radius. */
   style?: StyleProp<ViewStyle>
 }) {
   const colors = useTheme()
   const ring = size >= 40 ? 3 : 2
-  const inset = live ? ring + (size >= 40 ? 2 : 1.5) : 0
+  // Keyed by uri, so a new picture gets a fresh try.
+  const [failedUri, setFailedUri] = useState<string | null>(null)
+  const inset = live || reserveRing ? ring + (size >= 40 ? 2 : 1.5) : 0
   const inner = size - inset * 2
   // The tree is the same live or not, so the picture never remounts when
   // the ring comes and goes (on Android a remounted image could stay blank).
@@ -41,13 +47,19 @@ export function ChannelAvatar({
           },
           style,
         ]}>
-        {uri ? (
+        {uri && failedUri !== uri ? (
+          // No crossfade: on Android a fade between two channels' pictures
+          // could lose the new request and leave the circle blank. Cached
+          // pictures show at once anyway. Downscaling is off so a size change
+          // doesn't trigger a second request.
           <Image
             source={uri}
+            recyclingKey={uri}
             style={StyleSheet.absoluteFill}
             contentFit="cover"
             cachePolicy="memory-disk"
-            transition={120}
+            allowDownscaling={false}
+            onError={() => setFailedUri(uri)}
           />
         ) : (
           <Text style={[styles.initials, { color: colors.chatLink, fontSize: inner * 0.32 }]}>

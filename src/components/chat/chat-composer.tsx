@@ -1,4 +1,13 @@
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -22,7 +31,7 @@ import { findCommandCompletion, type ChatCommand } from '@/lib/chat/commands/def
 import { canModerateChannel, runChatCommand } from '@/lib/chat/commands/run'
 import {
   applyNicknameMentions,
-  completionEmotes,
+  emoteSearchIndex,
   findChatterSuggestions,
   findEmoteSuggestions,
   findInlineEmoteSuggestions,
@@ -80,6 +89,20 @@ type PendingSend = {
 // Drafts survive channel switches for the whole session.
 const drafts = new Map<string, string>()
 const NO_EMOTES: EmoteEntry[] = []
+// Same emote, same chip object, so unchanged chips skip re-rendering.
+const emoteChips = new WeakMap<EmoteEntry, ChipItem>()
+
+function emoteChip(emote: EmoteEntry): ChipItem {
+  let chip = emoteChips.get(emote)
+  if (!chip) {
+    chip = { kind: 'emote', key: `${emote.provider}:${emote.id}`, emote }
+    emoteChips.set(emote, chip)
+  }
+  return chip
+}
+
+const subscribeUserEmotes = (listener: () => void) => chatStore.subscribeUserEmotes(listener)
+const getUserEmotes = () => chatStore.getUserEmotes()
 
 function endOf(text: string): Selection {
   return { start: text.length, end: text.length }
@@ -108,7 +131,6 @@ export function ChatComposer({
   const [draftChannel, setDraftChannel] = useState(channelLogin)
   const [commandBusy, setCommandBusy] = useState(false)
   const [modesOpen, setModesOpen] = useState(false)
-  const [loadedEmotes, setLoadedEmotes] = useState<{ accountId: string; emotes: EmoteEntry[] } | null>(null)
   const pendingRef = useRef<PendingSend | null>(null)
 
   if (draftChannel !== channelLogin) {
@@ -119,10 +141,11 @@ export function ChatComposer({
     setModesOpen(false)
   }
 
-  const composer = useSyncExternalStore(
-    (listener) => chatStore.subscribeComposer(channelLogin, listener),
-    () => chatStore.getComposerState(channelLogin)
+  const subscribeComposer = useCallback(
+    (listener: () => void) => chatStore.subscribeComposer(channelLogin, listener),
+    [channelLogin]
   )
+  const composer = useSyncExternalStore(subscribeComposer, () => chatStore.getComposerState(channelLogin))
 
   const setDraft = (value: string) => {
     drafts.set(channelLogin, value)
@@ -145,19 +168,10 @@ export function ChatComposer({
     focus: () => inputRef.current?.focus(),
   }))
 
-  // Twitch emotes the user can send, for :completion.
+  // Twitch emotes the user can send, for :completion. They fill in page by page.
   const accountId = account?.id ?? null
-  useEffect(() => {
-    if (!accountId) return
-    let cancelled = false
-    void chatStore.loadUserEmotes().then((emotes) => {
-      if (!cancelled) setLoadedEmotes({ accountId, emotes })
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [accountId])
-  const userEmotes = loadedEmotes && loadedEmotes.accountId === accountId ? loadedEmotes.emotes : NO_EMOTES
+  const loadedEmotes = useSyncExternalStore(subscribeUserEmotes, getUserEmotes)
+  const userEmotes = (accountId && loadedEmotes) || NO_EMOTES
 
   // The channel on screen now, for callbacks that finish after a switch.
   const liveRef = useRef({ channelLogin, onRestoreReply })
@@ -209,11 +223,22 @@ export function ChatComposer({
   const commandCompletion = useMemo(() => findCommandCompletion(draft, cursor), [draft, cursor])
   const word = useMemo(() => getWordAtCursor(draft, cursor), [draft, cursor])
 
-  const catalog = chatStore.getEmoteCatalog(channelLogin)
-  const emotes = useMemo(() => completionEmotes(userEmotes, catalog), [userEmotes, catalog])
+  const subscribeCatalog = useCallback(
+    (listener: () => void) => chatStore.subscribeEmoteCatalog(channelLogin, listener),
+    [channelLogin]
+  )
+  const catalog = useSyncExternalStore(subscribeCatalog, () => chatStore.getEmoteCatalog(channelLogin))
+  const emotes = useMemo(() => emoteSearchIndex(userEmotes, catalog), [userEmotes, catalog])
   const inlineEmotesEnabled = config.chat.inlineEmoteSuggestions
   // Colons are common in command arguments, so slash commands skip emote completion.
   const emoteCompletionAllowed = word !== null && !draft.startsWith('/')
+
+  // Load (or retry) the user's emotes once there's an account, and again when `:` completion starts.
+  const colonActive = emoteCompletionAllowed && word.word.startsWith(':')
+  const needsUserEmotes = accountId !== null && loadedEmotes === null
+  useEffect(() => {
+    if (needsUserEmotes) void chatStore.loadUserEmotes()
+  }, [accountId, colonActive, needsUserEmotes])
 
   // `:query` opens the full list; the send key picks its first row.
   const colonEmotes = useMemo(
@@ -231,11 +256,7 @@ export function ChatComposer({
       )
     }
     if (!inlineEmotesEnabled || !emoteCompletionAllowed) return []
-    return findInlineEmoteSuggestions(word.word, emotes).map((emote) => ({
-      kind: 'emote',
-      key: `${emote.provider}:${emote.id}`,
-      emote,
-    }))
+    return findInlineEmoteSuggestions(word.word, emotes).map(emoteChip)
   }, [channelLogin, emoteCompletionAllowed, emotes, inlineEmotesEnabled, nicknameByLogin, word])
   const chipsPickOnSend = chips[0]?.kind === 'chatter'
 
@@ -416,7 +437,12 @@ export function ChatComposer({
             ref={inputRef}
             value={draft}
             onChangeText={setDraft}
-            onSelectionChange={(event) => setSelection(event.nativeEvent.selection)}
+            onSelectionChange={(event) => {
+              const next = event.nativeEvent.selection
+              setSelection((current) =>
+                current.start === next.start && current.end === next.end ? current : next
+              )
+            }}
             placeholder={placeholder}
             placeholderTextColor={colors.textSecondary}
             editable={enabled && !banned}

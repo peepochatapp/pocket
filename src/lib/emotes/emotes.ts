@@ -1,4 +1,4 @@
-import { getJson } from '@/lib/net/http'
+import { getJson, HttpError } from '@/lib/net/http'
 export type EmoteProvider = 'twitch' | 'bttv' | 'ffz' | '7tv'
 
 export type EmoteEntry = {
@@ -221,15 +221,16 @@ export async function fetchSevenTvEmoteSet(
 
 // ---------- loading + caching ----------
 
-async function settle(task: () => Promise<EmoteEntry[]>) {
+type ProviderResult = { entries: EmoteEntry[]; ok: boolean }
+
+/** A 404 means the channel has no account with that provider, which is a real answer. */
+async function settle(task: () => Promise<EmoteEntry[]>): Promise<ProviderResult> {
   try {
-    return await task()
-  } catch {
-    return []
+    return { entries: await task(), ok: true }
+  } catch (error) {
+    return { entries: [], ok: error instanceof HttpError && error.status === 404 }
   }
 }
-
-type ProviderResult = { entries: EmoteEntry[]; ok: boolean }
 
 async function attempt(task: () => Promise<EmoteEntry[]>, fallback: EmoteEntry[] = []): Promise<ProviderResult> {
   try {
@@ -239,28 +240,45 @@ async function attempt(task: () => Promise<EmoteEntry[]>, fallback: EmoteEntry[]
   }
 }
 
+function combine([seventv, bttv, ffz]: ProviderResult[]) {
+  return {
+    emotes: { '7tv': seventv!.entries, bttv: bttv!.entries, ffz: ffz!.entries } as ProviderEmotes,
+    ok: seventv!.ok && bttv!.ok && ffz!.ok,
+  }
+}
+
+// Cached for the session, but only once every provider answered; a failed load is retried next call.
 let globalEmotes: Promise<ProviderEmotes> | null = null
 const roomEmotes = new Map<string, Promise<ProviderEmotes>>()
 
 export function loadGlobalEmotes(): Promise<ProviderEmotes> {
-  globalEmotes ??= Promise.all([
+  if (globalEmotes) return globalEmotes
+  const pending: Promise<ProviderEmotes> = Promise.all([
     settle(fetchSevenTvGlobal),
     settle(fetchBttvGlobal),
     settle(fetchFfzGlobal),
-  ]).then(([seventv, bttv, ffz]) => ({ '7tv': seventv, bttv, ffz }))
-  return globalEmotes
+  ]).then((results) => {
+    const { emotes, ok } = combine(results)
+    if (!ok && globalEmotes === pending) globalEmotes = null
+    return emotes
+  })
+  globalEmotes = pending
+  return pending
 }
 
 export function loadRoomEmotes(roomId: string): Promise<ProviderEmotes> {
-  let pending = roomEmotes.get(roomId)
-  if (!pending) {
-    pending = Promise.all([
-      settle(() => fetchSevenTvRoom(roomId)),
-      settle(() => fetchBttvRoom(roomId)),
-      settle(() => fetchFfzRoom(roomId)),
-    ]).then(([seventv, bttv, ffz]) => ({ '7tv': seventv, bttv, ffz }))
-    roomEmotes.set(roomId, pending)
-  }
+  const cached = roomEmotes.get(roomId)
+  if (cached) return cached
+  const pending: Promise<ProviderEmotes> = Promise.all([
+    settle(() => fetchSevenTvRoom(roomId)),
+    settle(() => fetchBttvRoom(roomId)),
+    settle(() => fetchFfzRoom(roomId)),
+  ]).then((results) => {
+    const { emotes, ok } = combine(results)
+    if (!ok && roomEmotes.get(roomId) === pending) roomEmotes.delete(roomId)
+    return emotes
+  })
+  roomEmotes.set(roomId, pending)
   return pending
 }
 

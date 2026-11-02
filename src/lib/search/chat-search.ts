@@ -356,10 +356,13 @@ export function searchChatRows(
     }
   }
   if (rowsByChannel.length > 1) {
-    results.sort(
-      (left, right) =>
-        right.row.message.receivedAt.localeCompare(left.row.message.receivedAt) || right.row.seq - left.row.seq
-    )
+    // ISO strings sort as plain strings; localeCompare is slow on Hermes.
+    results.sort((left, right) => {
+      const a = left.row.message.receivedAt
+      const b = right.row.message.receivedAt
+      if (a !== b) return a < b ? 1 : -1
+      return right.row.seq - left.row.seq
+    })
   }
   return results
 }
@@ -380,7 +383,7 @@ export function collectRecentSearchUsers(rowsByChannel: readonly { rows: readonl
       })
     }
   }
-  if (rowsByChannel.length > 1) users.sort((a, b) => b.at.localeCompare(a.at))
+  if (rowsByChannel.length > 1) users.sort((a, b) => (a.at === b.at ? 0 : a.at < b.at ? 1 : -1))
   return users.map((entry) => entry.user)
 }
 

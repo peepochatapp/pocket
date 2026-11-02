@@ -163,20 +163,37 @@ export async function hydrateNotificationCenter() {
     queueSave()
     return
   }
-  const merge = <T extends { id: string }>(current: T[], stored: T[]) => {
+  // Items added while loading win, but keep a read state saved earlier.
+  const merge = <T extends { id: string; readAt: string | null }>(current: T[], stored: T[]) => {
+    const byId = new Map(stored.map((item) => [item.id, item]))
     const ids = new Set(current.map((item) => item.id))
-    return [...current, ...stored.filter((item) => !ids.has(item.id))]
+    return [
+      ...current.map((item) => {
+        const readAt = item.readAt ?? byId.get(item.id)?.readAt ?? null
+        return readAt === item.readAt ? item : { ...item, readAt }
+      }),
+      ...stored.filter((item) => !ids.has(item.id)),
+    ]
   }
+  const dismissedMissedIds = rememberDismissed(
+    Array.isArray(saved.dismissedMissedIds)
+      ? saved.dismissedMissedIds.filter((id): id is string => typeof id === 'string')
+      : [],
+    state.dismissedMissedIds
+  )
+  const pings = cap(merge(state.pings, readList<PingNotification>(saved.pings, isPing)))
+  // Missed pings added before loading finished couldn't check what was
+  // dismissed or already seen live; check again now.
+  const dismissed = new Set(dismissedMissedIds)
+  const seen = new Set(pings.map((entry) => entry.id))
+  const missed = merge(state.missed, readList<MissedPingNotification>(saved.missed, isPing)).filter(
+    (entry) => !dismissed.has(entry.id) && !seen.has(pingId(entry.channelLogin, entry.messageId))
+  )
   commit({
-    pings: cap(merge(state.pings, readList<PingNotification>(saved.pings, isPing))),
+    pings,
     live: cap(merge(state.live, readList<LiveNotification>(saved.live, isLive))),
-    missed: cap(merge(state.missed, readList<MissedPingNotification>(saved.missed, isPing)).sort(newestFirst)),
-    dismissedMissedIds: rememberDismissed(
-      Array.isArray(saved.dismissedMissedIds)
-        ? saved.dismissedMissedIds.filter((id): id is string => typeof id === 'string')
-        : [],
-      state.dismissedMissedIds
-    ),
+    missed: cap(missed.sort(newestFirst)),
+    dismissedMissedIds,
   })
 }
 

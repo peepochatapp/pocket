@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react'
 import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
@@ -77,10 +77,10 @@ export function useChatSession() {
 }
 
 export function useChatRows(login: string): ChatRow[] {
-  return useSyncExternalStore(
-    (listener) => chatStore.subscribeRoom(login, listener),
-    () => chatStore.getRows(login)
-  )
+  // Stable per login, or React resubscribes on every render.
+  const subscribe = useCallback((listener: () => void) => chatStore.subscribeRoom(login, listener), [login])
+  const getSnapshot = useCallback(() => chatStore.getRows(login), [login])
+  return useSyncExternalStore(subscribe, getSnapshot)
 }
 
 export function useChatMeta(): ChatMeta {
@@ -89,5 +89,6 @@ export function useChatMeta(): ChatMeta {
 
 /** The channel's stream while it's live, else null. Only re-renders when that changes. */
 export function useLiveStream(login: string | null | undefined): TwitchLiveStream | null {
-  return useSyncExternalStore(chatStore.subscribeMeta, () => (login ? (chatStore.getMeta().live[login] ?? null) : null))
+  const getSnapshot = useCallback(() => (login ? (chatStore.getMeta().live[login] ?? null) : null), [login])
+  return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }

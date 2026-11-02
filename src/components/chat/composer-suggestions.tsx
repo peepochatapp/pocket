@@ -1,4 +1,5 @@
 import { Image } from 'expo-image'
+import { memo, useCallback, useEffect, useRef } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
@@ -13,6 +14,15 @@ const PROVIDER_ICON_SIZE = 16
 
 function emoteWidth(emote: EmoteEntry, size: number) {
   return Math.round(size * Math.min(getEmoteAspect(emote.url, emote.aspect), 3))
+}
+
+/** A callback that keeps its identity, so memoized rows skip re-rendering on each keystroke. */
+function useStableCallback<T>(callback: (value: T) => void) {
+  const ref = useRef(callback)
+  useEffect(() => {
+    ref.current = callback
+  })
+  return useCallback((value: T) => ref.current(value), [])
 }
 
 /**
@@ -87,6 +97,7 @@ export function EmoteSuggestionList({
   colors: ThemeColors
   onPick: (emote: EmoteSuggestion) => void
 }) {
+  const pick = useStableCallback(onPick)
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
       <ScrollView
@@ -96,38 +107,55 @@ export function EmoteSuggestionList({
         accessibilityRole="list"
         accessibilityLabel="Emote suggestions">
         {emotes.map((emote, index) => (
-          <Pressable
+          <EmoteSuggestionRow
             key={`${emote.provider}:${emote.id}`}
-            onPress={() => onPick(emote)}
-            accessibilityRole="button"
-            accessibilityLabel={`${emote.code}, ${EMOTE_PROVIDERS[emote.provider].label}`}
-            android_ripple={{ color: colors.backgroundSelected }}
-            style={({ pressed }) => [
-              styles.emoteRow,
-              (pressed || index === 0) && { backgroundColor: colors.backgroundElement },
-            ]}>
-            <View style={styles.emoteSlot}>
-              <Image
-                source={emote.url}
-                style={{ width: emoteWidth(emote, LIST_EMOTE_SIZE), height: LIST_EMOTE_SIZE }}
-                contentFit="contain"
-                recyclingKey={emote.url}
-              />
-            </View>
-            <Text style={[styles.emoteCode, { color: colors.text }]} numberOfLines={1}>
-              {emote.code}
-            </Text>
-            <Image
-              source={EMOTE_PROVIDERS[emote.provider].icon}
-              style={styles.providerIcon}
-              contentFit="contain"
-            />
-          </Pressable>
+            emote={emote}
+            highlighted={index === 0}
+            colors={colors}
+            onPick={pick}
+          />
         ))}
       </ScrollView>
     </View>
   )
 }
+
+const EmoteSuggestionRow = memo(function EmoteSuggestionRow({
+  emote,
+  highlighted,
+  colors,
+  onPick,
+}: {
+  emote: EmoteSuggestion
+  highlighted: boolean
+  colors: ThemeColors
+  onPick: (emote: EmoteSuggestion) => void
+}) {
+  return (
+    <Pressable
+      onPress={() => onPick(emote)}
+      accessibilityRole="button"
+      accessibilityLabel={`${emote.code}, ${EMOTE_PROVIDERS[emote.provider].label}`}
+      android_ripple={{ color: colors.backgroundSelected }}
+      style={({ pressed }) => [
+        styles.emoteRow,
+        (pressed || highlighted) && { backgroundColor: colors.backgroundElement },
+      ]}>
+      <View style={styles.emoteSlot}>
+        <Image
+          source={emote.url}
+          style={{ width: emoteWidth(emote, LIST_EMOTE_SIZE), height: LIST_EMOTE_SIZE }}
+          contentFit="contain"
+          recyclingKey={emote.url}
+        />
+      </View>
+      <Text style={[styles.emoteCode, { color: colors.text }]} numberOfLines={1}>
+        {emote.code}
+      </Text>
+      <Image source={EMOTE_PROVIDERS[emote.provider].icon} style={styles.providerIcon} contentFit="contain" />
+    </Pressable>
+  )
+})
 
 type ChipItem =
   | { kind: 'emote'; key: string; emote: EmoteSuggestion }
@@ -146,6 +174,7 @@ export function SuggestionChips({
   colors: ThemeColors
   onPick: (item: ChipItem) => void
 }) {
+  const pick = useStableCallback(onPick)
   return (
     <ScrollView
       horizontal
@@ -153,34 +182,52 @@ export function SuggestionChips({
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.chips}
       accessibilityRole="list">
-      {items.map((item, index) => {
-        const highlighted = highlightFirst && index === 0
-        return (
-          <Pressable
-            key={item.key}
-            onPress={() => onPick(item)}
-            accessibilityRole="button"
-            accessibilityLabel={item.kind === 'emote' ? item.emote.code : `@${item.chatter.mention}`}
-            style={({ pressed }) => [
-              styles.chip,
-              {
-                backgroundColor: highlighted || pressed ? colors.backgroundSelected : colors.backgroundElement,
-                borderColor: highlighted ? colors.chatLink : colors.chromeButtonBorder,
-              },
-            ]}>
-            {item.kind === 'emote' ? (
-              <EmoteChip emote={item.emote} colors={colors} />
-            ) : (
-              <ChatterChip chatter={item.chatter} colors={colors} />
-            )}
-          </Pressable>
-        )
-      })}
+      {items.map((item, index) => (
+        <SuggestionChip
+          key={item.key}
+          item={item}
+          highlighted={highlightFirst && index === 0}
+          colors={colors}
+          onPick={pick}
+        />
+      ))}
     </ScrollView>
   )
 }
 
 export type { ChipItem }
+
+const SuggestionChip = memo(function SuggestionChip({
+  item,
+  highlighted,
+  colors,
+  onPick,
+}: {
+  item: ChipItem
+  highlighted: boolean
+  colors: ThemeColors
+  onPick: (item: ChipItem) => void
+}) {
+  return (
+    <Pressable
+      onPress={() => onPick(item)}
+      accessibilityRole="button"
+      accessibilityLabel={item.kind === 'emote' ? item.emote.code : `@${item.chatter.mention}`}
+      style={({ pressed }) => [
+        styles.chip,
+        {
+          backgroundColor: highlighted || pressed ? colors.backgroundSelected : colors.backgroundElement,
+          borderColor: highlighted ? colors.chatLink : colors.chromeButtonBorder,
+        },
+      ]}>
+      {item.kind === 'emote' ? (
+        <EmoteChip emote={item.emote} colors={colors} />
+      ) : (
+        <ChatterChip chatter={item.chatter} colors={colors} />
+      )}
+    </Pressable>
+  )
+})
 
 function EmoteChip({ emote, colors }: { emote: EmoteSuggestion; colors: ThemeColors }) {
   return (

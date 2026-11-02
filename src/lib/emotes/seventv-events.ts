@@ -1,4 +1,5 @@
 import type { SevenTvEmote } from '@/lib/emotes/emotes'
+import { closeSocket } from '@/lib/net/http'
 
 /**
  * 7TV's EventAPI: tells us when a channel's emotes change, so chat picks
@@ -140,7 +141,7 @@ export class SevenTvEventClient {
     this.desired.clear()
     const socket = this.socket
     this.socket = null
-    if (socket && socket.readyState < WebSocket.CLOSING) socket.close(1000)
+    closeSocket(socket)
   }
 
   private retain(type: SubscriptionType, condition: Condition) {
@@ -172,7 +173,7 @@ export class SevenTvEventClient {
     this.sessionReady = false
     const previous = this.socket
     this.socket = null
-    if (previous && previous.readyState < WebSocket.CLOSING) previous.close(1000)
+    closeSocket(previous)
     for (const subscription of this.desired.values()) subscription.confirmed = false
 
     const generation = ++this.generation
@@ -190,7 +191,7 @@ export class SevenTvEventClient {
       if (current()) this.handleMessage(event.data)
     }
     socket.onerror = () => {
-      if (current()) socket.close()
+      if (current()) closeSocket(socket)
     }
     socket.onclose = (event) => {
       if (generation !== this.generation) return
