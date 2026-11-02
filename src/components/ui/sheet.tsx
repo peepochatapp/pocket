@@ -198,12 +198,16 @@ export function Sheet({
     dragPhase.set(0)
     setClosing(false)
     expansion.set(0)
+    // Forget the old height so the next open waits for its own layout, and
+    // park the panel below the screen until then.
+    panelHeight.set(0)
+    offset.set(rootHeight.get() + 24)
     leaveStack(depth)
     if (shownRef.current) {
       shownRef.current = false
       onDismissedRef.current?.()
     }
-  }, [depth, dragPhase, expansion])
+  }, [depth, dragPhase, expansion, offset, panelHeight, rootHeight])
 
   // Bumped when a drag-dismiss exit lands. If the parent already hid the sheet,
   // finish now; otherwise the visibility effect will.

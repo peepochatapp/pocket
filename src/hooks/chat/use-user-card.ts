@@ -56,7 +56,8 @@ const EMPTY: UserCardData = {
 /** Loads everything a user card shows. Pass null while the card is closed. */
 export function useUserCard(target: UserCardTarget | null, channelLogin: string) {
   const { account } = usePeepochat()
-  const [version, setVersion] = useState(0)
+  // Reloads bypass caches, but only for the user that was reloaded.
+  const [reloaded, setReloaded] = useState<{ identity: string | null; count: number }>({ identity: null, count: 0 })
   const identity = target ? `${channelLogin}:${target.login}` : null
   const [state, setState] = useState<UserCardData & { identity: string | null }>({
     ...EMPTY,
@@ -75,7 +76,7 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
           : { ...EMPTY, identity, ...patch }
       )
     }
-    const fresh = version > 0
+    const fresh = reloaded.identity === identity
 
     if (account) {
       loadProfile(target, account, fresh).then(
@@ -110,9 +111,12 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
     }
     // `target` is identified by `identity`; a new object for the same user shouldn't refetch.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [identity, version, account])
+  }, [identity, reloaded, account])
 
-  const reload = useCallback(() => setVersion((current) => current + 1), [])
+  const reload = useCallback(
+    () => setReloaded((current) => ({ identity, count: current.count + 1 })),
+    [identity]
+  )
   const data: UserCardData = state.identity === identity ? state : EMPTY
   return { ...data, reload }
 }

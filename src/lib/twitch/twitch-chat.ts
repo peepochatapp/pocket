@@ -1,4 +1,5 @@
 import { devChatLogger, isDevIrcLoggingEnabled } from "@/lib/dev-logger";
+import { closeSocket } from "@/lib/net/http";
 import {
   type IrcTaggedLine,
   isIrcJoinLine,
@@ -270,6 +271,11 @@ export type TwitchChatEvent =
   | {
       type: "error";
       text: string;
+    }
+  | {
+      /** Twitch rejected the token. The client stops until reconfigured. */
+      type: "auth-failed";
+      message: string;
     };
 export type TwitchChatEventHandler = (event: TwitchChatEvent) => void;
 const TWITCH_WS_URL = "wss://irc-ws.chat.twitch.tv:443";
@@ -289,6 +295,14 @@ const RECONNECT_DELAY_MS = 1000;
 const MAX_RECONNECT_DELAY_MS = 30_000;
 /** How often the client checks its deadlines while JS timers are running. */
 const PUMP_INTERVAL_MS = 1000;
+/** Twitch allows 20 JOINs per 10s for normal accounts. */
+const JOIN_LIMIT = 20;
+const JOIN_WINDOW_MS = 10_000;
+/** Resend a JOIN with no echo after this long, doubling per attempt. */
+const JOIN_RETRY_MS = 10_000;
+const JOIN_RETRY_MAX_MS = 5 * 60_000;
+const AUTH_FAILED_NOTICE =
+  /^:\S+ NOTICE \* :(Login authentication failed|Improperly formatted auth.*)$/i;
 export type TwitchChatConnectOptions = {
   accessToken?: string;
   nick?: string;
@@ -324,6 +338,12 @@ export class TwitchChatClient {
   private welcomeReceived = false;
   private mode: TwitchChatClientMode;
   private statusProbeChannels = new Set<string>();
+  /** JOINs sent and not echoed yet. */
+  private pendingJoins = new Map<string, { sentAt: number; attempts: number }>();
+  /** When recent JOINs went out, for the rate limit. */
+  private joinSentTimes: number[] = [];
+  /** Token Twitch rejected; we don't reconnect with it again on our own. */
+  private authFailedToken: string | null = null;
   constructor(
     handler: TwitchChatEventHandler,
     mode: TwitchChatClientMode = "read",
@@ -344,10 +364,13 @@ export class TwitchChatClient {
       this.connectOptions = options;
       return;
     }
+    this.connectOptions = options;
+    if (this.isAuthBlocked(options)) {
+      return;
+    }
     this.intentionalClose = false;
     this.sessionOpen = true;
     this.welcomeReceived = false;
-    this.connectOptions = options;
     this.joinedChannels.clear();
     this.openWebSocket(options);
   }
@@ -362,6 +385,9 @@ export class TwitchChatClient {
     }
     this.connectOptions = options;
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) {
+      return;
+    }
+    if (this.isAuthBlocked(options)) {
       return;
     }
     this.intentionalClose = false;
@@ -405,13 +431,25 @@ export class TwitchChatClient {
       this.statusProbeChannels.clear();
     }
     this.clearTimers();
-    if (this.ws) {
-      this.ws.close();
-      this.ws = null;
-    }
+    this.pendingJoins.clear();
+    closeSocket(this.ws);
+    this.ws = null;
   }
   connect(channel: string, options: TwitchChatConnectOptions = {}) {
+    // An explicit connect retries even a token that failed before.
+    this.authFailedToken = null;
     this.setChannels([channel], options);
+  }
+  /** True while `options` carries the token Twitch already rejected. */
+  private isAuthBlocked(options: TwitchChatConnectOptions) {
+    if (this.authFailedToken === null) {
+      return false;
+    }
+    if ((options.accessToken?.trim() ?? "") === this.authFailedToken) {
+      return true;
+    }
+    this.authFailedToken = null;
+    return false;
   }
   disconnect() {
     this.close();
@@ -449,14 +487,15 @@ export class TwitchChatClient {
         continue;
       }
       this.statusProbeChannels.add(normalized);
-      this.joinChannel(normalized);
     }
+    this.drainJoins(Date.now());
   }
   private completeStatusProbe(channel: string) {
     const normalized = normalizeChannelLogin(channel);
     if (!this.statusProbeChannels.delete(normalized)) {
       return;
     }
+    this.pendingJoins.delete(normalized);
     if (this.joinedChannels.has(normalized)) {
       this.partChannel(normalized);
     }
@@ -534,6 +573,7 @@ export class TwitchChatClient {
     this.welcomeReceived = false;
     this.pingSentAt = null;
     this.verifying = false;
+    this.pendingJoins.clear();
     if (this.mode === "read") {
       const parted = [...this.joinedChannels];
       this.joinedChannels.clear();
@@ -560,12 +600,10 @@ export class TwitchChatClient {
   private dropSocket(reason: string, reconnectNow: boolean) {
     const ws = this.ws;
     this.ws = null;
-    if (ws) {
-      try {
-        ws.close(4000, reason);
-      } catch {
-        // Already closed.
-      }
+    try {
+      closeSocket(ws, 4000, reason);
+    } catch {
+      // Already closed.
     }
     this.emit({ type: "connection-lost", reason });
     if (reconnectNow) {
@@ -628,6 +666,7 @@ export class TwitchChatClient {
     if (state !== WebSocket.OPEN) {
       return;
     }
+    this.drainJoins(now);
     if (this.pingSentAt !== null) {
       const waited = now - this.pingSentAt;
       if (waited <= this.pongTimeoutMs) {
@@ -671,24 +710,65 @@ export class TwitchChatClient {
   }
   private syncJoins() {
     const desired = this.desiredChannels;
-    const joined = this.joinedChannels;
-    for (const channel of joined) {
+    for (const channel of this.joinedChannels) {
       if (!desired.has(channel)) {
         this.partChannel(channel);
       }
     }
-    for (const channel of desired) {
-      if (!joined.has(channel)) {
-        this.joinChannel(channel);
+    // A pending one is PARTed when its echo arrives.
+    for (const channel of this.pendingJoins.keys()) {
+      if (!desired.has(channel)) {
+        this.pendingJoins.delete(channel);
       }
     }
+    this.drainJoins(Date.now());
   }
-  private joinChannel(channel: string) {
+  /** Channels this connection should be in: chat to read, or send-status probes. */
+  private wantsChannel(channel: string) {
+    return this.mode === "read"
+      ? this.desiredChannels.has(channel)
+      : this.statusProbeChannels.has(channel);
+  }
+  /** Sends due JOINs within Twitch's rate limit; the rest wait for a later pump. */
+  private drainJoins(now: number) {
+    if (!this.isReady) {
+      return;
+    }
+    const wanted =
+      this.mode === "read" ? this.desiredChannels : this.statusProbeChannels;
+    this.joinSentTimes = this.joinSentTimes.filter(
+      (sentAt) => now - sentAt < JOIN_WINDOW_MS,
+    );
+    for (const channel of wanted) {
+      if (this.joinSentTimes.length >= JOIN_LIMIT) {
+        return;
+      }
+      if (this.joinedChannels.has(channel)) {
+        continue;
+      }
+      const pending = this.pendingJoins.get(channel);
+      if (pending) {
+        const wait = Math.min(
+          JOIN_RETRY_MS * 2 ** (pending.attempts - 1),
+          JOIN_RETRY_MAX_MS,
+        );
+        if (now - pending.sentAt < wait) {
+          continue;
+        }
+      }
+      this.joinChannel(channel, now, (pending?.attempts ?? 0) + 1);
+    }
+  }
+  private joinChannel(channel: string, now: number, attempts: number) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return;
     }
     this.ws.send(`JOIN #${channel}`);
-    this.emit({ type: "log", text: `Joining #${channel}…` });
+    this.pendingJoins.set(channel, { sentAt: now, attempts });
+    this.joinSentTimes.push(now);
+    if (attempts === 1) {
+      this.emit({ type: "log", text: `Joining #${channel}…` });
+    }
   }
   private partChannel(channel: string) {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
@@ -702,7 +782,13 @@ export class TwitchChatClient {
     this.emit({ type: "log", text: `Left #${channel}` });
   }
   private markChannelJoined(channel: string) {
+    this.pendingJoins.delete(channel);
     if (this.joinedChannels.has(channel)) {
+      return;
+    }
+    if (!this.wantsChannel(channel)) {
+      // Dropped from the list before Twitch confirmed the JOIN.
+      this.ws?.send(`PART #${channel}`);
       return;
     }
     this.joinedChannels.add(channel);
@@ -729,6 +815,16 @@ export class TwitchChatClient {
     }
     const tagged = raw.startsWith("@") ? splitTaggedLine(raw) : null;
     const rest = tagged?.rest ?? raw;
+    const authFailure = rest.match(AUTH_FAILED_NOTICE);
+    if (authFailure) {
+      this.handleAuthFailed(authFailure[1]);
+      return;
+    }
+    if (/^:\S+ RECONNECT(?:\s|$)/.test(rest)) {
+      // Twitch is about to restart this server.
+      this.forceReconnect("Twitch asked to reconnect");
+      return;
+    }
     if (isIrcPongLine(rest)) {
       if (ircLogging) {
         devChatLogger.debug("irc:kind", "pong");
@@ -856,6 +952,18 @@ export class TwitchChatClient {
       return;
     }
     devChatLogger.warn("irc:unhandled", raw);
+  }
+  /** Stop for good with this token: reconnecting would just fail again. */
+  private handleAuthFailed(message: string) {
+    devChatLogger.warn("irc:auth-failed", this.mode, message);
+    this.authFailedToken = this.connectOptions.accessToken?.trim() ?? "";
+    this.intentionalClose = true;
+    this.sessionOpen = false;
+    const ws = this.ws;
+    this.ws = null;
+    closeSocket(ws);
+    this.handleSocketGone(message);
+    this.emit({ type: "auth-failed", message });
   }
   private startPumping() {
     if (this.pumpTimer) {
@@ -1388,20 +1496,20 @@ function parseEmotesTag(raw: string, text: string): TwitchEmote[] {
   return emotes.sort((a, b) => a.start - b.start);
 }
 function parseMessageReceivedAt(tags: Map<string, string>): string {
-  const rmTs = tags.get("rm-received-ts");
-  if (rmTs) {
-    const parsed = Number(rmTs);
-    if (Number.isFinite(parsed)) {
-      return new Date(parsed).toISOString();
-    }
-  }
-  return parseTmiTimestamp(tags);
+  return (
+    epochMsToIso(tags.get("rm-received-ts")) ??
+    epochMsToIso(tags.get("tmi-sent-ts")) ??
+    new Date().toISOString()
+  );
 }
 function parseTmiTimestamp(tags: Map<string, string>): string {
-  const tmiTs = tags.get("tmi-sent-ts");
-  return tmiTs
-    ? new Date(Number(tmiTs)).toISOString()
-    : new Date().toISOString();
+  return epochMsToIso(tags.get("tmi-sent-ts")) ?? new Date().toISOString();
+}
+/** Null for a missing or bad value; `toISOString()` throws on an invalid date. */
+function epochMsToIso(value: string | undefined): string | null {
+  if (!value) return null;
+  const date = new Date(Number(value));
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 function decodeTagValue(value: string): string {
   return value

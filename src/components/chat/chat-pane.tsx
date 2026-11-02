@@ -78,15 +78,48 @@ function ChatMessages({
   const listRef = useRef<FlatList<ChatRow>>(null)
   // While the user reads older messages, freeze the list so it doesn't move.
   const [frozenRows, setFrozenRows] = useState<ChatRow[] | null>(null)
-  const rows = frozenRows ?? liveRows
+
+  // Paused chat keeps its rows but still shows deletions and AutoMod updates.
+  const rowsById = useMemo(() => {
+    if (!frozenRows) return null
+    const byId = new Map<string, ChatRow>()
+    for (const row of allRows) byId.set(row.id, row)
+    return byId
+  }, [allRows, frozenRows])
+
+  const frozenLive = useMemo(() => {
+    if (!frozenRows || !rowsById) return null
+    let changed = false
+    const next: ChatRow[] = []
+    for (const row of frozenRows) {
+      const live = rowsById.get(row.id) ?? row
+      if (live !== row) changed = true
+      if (hideDeleted && live.kind === 'chat' && live.deleted) {
+        changed = true
+        continue
+      }
+      next.push(live)
+    }
+    return changed ? next : frozenRows
+  }, [frozenRows, rowsById, hideDeleted])
+
+  const rows = frozenLive ?? liveRows
 
   const newCount = useMemo(() => {
     if (!frozenRows) return 0
     const newestFrozen = frozenRows[0]?.id
     if (!newestFrozen) return liveRows.length
-    const index = liveRows.findIndex((row) => row.id === newestFrozen)
-    return index === -1 ? liveRows.length : index
-  }, [frozenRows, liveRows])
+    // Look in allRows so a hidden deleted row still marks the boundary.
+    const index = allRows.findIndex((row) => row.id === newestFrozen)
+    if (index === -1) return liveRows.length
+    if (!hideDeleted) return index
+    let count = 0
+    for (let i = 0; i < index; i++) {
+      const row = allRows[i]
+      if (row.kind !== 'chat' || !row.deleted) count++
+    }
+    return count
+  }, [frozenRows, allRows, liveRows, hideDeleted])
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -307,6 +340,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     setEmoteCard(null)
     setAutomodId(null)
     setThread(null)
+    setSelected(null)
+    setPickerOpen(false)
   }
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])

@@ -165,7 +165,7 @@ export function TopBar({
               hitSlop={8}
               style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
               {channel ? (
-                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={live ? 32 : 28} live={live} />
+                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={34} live={live} reserveRing />
               ) : null}
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {title}

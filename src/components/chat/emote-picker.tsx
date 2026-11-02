@@ -1,5 +1,5 @@
 import { Image } from 'expo-image'
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import {
   ActivityIndicator,
   Pressable,
@@ -16,6 +16,7 @@ import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
+import { lowerEmoteCode } from '@/lib/chat/completion'
 import type { EmoteEntry, ProviderEmotes } from '@/lib/emotes/emotes'
 
 const CELL = 48
@@ -43,57 +44,70 @@ function chunk(entries: EmoteEntry[], size: number): EmoteEntry[][] {
   return rows
 }
 
-function dedupe(entries: EmoteEntry[], seen: Set<string>) {
-  return entries.filter((entry) => {
-    if (seen.has(entry.code)) return false
+/** Entries matching `needle` whose code hasn't been listed yet. */
+function pick(entries: readonly EmoteEntry[], needle: string, seen: Set<string>) {
+  const picked: EmoteEntry[] = []
+  for (const entry of entries) {
+    if (seen.has(entry.code) || (needle && !lowerEmoteCode(entry).includes(needle))) continue
     seen.add(entry.code)
-    return true
-  })
+    picked.push(entry)
+  }
+  return picked
 }
+
+const subscribeUserEmotes = (listener: () => void) => chatStore.subscribeUserEmotes(listener)
+const getUserEmotes = () => chatStore.getUserEmotes()
 
 export function EmotePicker({ visible, channelLogin, onClose, onPick }: Props) {
   const colors = useTheme()
   const { width } = useWindowDimensions()
   const [query, setQuery] = useState('')
-  const [userEmotes, setUserEmotes] = useState<EmoteEntry[] | null>(null)
+  // Typing stays responsive while a long list filters.
+  const deferredQuery = useDeferredValue(query)
+  const userEmotes = useSyncExternalStore(subscribeUserEmotes, getUserEmotes)
+  const subscribeCatalog = useCallback(
+    (listener: () => void) => chatStore.subscribeEmoteCatalog(channelLogin, listener),
+    [channelLogin]
+  )
+  // Channel and global emotes change together with the catalog.
+  const catalog = useSyncExternalStore(subscribeCatalog, () => chatStore.getEmoteCatalog(channelLogin))
 
+  const needsUserEmotes = userEmotes === null
   useEffect(() => {
-    if (!visible) return
-    let cancelled = false
-    void chatStore.loadUserEmotes().then((emotes) => {
-      if (!cancelled) setUserEmotes(emotes)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [visible])
+    if (visible && needsUserEmotes) void chatStore.loadUserEmotes()
+  }, [needsUserEmotes, visible])
 
   const columns = Math.max(5, Math.floor((width - Spacing.three * 2) / CELL))
 
+  // True from opening until the close animation ends, so the grid doesn't empty mid-slide.
+  const [shown, setShown] = useState(visible)
+  if (visible && !shown) setShown(true)
+
   const sections = useMemo<Section[]>(() => {
-    if (!visible) return []
-    const needle = query.trim().toLowerCase()
-    const match = (entry: EmoteEntry) => !needle || entry.code.toLowerCase().includes(needle)
+    if (!shown) return []
+    const needle = deferredQuery.trim().toLowerCase()
     const seen = new Set<string>()
 
-    const channel = dedupe(flattenProviders(chatStore.getChannelEmotes(channelLogin)).filter(match), seen)
-    const twitch = dedupe((userEmotes ?? []).filter(match), seen)
-    const global = dedupe(flattenProviders(chatStore.getGlobalEmotes()).filter(match), seen)
+    const channel = pick(flattenProviders(chatStore.getChannelEmotes(channelLogin)), needle, seen)
+    const twitch = pick(userEmotes ?? [], needle, seen)
+    const global = pick(flattenProviders(chatStore.getGlobalEmotes()), needle, seen)
 
     return [
       { title: 'This channel', data: chunk(channel, columns) },
       { title: 'Twitch', data: chunk(twitch, columns) },
       { title: 'Global', data: chunk(global, columns) },
     ].filter((section) => section.data.length > 0)
-  }, [channelLogin, columns, query, userEmotes, visible])
+    // catalog only signals that the channel or global emotes changed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, channelLogin, columns, deferredQuery, shown, userEmotes])
 
-  const close = () => {
+  const dismissed = () => {
+    setShown(false)
     setQuery('')
-    onClose()
   }
 
   return (
-    <Sheet visible={visible} onClose={close} maxHeight="75%" fill>
+    <Sheet visible={visible} onClose={onClose} onDismissed={dismissed} maxHeight="75%" fill>
       <View style={styles.header}>
         <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
           <Icon name="search" size={18} color={colors.textSecondary} />

@@ -113,7 +113,7 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
           <ScrollView style={styles.scroll} bounces={false}>
             <View style={styles.header}>
               <View>
-                <ChannelAvatar login={login} uri={shown.profileImageUrl} size={live ? 60 : 52} live={live !== null} />
+                <ChannelAvatar login={login} uri={shown.profileImageUrl} size={60} live={live !== null} reserveRing />
                 {live ? (
                   <View style={[styles.liveBadge, { backgroundColor: colors.live, borderColor: colors.background }]}>
                     <Text style={styles.liveBadgeText}>LIVE</Text>

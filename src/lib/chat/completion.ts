@@ -41,59 +41,129 @@ export type EmoteSuggestion = EmoteEntry
 
 const PROVIDER_ORDER: Record<EmoteProvider, number> = { twitch: 0, '7tv': 1, bttv: 2, ffz: 3 }
 
+// Plain code unit order. localeCompare is far too slow on Hermes for thousands of codes.
+function compareText(left: string, right: string) {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+const lowerCodes = new WeakMap<EmoteEntry, string>()
+
+/** `entry.code` lowercased, worked out once per emote. */
+export function lowerEmoteCode(entry: EmoteEntry): string {
+  let lower = lowerCodes.get(entry)
+  if (lower === undefined) {
+    lower = entry.code.toLowerCase()
+    lowerCodes.set(entry, lower)
+  }
+  return lower
+}
+
+type IndexedEmote = { emote: EmoteEntry; lower: string; rank: number }
+
+/**
+ * Every completable emote once (first one wins on a shared code), presorted
+ * so a keystroke only has to walk or binary search it.
+ */
+export type EmoteSearchIndex = {
+  /** Provider, then code: the `:query` display order. */
+  byProvider: readonly IndexedEmote[]
+  /** By lowercased code, for prefix search. */
+  byLower: readonly IndexedEmote[]
+}
+
+const NO_CATALOG: EmoteCatalog = new Map()
+const indexes = new WeakMap<readonly EmoteEntry[], WeakMap<EmoteCatalog, EmoteSearchIndex>>()
+
+function buildIndex(userEmotes: readonly EmoteEntry[], catalog: EmoteCatalog): EmoteSearchIndex {
+  const seen = new Set<string>()
+  const entries: IndexedEmote[] = []
+  const add = (emote: EmoteEntry) => {
+    if (seen.has(emote.code)) return
+    seen.add(emote.code)
+    entries.push({ emote, lower: lowerEmoteCode(emote), rank: PROVIDER_ORDER[emote.provider] })
+  }
+  for (const emote of userEmotes) add(emote)
+  for (const emote of catalog.values()) add(emote)
+
+  const byProvider = [...entries].sort(
+    (left, right) => left.rank - right.rank || compareText(left.emote.code, right.emote.code)
+  )
+  const byLower = entries.sort((left, right) => compareText(left.lower, right.lower))
+  return { byProvider, byLower }
+}
+
+/** The user's own Twitch emotes, then the channel and global third-party ones. Cached per input. */
+export function emoteSearchIndex(userEmotes: readonly EmoteEntry[], catalog: EmoteCatalog | null): EmoteSearchIndex {
+  const key = catalog ?? NO_CATALOG
+  let byCatalog = indexes.get(userEmotes)
+  if (!byCatalog) {
+    byCatalog = new WeakMap()
+    indexes.set(userEmotes, byCatalog)
+  }
+  let index = byCatalog.get(key)
+  if (!index) {
+    index = buildIndex(userEmotes, key)
+    byCatalog.set(key, index)
+  }
+  return index
+}
+
 /** `:query` completion: emotes whose code contains the query, Twitch first. */
-export function findEmoteSuggestions(word: string, emotes: readonly EmoteEntry[]): EmoteSuggestion[] {
+export function findEmoteSuggestions(word: string, index: EmoteSearchIndex): EmoteSuggestion[] {
   if (!word.startsWith(':')) return []
   const query = word.slice(1).toLowerCase()
   if (query.length < MIN_COLON_QUERY) return []
 
-  const seen = new Set<string>()
-  const matches: EmoteEntry[] = []
-  for (const emote of emotes) {
-    if (seen.has(emote.code) || !emote.code.toLowerCase().includes(query)) continue
-    seen.add(emote.code)
-    matches.push(emote)
+  // Already in display order, so stop at the limit.
+  const matches: EmoteSuggestion[] = []
+  for (const entry of index.byProvider) {
+    if (!entry.lower.includes(query)) continue
+    matches.push(entry.emote)
+    if (matches.length === SUGGESTION_LIMIT) break
   }
   return matches
-    .sort(
-      (left, right) =>
-        PROVIDER_ORDER[left.provider] - PROVIDER_ORDER[right.provider] ||
-        left.code.localeCompare(right.code)
-    )
-    .slice(0, SUGGESTION_LIMIT)
+}
+
+function compareInline(left: IndexedEmote, right: IndexedEmote) {
+  return (
+    left.emote.code.length - right.emote.code.length ||
+    left.rank - right.rank ||
+    compareText(left.emote.code, right.emote.code)
+  )
 }
 
 /**
  * Quick suggestions for the word being typed: emotes that start with it.
  * Mentions, `:` completion and commands have their own pickers, so they're skipped.
  */
-export function findInlineEmoteSuggestions(word: string, emotes: readonly EmoteEntry[]): EmoteSuggestion[] {
+export function findInlineEmoteSuggestions(word: string, index: EmoteSearchIndex): EmoteSuggestion[] {
   if (word.length < MIN_COLON_QUERY || /^[@:/]/.test(word)) return []
   const query = word.toLowerCase()
-  const seen = new Set<string>()
-  const matches: EmoteEntry[] = []
-  for (const emote of emotes) {
-    // Already typed out in full; nothing to suggest.
-    if (emote.code === word || seen.has(emote.code) || !emote.code.toLowerCase().startsWith(query)) continue
-    seen.add(emote.code)
-    matches.push(emote)
-  }
-  return matches
-    .sort(
-      (left, right) =>
-        left.code.length - right.code.length ||
-        PROVIDER_ORDER[left.provider] - PROVIDER_ORDER[right.provider] ||
-        left.code.localeCompare(right.code)
-    )
-    .slice(0, SUGGESTION_LIMIT)
-}
+  const list = index.byLower
 
-/** The user's own Twitch emotes, then the channel and global third-party ones. */
-export function completionEmotes(
-  userEmotes: readonly EmoteEntry[],
-  catalog: EmoteCatalog | null
-): EmoteEntry[] {
-  return catalog ? [...userEmotes, ...catalog.values()] : [...userEmotes]
+  // First code at or after the query; the prefix matches follow it.
+  let low = 0
+  let high = list.length
+  while (low < high) {
+    const middle = (low + high) >>> 1
+    if (list[middle]!.lower < query) low = middle + 1
+    else high = middle
+  }
+
+  // Keep the best few, sorted, as the range is walked.
+  const best: IndexedEmote[] = []
+  for (let position = low; position < list.length; position += 1) {
+    const entry = list[position]!
+    if (!entry.lower.startsWith(query)) break
+    // Already typed out in full; nothing to suggest.
+    if (entry.emote.code === word) continue
+    if (best.length === SUGGESTION_LIMIT && compareInline(entry, best[best.length - 1]!) >= 0) continue
+    let slot = best.length
+    while (slot > 0 && compareInline(entry, best[slot - 1]!) < 0) slot -= 1
+    best.splice(slot, 0, entry)
+    if (best.length > SUGGESTION_LIMIT) best.pop()
+  }
+  return best.map((entry) => entry.emote)
 }
 
 // ---------- chatters ----------
@@ -148,7 +218,7 @@ export function findChatterSuggestions(
     return (
       exact ||
       right.lastSeenAt - left.lastSeenAt ||
-      left.displayName.localeCompare(right.displayName, undefined, { sensitivity: 'base' })
+      compareText(left.displayName.toLowerCase(), right.displayName.toLowerCase())
     )
   })
 

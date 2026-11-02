@@ -803,22 +803,32 @@ export const ChatRowView = memo(function ChatRowView({
   /** Flashes the row after a jump from search. */
   jumpHighlighted?: boolean
 }) {
-  if (jumpHighlighted) {
-    return (
-      <View>
-        <ChatRowView
-          row={row}
-          colors={colors}
-          onLongPress={onLongPress}
-          onAutomodPress={onAutomodPress}
-          onUserPress={onUserPress}
-          onEmotePress={onEmotePress}
-          onReplyPress={onReplyPress}
-        />
-        <JumpFlash colors={colors} />
-      </View>
-    )
-  }
+  // Same tree with or without the flash, so the row isn't remounted.
+  return (
+    <View>
+      <RowBody
+        row={row}
+        colors={colors}
+        onLongPress={onLongPress}
+        onAutomodPress={onAutomodPress}
+        onUserPress={onUserPress}
+        onEmotePress={onEmotePress}
+        onReplyPress={onReplyPress}
+      />
+      {jumpHighlighted ? <JumpFlash colors={colors} /> : null}
+    </View>
+  )
+})
+
+function RowBody({
+  row,
+  colors,
+  onLongPress,
+  onAutomodPress,
+  onUserPress,
+  onEmotePress,
+  onReplyPress,
+}: RowProps) {
   switch (row.kind) {
     case 'chat':
       return (
@@ -844,7 +854,7 @@ export const ChatRowView = memo(function ChatRowView({
     default:
       return <NoticeRow row={row} colors={colors} onUserPress={onUserPress} onEmotePress={onEmotePress} />
   }
-})
+}
 
 // Matches Peepochat's 2.4s jump highlight: hold, then fade.
 const JUMP_HOLD_MS = 1100

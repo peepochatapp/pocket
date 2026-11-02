@@ -1,4 +1,4 @@
-import { getJson, HttpError } from '@/lib/net/http'
+import { getJson, HttpError, sendRequest, type HttpResponse } from '@/lib/net/http'
 
 export type TwitchValidatedToken = {
   clientId: string
@@ -364,7 +364,9 @@ export type TwitchUserEmote = {
 export async function fetchUserEmotes(
   userId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
+  /** Called after each page with everything loaded so far. */
+  onPage?: (soFar: TwitchUserEmote[]) => void
 ): Promise<TwitchUserEmote[]> {
   const emotes: TwitchUserEmote[] = []
   let cursor: string | undefined
@@ -390,6 +392,7 @@ export async function fetchUserEmotes(
         animated: emote.format.includes('animated'),
       })
     }
+    onPage?.([...emotes])
     cursor = payload.pagination?.cursor
     if (!cursor) break
   }
@@ -398,9 +401,13 @@ export async function fetchUserEmotes(
 
 /** Twitch puts a readable reason in `message`; prefer it over our fallback. */
 function retryAfterMs(response: Response): number | null {
-  if (response.status !== 429) return null
+  return retryAfterFromReset(response.status, response.headers.get('Ratelimit-Reset'))
+}
+
+function retryAfterFromReset(status: number, resetHeader: string | null): number | null {
+  if (status !== 429 || !resetHeader) return null
   // Ratelimit-Reset is a Unix time in seconds.
-  const reset = Number(response.headers.get('Ratelimit-Reset'))
+  const reset = Number(resetHeader)
   if (!Number.isFinite(reset) || reset <= 0) return null
   return Math.max(0, reset * 1000 - Date.now())
 }
@@ -574,15 +581,31 @@ async function helixSend<T = void>(
     'Client-Id': clientId,
   }
   if (body !== undefined) headers['Content-Type'] = 'application/json'
-  const response = await fetch(`https://api.twitch.tv/helix/${path}${query ? `?${query}` : ''}`, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) await throwHelixError(response, fallback)
-  if (response.status === 204) return null
+  // XHR, not fetch: EventSub subscribes through here while Pocket is in the background.
+  let response: HttpResponse
   try {
-    return (await response.json()) as T
+    response = await sendRequest(
+      method,
+      `https://api.twitch.tv/helix/${path}${query ? `?${query}` : ''}`,
+      headers,
+      body === undefined ? undefined : JSON.stringify(body)
+    )
+  } catch {
+    throw new TwitchApiError(fallback, 0)
+  }
+  if (response.status < 200 || response.status >= 300) {
+    let message = fallback
+    try {
+      const payload = JSON.parse(response.text) as { message?: string }
+      if (payload.message?.trim()) message = payload.message.trim()
+    } catch {
+      // Keep the fallback when the body isn't JSON.
+    }
+    throw new TwitchApiError(message, response.status, retryAfterFromReset(response.status, response.header('Ratelimit-Reset')))
+  }
+  if (response.status === 204 || !response.text) return null
+  try {
+    return JSON.parse(response.text) as T
   } catch {
     return null
   }

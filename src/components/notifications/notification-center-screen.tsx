@@ -239,12 +239,14 @@ const PingRow = memo(function PingRow({
   notification,
   tab,
   channelLabel,
+  avatarUri,
   now,
   onNavigate,
 }: {
   notification: PingNotification
   tab: 'pings' | 'missed'
   channelLabel: string
+  avatarUri: string | null
   now: number
   onNavigate: (login: string) => void
 }) {
@@ -254,7 +256,7 @@ const PingRow = memo(function PingRow({
   return (
     <NotificationRow
       unread={unread}
-      avatar={<ChannelAvatar login={notification.userName} uri={getUserAvatar(notification.userName)} size={38} />}
+      avatar={<ChannelAvatar login={notification.userName} uri={avatarUri} size={38} />}
       name={notification.displayName}
       time={formatRelativeTime(notification.receivedAt, now)}
       subtitle={`Pinged you in ${channelLabel}`}
@@ -467,6 +469,7 @@ function NotificationBody({
           notification={item}
           tab="pings"
           channelLabel={label(item.channelLogin)}
+          avatarUri={getUserAvatar(item.userName)}
           now={now}
           onNavigate={onNavigate}
         />
@@ -531,6 +534,7 @@ function NotificationBody({
                       notification={item}
                       tab="missed"
                       channelLabel={label(item.channelLogin)}
+                      avatarUri={getUserAvatar(item.userName)}
                       now={now}
                       onNavigate={onNavigate}
                     />

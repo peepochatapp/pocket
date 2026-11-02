@@ -63,6 +63,7 @@ import {
   type TwitchBadgeImage,
   type TwitchBadgeMap,
   type TwitchLiveStream,
+  type TwitchUserEmote,
 } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 import {
@@ -175,6 +176,8 @@ export type ChatMeta = {
   roles: Record<string, SelfChannelRole>
   /** Each channel's chat modes, once its ROOMSTATE has arrived. */
   modes: Record<string, ChatModes>
+  /** Set when Twitch rejected the login; cleared when a new token arrives. */
+  authError: string | null
 }
 
 /** A dismissible line above the composer about something we tried to send. */
@@ -204,6 +207,8 @@ type Room = {
   /** Oldest first, waiting for the next flush. */
   pending: ChatRow[]
   ids: Set<string>
+  /** Ids a moderator cleared from chat, so gap fills don't bring them back. */
+  clearedIds: Set<string> | null
   dirty: boolean
   roomEmotes: ProviderEmotes | null
   catalog: EmoteCatalog | null
@@ -225,16 +230,13 @@ type Room = {
   notifyPending: boolean
   /** Some rows need tokens and badges: 'some' rows built while hidden, or 'all' after emotes changed. */
   unprepared: 'none' | 'some' | 'all'
-  listeners: Set<() => void>
   /** Ordered oldest to newest by last message, so the first key is evicted first. */
   chatters: Map<string, ChannelChatter>
   /** Snapshot for readers; rebuilt lazily after chatters change. */
   chatterList: ChannelChatter[] | null
-  chatterListeners: Set<() => void>
   reloadingEmotes: boolean
   modes: ChatModes | null
   composer: ComposerState
-  composerListeners: Set<() => void>
   /** Lifts a timeout's send block once it ends. */
   blockTimer: ReturnType<typeof setTimeout> | null
   /** Last seq handed to a live row; counts up. */
@@ -320,6 +322,10 @@ const PENDING_SEND_MS = 5_000
 const SHARED_CHAT_POLL_MS = 60_000
 /** An IRC ban line this soon after EventSub's version of it is a duplicate. */
 const MOD_ACTION_DEDUPE_MS = 10_000
+/** Cleared message ids kept per channel to stop gap fills re-adding them. */
+const CLEARED_ID_CAP = 500
+const AUTH_FAILED_MESSAGE = 'Your Twitch login has expired. Sign in again to chat.'
+const AUTH_NOTICE_ID = 'auth-failed'
 
 function timestampMs(value: string) {
   const parsed = Date.parse(value)
@@ -372,6 +378,41 @@ function systemNotice(
   }
 }
 
+function addListener(map: Map<string, Set<() => void>>, login: string, listener: () => void) {
+  const set = map.get(login) ?? new Set<() => void>()
+  map.set(login, set)
+  set.add(listener)
+  return () => {
+    set.delete(listener)
+    if (set.size === 0 && map.get(login) === set) map.delete(login)
+  }
+}
+
+function notifyListeners(map: Map<string, Set<() => void>>, login: string) {
+  const set = map.get(login)
+  if (!set) return
+  for (const listener of set) listener()
+}
+
+function sameStream(a: TwitchLiveStream, b: TwitchLiveStream | undefined) {
+  return (
+    b !== undefined &&
+    a.viewerCount === b.viewerCount &&
+    a.startedAt === b.startedAt &&
+    a.title === b.title &&
+    a.gameName === b.gameName
+  )
+}
+
+function sameMemberBadges(a: Map<string, MemberBadge>, b: Map<string, MemberBadge>) {
+  if (a.size !== b.size) return false
+  for (const [userId, badge] of a) {
+    const other = b.get(userId)
+    if (!other || other.title !== badge.title || other.url !== badge.url) return false
+  }
+  return true
+}
+
 class ChatStore {
   private rooms = new Map<string, Room>()
   private channels: string[] = []
@@ -389,8 +430,15 @@ class ChatStore {
   private globalCatalog: EmoteCatalog | null = null
   private globalBadges: TwitchBadgeMap | null = null
   private globalBadgesFor: string | null = null
-  private userEmotes: Promise<EmoteEntry[]> | null = null
+  /** What's loaded so far; null before the first page. */
+  private userEmotes: EmoteEntry[] | null = null
+  private userEmotesLoad: Promise<EmoteEntry[]> | null = null
   private userEmotesFor: string | null = null
+  /** Bumped on reset so an older fetch can't publish. */
+  private userEmotesGen = 0
+  private userEmoteListeners = new Set<() => void>()
+  private userEmotesFailures = 0
+  private userEmotesRetry: ReturnType<typeof setTimeout> | null = null
 
   /** Badges of shared chat channels we haven't joined, by room id. */
   private sourceBadges = new Map<string, TwitchBadgeMap | 'loading'>()
@@ -437,9 +485,18 @@ class ChatStore {
     live: {},
     roles: {},
     modes: {},
+    authError: null,
   }
   private metaDirty = false
   private metaListeners = new Set<() => void>()
+
+  // By login, so they survive a room being removed and added again.
+  private roomListeners = new Map<string, Set<() => void>>()
+  private chatterListeners = new Map<string, Set<() => void>>()
+  private composerListeners = new Map<string, Set<() => void>>()
+  private catalogListeners = new Map<string, Set<() => void>>()
+  /** Set while prepareRows runs, so its rows are built in full. */
+  private preparing: Room | null = null
 
   // ---------- configuration ----------
 
@@ -476,14 +533,14 @@ class ChatStore {
       for (const room of this.rooms.values()) {
         if (room.historyRequested) continue
         room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT)
+        void this.loadHistory(room, HISTORY_LIMIT, false)
       }
     }
     if (!providersChanged && !pingsChanged && previous.zeroWidth === options.zeroWidth) return
 
     if (providersChanged) {
-      this.globalCatalog = this.globalEmotes ? this.buildCatalog(null) : null
-      for (const room of this.rooms.values()) room.catalog = this.buildCatalog(room.roomEmotes)
+      this.setGlobalCatalog(this.globalEmotes ? this.buildCatalog(null) : null)
+      for (const room of this.rooms.values()) this.setCatalog(room, this.buildCatalog(room.roomEmotes))
     }
     for (const room of this.rooms.values()) this.rehydrate(room)
   }
@@ -548,9 +605,9 @@ class ChatStore {
     this.refreshMemberBadges()
     void loadGlobalEmotes().then((emotes) => {
       this.globalEmotes = emotes
-      this.globalCatalog = this.buildCatalog(null)
+      this.setGlobalCatalog(this.buildCatalog(null))
       for (const room of this.rooms.values()) {
-        room.catalog = this.buildCatalog(room.roomEmotes)
+        this.setCatalog(room, this.buildCatalog(room.roomEmotes))
         this.rehydrate(room)
       }
     })
@@ -564,6 +621,7 @@ class ChatStore {
     if (token !== this.senderToken) {
       this.senderToken = token
       this.sender?.close()
+      this.clearAuthError()
       if (Object.keys(this.meta.roles).length > 0) this.updateMeta({ roles: {} })
       if (account && token) {
         this.sender?.openSendSession({ accessToken: token, nick: account.login })
@@ -591,9 +649,8 @@ class ChatStore {
     if (!account) {
       this.sourceBadges.clear()
       this.globalBadgesFor = null
-      this.userEmotes = null
-      this.userEmotesFor = null
     }
+    if (this.userEmotesFor !== (account?.id ?? null)) this.resetUserEmotes(account?.id ?? null)
 
     if (previousLogin !== (account?.login ?? null)) {
       this.liveKnown.clear()
@@ -623,6 +680,13 @@ class ChatStore {
       this.rooms.delete(login)
       this.liveKnown.delete(login)
       deleteChannelCache(login)
+      // Getters now return empty snapshots.
+      if (room) {
+        notifyListeners(this.roomListeners, login)
+        notifyListeners(this.chatterListeners, login)
+        notifyListeners(this.composerListeners, login)
+        notifyListeners(this.catalogListeners, login)
+      }
       if (this.meta.activity[login] || this.meta.live[login] || this.meta.roles[login] || this.meta.modes[login]) {
         const { [login]: _activity, ...activity } = this.meta.activity
         const { [login]: _live, ...live } = this.meta.live
@@ -636,10 +700,13 @@ class ChatStore {
       const room = this.ensureRoom(login)
       if (!room.historyRequested && this.options.recentMessages) {
         room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT)
+        void this.loadHistory(room, HISTORY_LIMIT, false)
       }
     }
     this.dropUnusedCache()
+    if (this.meta.authError) {
+      for (const login of added) this.pushComposerNotice(login, { id: AUTH_NOTICE_ID, message: this.meta.authError })
+    }
 
     if (next.length === 0) {
       this.reader?.close()
@@ -769,13 +836,9 @@ class ChatStore {
 
   // ---------- subscriptions ----------
 
-  subscribeRoom = (login: string, listener: () => void) => {
-    const room = this.ensureRoom(normalizeChannelLogin(login))
-    room.listeners.add(listener)
-    return () => {
-      room.listeners.delete(listener)
-    }
-  }
+  /** Subscribing never creates a room; listeners hear about it once the channel is added. */
+  subscribeRoom = (login: string, listener: () => void) =>
+    addListener(this.roomListeners, normalizeChannelLogin(login), listener)
 
   getRows = (login: string): ChatRow[] => {
     const room = this.rooms.get(normalizeChannelLogin(login))
@@ -794,13 +857,8 @@ class ChatStore {
 
   getMeta = () => this.meta
 
-  subscribeChatters = (login: string, listener: () => void) => {
-    const room = this.ensureRoom(normalizeChannelLogin(login))
-    room.chatterListeners.add(listener)
-    return () => {
-      room.chatterListeners.delete(listener)
-    }
-  }
+  subscribeChatters = (login: string, listener: () => void) =>
+    addListener(this.chatterListeners, normalizeChannelLogin(login), listener)
 
   getChatters = (login: string): ChannelChatter[] => {
     const room = this.rooms.get(normalizeChannelLogin(login))
@@ -809,13 +867,23 @@ class ChatStore {
     return room.chatterList
   }
 
-  subscribeComposer = (login: string, listener: () => void) => {
-    const room = this.ensureRoom(normalizeChannelLogin(login))
-    room.composerListeners.add(listener)
+  subscribeComposer = (login: string, listener: () => void) =>
+    addListener(this.composerListeners, normalizeChannelLogin(login), listener)
+
+  /** Hears when `getEmoteCatalog(login)` changes. */
+  subscribeEmoteCatalog = (login: string, listener: () => void) =>
+    addListener(this.catalogListeners, normalizeChannelLogin(login), listener)
+
+  /** Hears when `getUserEmotes()` changes. */
+  subscribeUserEmotes = (listener: () => void) => {
+    this.userEmoteListeners.add(listener)
     return () => {
-      room.composerListeners.delete(listener)
+      this.userEmoteListeners.delete(listener)
     }
   }
+
+  /** Twitch emotes the signed-in user can send, as loaded so far; null before anything has loaded. */
+  getUserEmotes = (): readonly EmoteEntry[] | null => this.userEmotes
 
   getComposerState = (login: string): ComposerState =>
     this.rooms.get(normalizeChannelLogin(login))?.composer ?? EMPTY_COMPOSER
@@ -862,13 +930,15 @@ class ChatStore {
     }
 
     room.reloadingEmotes = true
-    // New subs or follows can unlock Twitch emotes too; refetch them on next use.
-    this.userEmotes = null
+    // New subs or follows can unlock Twitch emotes too; refetch them now if
+    // something is showing them, else on next use.
+    this.resetUserEmotes(this.account?.id ?? null)
+    if (this.userEmoteListeners.size > 0) void this.loadUserEmotes()
     try {
       const { emotes, failed } = await reloadRoomEmotes(room.roomId, room.roomEmotes)
       if (this.rooms.get(room.login) !== room) return
       room.roomEmotes = emotes
-      room.catalog = this.buildCatalog(emotes)
+      this.setCatalog(room, this.buildCatalog(emotes))
       this.rehydrate(room)
       this.syncSevenTv(room)
 
@@ -912,28 +982,82 @@ class ChatStore {
     return this.filterProviders(this.globalEmotes)
   }
 
-  /** Twitch emotes the signed-in user can send (subs, follower, global). */
+  /**
+   * Twitch emotes the signed-in user can send (subs, follower, global).
+   * Pages show up in `getUserEmotes()` as they load. After a failure, what
+   * loaded stays and the next call tries again.
+   */
   loadUserEmotes(): Promise<EmoteEntry[]> {
     const account = this.account
     if (!account) return Promise.resolve([])
-    if (!this.userEmotes || this.userEmotesFor !== account.id) {
-      this.userEmotesFor = account.id
-      this.userEmotes = fetchUserEmotes(account.id, account.accessToken, account.clientId)
-        .then((emotes) =>
-          emotes.map((emote) => ({
+    if (this.userEmotesFor !== account.id) this.resetUserEmotes(account.id)
+    this.userEmotesLoad ??= this.fetchUserEmoteEntries(account)
+    return this.userEmotesLoad
+  }
+
+  private async fetchUserEmoteEntries(account: TwitchAccount): Promise<EmoteEntry[]> {
+    const generation = this.userEmotesGen
+    const current = () => generation === this.userEmotesGen
+    // Reuse entries across pages so completion's caches survive each page.
+    const known = new Map((this.userEmotes ?? []).map((entry) => [entry.id, entry]))
+    const toEntries = (emotes: TwitchUserEmote[]): EmoteEntry[] =>
+      emotes.map((emote) => {
+        let entry = known.get(emote.id)
+        if (!entry) {
+          entry = {
             id: emote.id,
             code: emote.name,
             provider: 'twitch' as const,
             url: twitchEmoteUrl(emote.id, emote.animated),
             aspect: 1,
-          }))
-        )
-        .catch(() => {
-          this.userEmotes = null
-          return []
-        })
+          }
+          known.set(emote.id, entry)
+        }
+        return entry
+      })
+    try {
+      const emotes = await fetchUserEmotes(account.id, account.accessToken, account.clientId, (soFar) => {
+        // A retry starts from page one; don't shrink what's already shown.
+        if (current() && soFar.length >= (this.userEmotes?.length ?? 0)) this.setUserEmotes(toEntries(soFar))
+      })
+      if (!current()) return []
+      const entries = toEntries(emotes)
+      this.userEmotesFailures = 0
+      this.setUserEmotes(entries)
+      return entries
+    } catch {
+      if (!current()) return []
+      this.userEmotesLoad = null
+      this.scheduleUserEmotesRetry()
+      return this.userEmotes ?? []
     }
-    return this.userEmotes
+  }
+
+  /** Try again later while something shows them; partial lists don't ask again on their own. */
+  private scheduleUserEmotesRetry() {
+    if (this.userEmotesRetry) return
+    const delay = Math.min(5_000 * 2 ** this.userEmotesFailures, 5 * 60_000)
+    this.userEmotesFailures += 1
+    this.userEmotesRetry = setTimeout(() => {
+      this.userEmotesRetry = null
+      if (this.userEmoteListeners.size > 0) void this.loadUserEmotes()
+    }, delay)
+  }
+
+  private setUserEmotes(emotes: EmoteEntry[] | null) {
+    this.userEmotes = emotes
+    for (const listener of this.userEmoteListeners) listener()
+  }
+
+  /** Forget user emotes (and any fetch in flight) and tell subscribers. */
+  private resetUserEmotes(accountId: string | null) {
+    this.userEmotesGen += 1
+    this.userEmotesFor = accountId
+    this.userEmotesLoad = null
+    this.userEmotesFailures = 0
+    if (this.userEmotesRetry) clearTimeout(this.userEmotesRetry)
+    this.userEmotesRetry = null
+    if (this.userEmotes !== null) this.setUserEmotes(null)
   }
 
   // ---------- sending ----------
@@ -955,6 +1079,7 @@ class ChatStore {
     }
     const sender = this.sender
     if (!sender) return notConnected
+    if (this.meta.authError) return { ok: false, reason: 'not_connected', message: this.meta.authError }
 
     const block = this.getComposerState(channel).block
     if (block?.kind === 'ban') return { ok: false, reason: 'blocked', message: block.message }
@@ -1047,8 +1172,13 @@ class ChatStore {
       case 'connection-lost':
         if (this.meta.connected) this.updateMeta({ connected: false })
         break
+      case 'auth-failed':
+        this.handleAuthFailed()
+        break
       case 'room-state': {
-        const room = this.ensureRoom(normalizeChannelLogin(event.state.channel))
+        const login = normalizeChannelLogin(event.state.channel)
+        if (!this.channels.includes(login)) break
+        const room = this.ensureRoom(login)
         if (event.state.roomId) this.setRoomId(room, event.state.roomId)
         this.applyRoomModes(room, event.state.modes, event.state.isComplete)
         break
@@ -1080,7 +1210,9 @@ class ChatStore {
           const room = this.rooms.get(channel)
           if (this.options.clearChat && room && !role?.isModerator && !role?.isBroadcaster) {
             this.flushRoom(room)
+            this.rememberCleared(room)
             room.rows = EMPTY_ROWS
+            room.ids.clear()
             room.cacheDirty = true
             this.notifyRoom(room)
           }
@@ -1095,7 +1227,11 @@ class ChatStore {
 
   private handleSenderEvent(event: TwitchChatEvent) {
     switch (event.type) {
+      case 'auth-failed':
+        this.handleAuthFailed()
+        break
       case 'connected':
+        this.clearAuthError()
         // A fresh session starts unblocked; Twitch will say again if we're banned.
         for (const room of this.rooms.values()) this.setSendBlock(room, null)
         this.flushQueuedSends()
@@ -1133,6 +1269,25 @@ class ChatStore {
     }
   }
 
+  /** Twitch rejected the token and the client stopped retrying: say so above every composer. */
+  private handleAuthFailed() {
+    if (this.meta.authError !== AUTH_FAILED_MESSAGE) this.updateMeta({ authError: AUTH_FAILED_MESSAGE })
+    for (const login of this.channels) {
+      this.pushComposerNotice(login, { id: AUTH_NOTICE_ID, message: AUTH_FAILED_MESSAGE })
+    }
+    // Queued messages would never go out.
+    for (const send of this.queuedSends.splice(0)) {
+      this.rateLimiter.unrecordLast(send.channel)
+      this.emitOutcome({ type: 'rejected', channel: send.channel, message: AUTH_FAILED_MESSAGE })
+    }
+  }
+
+  private clearAuthError() {
+    if (!this.meta.authError) return
+    this.updateMeta({ authError: null })
+    for (const login of this.channels) this.dismissComposerNotice(login, AUTH_NOTICE_ID)
+  }
+
   // ---------- rooms ----------
 
   private ensureRoom(login: string): Room {
@@ -1144,6 +1299,7 @@ class ChatStore {
         rows: EMPTY_ROWS,
         pending: [],
         ids: new Set(),
+        clearedIds: null,
         dirty: false,
         roomEmotes: null,
         catalog: this.globalCatalog,
@@ -1158,14 +1314,11 @@ class ChatStore {
         cacheDirty: false,
         notifyPending: false,
         unprepared: 'none',
-        listeners: new Set(),
         chatters: new Map(),
         chatterList: null,
-        chatterListeners: new Set(),
         reloadingEmotes: false,
         modes: null,
         composer: EMPTY_COMPOSER,
-        composerListeners: new Set(),
         blockTimer: null,
         liveSeq: 0,
         historySeq: 0,
@@ -1180,9 +1333,9 @@ class ChatStore {
     if (room.roomId === roomId) return
     room.roomId = roomId
     void loadRoomEmotes(roomId).then((emotes) => {
-      if (this.rooms.get(room.login) !== room) return
+      if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
       room.roomEmotes = emotes
-      room.catalog = this.buildCatalog(emotes)
+      this.setCatalog(room, this.buildCatalog(emotes))
       this.rehydrate(room)
       this.syncSevenTv(room)
     })
@@ -1211,8 +1364,10 @@ class ChatStore {
   private loadChannelBadges(room: Room) {
     const account = this.account
     if (!account || !room.roomId) return
-    void fetchChannelBadges(room.roomId, account.accessToken, account.clientId)
+    const roomId = room.roomId
+    void fetchChannelBadges(roomId, account.accessToken, account.clientId)
       .then((badges) => {
+        if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
         room.badges = badges
         this.rehydrate(room)
       })
@@ -1223,12 +1378,16 @@ class ChatStore {
    * Fill a room from recent-messages. Optional: it's often down, so it only
    * ever adds messages we don't already have and never blocks or replaces
    * what's in memory.
+   *
+   * `markGap`: after a reconnect, messages newer than what we had were missed
+   * and count as unread. Not on first load: saved chat is from an earlier run,
+   * and only live messages make a channel unread.
    */
-  private async loadHistory(room: Room, limit: number) {
+  private async loadHistory(room: Room, limit: number, markGap: boolean) {
     if (!this.options.recentMessages || room.historyLoading) return
     room.historyLoading = true
     // Anything newer than this was missed. Taken now, before live chat resumes.
-    const gapAfter = this.newestChatTime(room)
+    const gapAfter = markGap ? this.newestChatTime(room) : null
     try {
       const messages = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
       if (this.rooms.get(room.login) !== room || messages.length === 0) return
@@ -1256,7 +1415,7 @@ class ChatStore {
     for (const login of this.channels) {
       const room = this.rooms.get(login)
       if (!room || now - room.historyFilledAt < GAP_FILL_MIN_INTERVAL_MS) continue
-      void this.loadHistory(room, GAP_FILL_LIMIT)
+      void this.loadHistory(room, GAP_FILL_LIMIT, true)
     }
   }
 
@@ -1271,7 +1430,7 @@ class ChatStore {
 
     const fresh: ChatRow[] = []
     for (const item of items) {
-      if (room.ids.has(item.message.id)) continue
+      if (room.ids.has(item.message.id) || room.clearedIds?.has(item.message.id)) continue
       room.ids.add(item.message.id)
       if (item.kind === 'chat') {
         this.observeChatters(room, item.message)
@@ -1306,6 +1465,25 @@ class ChatStore {
     this.notifyRoom(room)
   }
 
+  /** Remember what a room-wide clear removed, newest last, capped. */
+  private rememberCleared(room: Room) {
+    const cleared = room.clearedIds ?? new Set<string>()
+    for (let index = room.rows.length - 1; index >= 0; index -= 1) {
+      const row = room.rows[index]!
+      cleared.add(row.id)
+    }
+    for (const id of cleared) {
+      if (cleared.size <= CLEARED_ID_CAP) break
+      cleared.delete(id)
+    }
+    room.clearedIds = cleared.size > 0 ? cleared : null
+  }
+
+  private isOwnMessage(message: TwitchChatMessage) {
+    const self = this.account?.login.toLowerCase()
+    return Boolean(self) && message.userName.toLowerCase() === self
+  }
+
   private newestChatTime(room: Room): number | null {
     this.flushRoom(room)
     const newest = room.rows.find((row) => row.kind === 'chat')
@@ -1317,7 +1495,7 @@ class ChatStore {
     let unread = false
     let mentions = 0
     for (const row of rows) {
-      if (row.kind !== 'chat' || rowTime(row) <= after) continue
+      if (row.kind !== 'chat' || rowTime(row) <= after || this.isOwnMessage(row.message)) continue
       unread = true
       if (!row.mentionsSelf) continue
       mentions += 1
@@ -1449,8 +1627,8 @@ class ChatStore {
       deleted: message.deletedAt !== null,
       seq,
     }
-    // Hidden: skip tokens and badges until someone looks.
-    if (!this.foreground) {
+    // Hidden or not on screen: skip tokens and badges until someone looks.
+    if (this.shouldDefer(room)) {
       if (room.unprepared === 'none') room.unprepared = 'some'
       return { ...base, tokens: [], badges: [], source: null, memberBadge: null, unprepared: true }
     }
@@ -1495,7 +1673,7 @@ class ChatStore {
   }
 
   private buildNoticeRow(room: Room, message: TwitchSystemMessage, seq: number): ChatNoticeRow {
-    if (!this.foreground && message.details) {
+    if (message.details && this.shouldDefer(room)) {
       if (room.unprepared === 'none') room.unprepared = 'some'
       return { kind: 'notice', id: message.id, message, tokens: [], badges: [], seq, unprepared: true }
     }
@@ -1515,22 +1693,28 @@ class ChatStore {
   private prepareRows(room: Room) {
     const all = room.unprepared === 'all'
     room.unprepared = 'none'
-    room.rows = room.rows.map((row) => {
-      if (!all && !row.unprepared) return row
-      if (row.kind === 'chat') {
-        const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
-        if (!row.deleted && !row.suspicious) return rebuilt
-        return { ...rebuilt, deleted: row.deleted, suspicious: row.suspicious }
-      }
-      if (row.kind === 'automod') return this.buildAutomodRow(room, row.message, row.seq)
-      return this.buildNoticeRow(room, row.message, row.seq)
-    })
+    this.preparing = room
+    try {
+      room.rows = room.rows.map((row) => {
+        if (!all && !row.unprepared) return row
+        if (row.kind === 'chat') {
+          const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
+          if (!row.deleted && !row.suspicious) return rebuilt
+          return { ...rebuilt, deleted: row.deleted, suspicious: row.suspicious }
+        }
+        if (row.kind === 'automod') return this.buildAutomodRow(room, row.message, row.seq)
+        return this.buildNoticeRow(room, row.message, row.seq)
+      })
+    } finally {
+      this.preparing = null
+    }
   }
 
   private ingestMessage(message: TwitchChatMessage, historical: boolean) {
     const login = normalizeChannelLogin(message.channel)
     if (!this.channels.includes(login)) return
     const room = this.ensureRoom(login)
+    if (room.clearedIds?.has(message.id)) return
     if (room.ids.has(message.id)) {
       // EventSub got a monitored user's message first; IRC's copy has their color and flags.
       if (!historical) {
@@ -1550,14 +1734,16 @@ class ChatStore {
     room.pending.push(row)
     this.scheduleFlush()
 
-    if (!historical && message.userName.toLowerCase() === this.account?.login.toLowerCase()) {
+    const own = this.isOwnMessage(message)
+    if (!historical && own) {
       if (this.pendingSend?.channel === login) this.pendingSend = null
       this.emitOutcome({ type: 'echo', channel: login, text: message.text, isAction: message.flags.isAction })
     }
 
     if (!historical && row.mentionsSelf) this.emitMention(login, message, 'live')
 
-    if (!historical && login !== this.activeChannel) {
+    // Only other people's live messages make a channel unread.
+    if (!historical && !own && login !== this.activeChannel) {
       const current = this.meta.activity[login]
       const mentions = (current?.mentions ?? 0) + (row.mentionsSelf ? 1 : 0)
       if (!current?.unread || mentions !== current.mentions) {
@@ -1725,7 +1911,7 @@ class ChatStore {
   }
 
   private buildAutomodRow(room: Room, message: AutomodHeldMessage, seq: number): ChatAutomodRow {
-    if (!this.foreground) {
+    if (this.shouldDefer(room)) {
       if (room.unprepared === 'none') room.unprepared = 'some'
       return { kind: 'automod', id: message.id, message, tokens: [], badges: [], seq, unprepared: true }
     }
@@ -1827,7 +2013,7 @@ class ChatStore {
 
   private setComposer(room: Room, composer: ComposerState) {
     room.composer = composer
-    for (const listener of room.composerListeners) listener()
+    notifyListeners(this.composerListeners, room.login)
   }
 
   private setSendBlock(room: Room, block: SendBlock | null) {
@@ -1927,7 +2113,7 @@ class ChatStore {
       if (oldest !== undefined) room.chatters.delete(oldest)
     }
     room.chatterList = null
-    if (room.chatterListeners.size > 0) this.scheduleChatterNotify(room)
+    if (this.chatterListeners.has(room.login)) this.scheduleChatterNotify(room)
   }
 
   private scheduleChatterNotify(room: Room) {
@@ -1937,13 +2123,11 @@ class ChatStore {
       this.chatterTimer = null
       const rooms = Array.from(this.chatterDirty)
       this.chatterDirty.clear()
-      for (const dirty of rooms) {
-        for (const listener of dirty.chatterListeners) listener()
-      }
+      for (const dirty of rooms) notifyListeners(this.chatterListeners, dirty.login)
     }, CHATTER_NOTIFY_MS)
   }
 
-  /** Re-tokenize rows after emotes or badges finish loading. */
+  /** Re-tokenize rows after emotes or badges finish loading. Rooms nobody is watching wait for `getRows`. */
   private rehydrate(room: Room) {
     this.flushRoom(room)
     if (room.rows.length === 0) return
@@ -1952,6 +2136,7 @@ class ChatStore {
       room.notifyPending = true
       return
     }
+    if (!this.isWatched(room)) return
     this.prepareRows(room)
     this.notifyRoom(room)
   }
@@ -2073,6 +2258,7 @@ class ChatStore {
     this.memberBadgesAt = Date.now()
     void loadMemberBadges()
       .then((badges) => {
+        if (sameMemberBadges(this.memberBadges, badges)) return
         this.memberBadges = badges
         for (const room of this.rooms.values()) this.rehydrate(room)
       })
@@ -2112,7 +2298,7 @@ class ChatStore {
     if (!room.roomEmotes || !room.roomId) return
     room.roomEmotes = { ...room.roomEmotes, '7tv': seventv }
     setCachedRoomEmotes(room.roomId, room.roomEmotes)
-    room.catalog = this.buildCatalog(room.roomEmotes)
+    this.setCatalog(room, this.buildCatalog(room.roomEmotes))
     this.rehydrate(room)
   }
 
@@ -2196,6 +2382,8 @@ class ChatStore {
     if (room.pending.length === 0) return
     const incoming = room.pending.reverse()
     room.pending = []
+    // Pending rows can outlive a prepareRows that ran before they flushed.
+    if (room.unprepared === 'none' && incoming.some((row) => row.unprepared)) room.unprepared = 'some'
     this.replaceRows(room, [...incoming, ...room.rows])
   }
 
@@ -2214,7 +2402,30 @@ class ChatStore {
       room.notifyPending = true
       return
     }
-    for (const listener of room.listeners) listener()
+    notifyListeners(this.roomListeners, room.login)
+  }
+
+  /** Whether someone can see the room's rows right now. */
+  private isWatched(room: Room) {
+    return this.foreground && (this.roomListeners.get(room.login)?.size ?? 0) > 0
+  }
+
+  /** Build rows without tokens and badges for now; `getRows` fills them in on first read. */
+  private shouldDefer(room: Room) {
+    return this.preparing !== room && !this.isWatched(room)
+  }
+
+  private setCatalog(room: Room, catalog: EmoteCatalog) {
+    room.catalog = catalog
+    notifyListeners(this.catalogListeners, room.login)
+  }
+
+  /** The global catalog changed; rooms without their own catalog fall back to it. */
+  private setGlobalCatalog(catalog: EmoteCatalog | null) {
+    this.globalCatalog = catalog
+    for (const login of this.catalogListeners.keys()) {
+      if (!this.rooms.has(login)) notifyListeners(this.catalogListeners, login)
+    }
   }
 
   private updateMeta(patch: Partial<ChatMeta>) {
@@ -2244,8 +2455,15 @@ class ChatStore {
     try {
       const streams = await fetchLiveStreams(channels, account.accessToken, account.clientId)
       if (this.account !== account) return
+      const previous = this.meta.live
+      // Unchanged streams keep their object, so only changed channels re-render.
       const live: Record<string, TwitchLiveStream> = {}
-      for (const stream of streams) live[stream.login] = stream
+      let changed = streams.length !== Object.keys(previous).length
+      for (const stream of streams) {
+        const same = sameStream(stream, previous[stream.login])
+        live[stream.login] = same ? previous[stream.login]! : stream
+        if (!same) changed = true
+      }
 
       for (const stream of streams) {
         if (!this.liveKnown.has(stream.login) || this.meta.live[stream.login]) continue
@@ -2253,7 +2471,7 @@ class ChatStore {
         chatEvents.emit('live', { channel: stream.login, stream, inBackground: !this.foreground })
       }
       for (const login of channels) this.liveKnown.add(login)
-      this.updateMeta({ live })
+      if (changed) this.updateMeta({ live })
     } catch {
       // Keep the last known state on network errors.
     } finally {
