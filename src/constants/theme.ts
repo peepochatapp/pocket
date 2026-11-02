@@ -81,8 +81,8 @@ export const Colors = {
   },
 } as const
 
-export type ThemeColors = (typeof Colors)['dark'] | (typeof Colors)['light']
 export type ThemeColor = keyof typeof Colors.light & keyof typeof Colors.dark
+export type ThemeColors = Record<ThemeColor, string>
 
 export const Fonts = FontFamily
 

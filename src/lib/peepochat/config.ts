@@ -93,7 +93,6 @@ const twitchSchema = section({
 })
 
 export const THEME_OPTIONS = ['system', 'light', 'dark'] as const
-export const COLOR_SCHEME_OPTIONS = ['system', 'default'] as const
 export const TIMESTAMP_FORMAT_OPTIONS = ['24-hour', '12-hour', '12-hour-meridiem', 'none'] as const
 export const DELETED_MESSAGES_OPTIONS = ['strikethrough', 'show-on-hover', 'remove'] as const
 export const GIF_MESSAGE_OPTIONS = ['display', 'links', 'disabled'] as const
@@ -102,7 +101,8 @@ export const CHAT_MODES_OPTIONS = ['when-permitted', 'always', 'hidden'] as cons
 /** Pocket-only. Peepochat keeps its theme outside of backups. */
 const appearanceSchema = section({
   theme: oneOf(THEME_OPTIONS, 'system'),
-  colorScheme: oneOf(COLOR_SCHEME_OPTIONS, 'default'),
+  /** Material You: build the theme from the wallpaper on Android 12+. Off uses Peepochat's purple. */
+  dynamicColors: bool(true),
 })
 
 /** Pocket-only, and tied to this phone, so restoring a backup keeps the current values. */

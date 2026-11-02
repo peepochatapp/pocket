@@ -5,24 +5,20 @@ import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
 import { useEffect } from 'react'
-import { Platform, useColorScheme as useSystemScheme } from 'react-native'
+import { Platform } from 'react-native'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 
-import { Fonts, Colors } from '@/constants/theme'
+import { Fonts } from '@/constants/theme'
 import { outfitFontMap } from '@/constants/fonts'
 import { PeepochatProvider, usePeepochat } from '@/context/peepochat-context'
 import { useBackgroundConnection } from '@/hooks/chat/use-background-connection'
 import { useChatSession } from '@/hooks/chat/use-chat'
 import { useNotifications } from '@/hooks/chat/use-notifications'
+import { useResolvedScheme, useTheme } from '@/hooks/use-theme'
 import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
 
 SplashScreen.preventAutoHideAsync()
 applyOutfitDefaults()
-
-/** Dark unless the system explicitly asks for light, like Peepochat. */
-function useColorScheme(): 'light' | 'dark' {
-  return useSystemScheme() === 'light' ? 'light' : 'dark'
-}
 
 function SplashController({ fontsReady }: { fontsReady: boolean }) {
   const { isHydrating } = usePeepochat()
@@ -37,8 +33,8 @@ function SplashController({ fontsReady }: { fontsReady: boolean }) {
 }
 
 function SystemChrome() {
-  const colorScheme = useColorScheme()
-  const colors = Colors[colorScheme]
+  const colorScheme = useResolvedScheme()
+  const colors = useTheme()
 
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background)
@@ -85,8 +81,8 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
 }
 
 export default function RootLayout() {
-  const colorScheme = useColorScheme()
-  const colors = Colors[colorScheme]
+  const colorScheme = useResolvedScheme()
+  const colors = useTheme()
   const [fontsLoaded, fontError] = useFonts(outfitFontMap)
   const fontsReady = fontsLoaded || Boolean(fontError)
 
