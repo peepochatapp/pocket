@@ -22,11 +22,14 @@ export type TwitchUser = {
 
 export class TwitchApiError extends Error {
   status: number
+  /** From Ratelimit-Reset on a 429, when Twitch sent it. */
+  retryAfterMs: number | null
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, retryAfterMs: number | null = null) {
     super(message)
     this.name = 'TwitchApiError'
     this.status = status
+    this.retryAfterMs = retryAfterMs
   }
 }
 
@@ -394,6 +397,14 @@ export async function fetchUserEmotes(
 }
 
 /** Twitch puts a readable reason in `message`; prefer it over our fallback. */
+function retryAfterMs(response: Response): number | null {
+  if (response.status !== 429) return null
+  // Ratelimit-Reset is a Unix time in seconds.
+  const reset = Number(response.headers.get('Ratelimit-Reset'))
+  if (!Number.isFinite(reset) || reset <= 0) return null
+  return Math.max(0, reset * 1000 - Date.now())
+}
+
 async function throwHelixError(response: Response, fallback: string): Promise<never> {
   let message = fallback
   try {
@@ -402,7 +413,7 @@ async function throwHelixError(response: Response, fallback: string): Promise<ne
   } catch {
     // Keep the fallback when the body isn't JSON.
   }
-  throw new TwitchApiError(message, response.status)
+  throw new TwitchApiError(message, response.status, retryAfterMs(response))
 }
 
 export async function fetchTwitchUsersById(
@@ -611,6 +622,22 @@ export async function updateTwitchChatSettings({
   )
 }
 
+/** Deletes one chat message. Twitch refuses messages from the broadcaster, other moderators, or over 6 hours old. */
+export async function deleteTwitchChatMessage({
+  broadcasterId,
+  moderatorId,
+  messageId,
+  ...auth
+}: HelixAuth & { broadcasterId: string; moderatorId: string; messageId: string }) {
+  await helixSend(
+    'DELETE',
+    'moderation/chat',
+    { broadcaster_id: broadcasterId, moderator_id: moderatorId, message_id: messageId },
+    auth,
+    'Could not delete the message.'
+  )
+}
+
 export async function sendTwitchAnnouncement({
   broadcasterId,
   moderatorId,
@@ -720,5 +747,54 @@ export async function setTwitchUserBlocked({
     { target_user_id: targetUserId },
     auth,
     blocked ? 'Could not block user.' : 'Could not unblock user.'
+  )
+}
+
+// ---------- EventSub and AutoMod ----------
+
+export type EventSubSubscriptionRequest = {
+  type: string
+  version: string
+  condition: Record<string, string>
+  transport: { method: 'websocket'; session_id: string }
+}
+
+export async function createTwitchEventSubSubscription({
+  subscription,
+  ...auth
+}: HelixAuth & { subscription: EventSubSubscriptionRequest }): Promise<{ id: string; status: string }> {
+  const payload = await helixSend<{ data?: { id: string; status: string }[] }>(
+    'POST',
+    'eventsub/subscriptions',
+    {},
+    auth,
+    'Could not subscribe to channel events.',
+    subscription
+  )
+  const created = payload?.data?.[0]
+  return { id: created?.id ?? '', status: created?.status ?? 'enabled' }
+}
+
+export async function deleteTwitchEventSubSubscription({
+  subscriptionId,
+  ...auth
+}: HelixAuth & { subscriptionId: string }) {
+  await helixSend('DELETE', 'eventsub/subscriptions', { id: subscriptionId }, auth, 'Could not unsubscribe.')
+}
+
+/** Approves (ALLOW) or denies (DENY) a message AutoMod is holding. */
+export async function manageHeldAutomodMessage({
+  moderatorId,
+  messageId,
+  action,
+  ...auth
+}: HelixAuth & { moderatorId: string; messageId: string; action: 'ALLOW' | 'DENY' }) {
+  await helixSend(
+    'POST',
+    'moderation/automod/message',
+    {},
+    auth,
+    action === 'ALLOW' ? 'Could not approve the message.' : 'Could not deny the message.',
+    { user_id: moderatorId, msg_id: messageId, action }
   )
 }

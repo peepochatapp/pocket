@@ -1,0 +1,197 @@
+import * as Clipboard from 'expo-clipboard'
+import * as Haptics from 'expo-haptics'
+import { useState } from 'react'
+import { Alert, StyleSheet, Text, View } from 'react-native'
+
+import { CARD_PADDING, PageHeader, StatusNote, type CardStatus } from '@/components/cards/card-parts'
+import { Sheet } from '@/components/ui/sheet'
+import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
+import { ChatMetrics, Fonts, Spacing } from '@/constants/theme'
+import { usePeepochat } from '@/context/peepochat-context'
+import { useChatMeta } from '@/hooks/chat/use-chat'
+import { useTheme } from '@/hooks/use-theme'
+import { chatStore, type ChatMessageRow } from '@/lib/chat/chat-store'
+import { hasScope, moderationAccess, TIMEOUT_PRESETS } from '@/lib/chat/moderation'
+import { banTwitchUser, deleteTwitchChatMessage } from '@/lib/twitch/twitch-api'
+
+const DELETE_SCOPE = 'moderator:manage:chat_messages'
+
+type Props = {
+  /** The long-pressed message; null hides the sheet. */
+  row: ChatMessageRow | null
+  channelLogin: string
+  canSend: boolean
+  onClose: () => void
+  onReply: (row: ChatMessageRow) => void
+  onMention: (displayName: string) => void
+}
+
+type Page = 'main' | 'timeout'
+
+/** What you can do with a long-pressed message, per the quick action settings. */
+export function MessageActionsSheet({ row, channelLogin, canSend, onClose, onReply, onMention }: Props) {
+  const colors = useTheme()
+  const { account, config } = usePeepochat()
+  const quickActions = config.chat.messageQuickActions
+  const role = useChatMeta().roles[channelLogin] ?? null
+  const [shown, setShown] = useState(row)
+  const [page, setPage] = useState<Page>('main')
+  const [pending, setPending] = useState(false)
+  const [status, setStatus] = useState<CardStatus | null>(null)
+
+  // Keep the last message on screen while the sheet animates out; start fresh for a new one.
+  if (row && row !== shown) {
+    setShown(row)
+    setPage('main')
+    setStatus(null)
+  }
+  if (!shown) return null
+
+  const { message } = shown
+  const name = message.displayName || message.userName
+  const self = account?.login.toLowerCase() ?? ''
+  const author = message.userName.toLowerCase()
+  const isBroadcaster = self === channelLogin || Boolean(role?.isBroadcaster)
+  const isModerator = isBroadcaster || Boolean(role?.isModerator)
+  const canDelete =
+    quickActions.deleteEnabled &&
+    !shown.deleted &&
+    isModerator &&
+    hasScope(account, DELETE_SCOPE) &&
+    // Twitch won't delete the broadcaster's or another moderator's messages.
+    (author === self || (author !== channelLogin && !message.flags.isBroadcaster && !message.flags.isModerator))
+  const access = moderationAccess({
+    account,
+    channelLogin,
+    self: role,
+    target: { userId: message.userId, login: author, isModerator: message.flags.isModerator },
+  })
+  const canBan = access.canBan && Boolean(message.userId)
+
+  /** Runs a moderation call; closes on success, shows the error in the sheet otherwise. */
+  const run = async (action: (auth: { broadcasterId: string; moderatorId: string; accessToken: string; clientId: string }) => Promise<void>, fallback: string) => {
+    const broadcasterId = chatStore.getRoomId(channelLogin)
+    if (pending || !account || !broadcasterId) return
+    setPending(true)
+    setStatus(null)
+    try {
+      await action({ broadcasterId, moderatorId: account.id, accessToken: account.accessToken, clientId: account.clientId })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      onClose()
+    } catch (error) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+      setPage('main')
+      setStatus({ tone: 'error', text: error instanceof Error && error.message ? error.message : fallback })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  const timeout = (seconds: number) =>
+    void run(
+      (auth) => banTwitchUser({ ...auth, userId: message.userId!, durationSeconds: seconds }),
+      `Couldn't time out ${name}.`
+    )
+
+  const confirmBan = () =>
+    Alert.alert(`Ban ${name}?`, `They won't be able to chat in ${channelLogin} until pardoned.`, [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Ban',
+        style: 'destructive',
+        onPress: () => void run((auth) => banTwitchUser({ ...auth, userId: message.userId! }), `Couldn't ban ${name}.`),
+      },
+    ])
+
+  const items: SheetMenuItem[] = []
+  if (canSend && !shown.deleted) {
+    if (quickActions.replyEnabled) {
+      items.push({ key: 'reply', label: 'Reply', icon: 'reply', onPress: () => onReply(shown) })
+    }
+    items.push({ key: 'mention', label: `Mention @${name}`, icon: 'add', onPress: () => onMention(name) })
+  }
+  if (quickActions.copyEnabled) {
+    items.push({
+      key: 'copy',
+      label: 'Copy message',
+      icon: 'copy',
+      onPress: () => {
+        onClose()
+        void Clipboard.setStringAsync(message.text)
+      },
+    })
+  }
+  if (canDelete) {
+    items.push({
+      key: 'delete',
+      label: 'Delete message',
+      icon: 'delete',
+      destructive: true,
+      onPress: () =>
+        void run(
+          (auth) => deleteTwitchChatMessage({ ...auth, messageId: message.id }),
+          "Couldn't delete the message."
+        ),
+    })
+  }
+  if (quickActions.timeoutEnabled && canBan) {
+    items.push({ key: 'timeout', label: `Timeout ${name}`, icon: 'timer', onPress: () => setPage('timeout') })
+  }
+  if (quickActions.banEnabled && canBan) {
+    items.push({ key: 'ban', label: `Ban ${name}`, icon: 'ban', destructive: true, onPress: confirmBan })
+  }
+
+  return (
+    <Sheet visible={row !== null} onClose={onClose}>
+      {page === 'main' ? (
+        <>
+          <View style={styles.preview}>
+            <Text style={[styles.previewName, { color: colors.text }]}>{name}</Text>
+            <Text style={[styles.previewText, { color: colors.textSecondary }]} numberOfLines={3}>
+              {message.text}
+            </Text>
+          </View>
+          {status ? (
+            <View style={styles.status}>
+              <StatusNote status={status} />
+            </View>
+          ) : null}
+          <SheetMenu items={items} />
+        </>
+      ) : (
+        <View>
+          <PageHeader title={`Timeout ${name}`} onBack={() => setPage('main')} />
+          <SheetMenu
+            items={TIMEOUT_PRESETS.map((preset) => ({
+              key: preset.short,
+              label: preset.label,
+              icon: 'timer',
+              onPress: () => timeout(preset.seconds),
+            }))}
+          />
+        </View>
+      )}
+    </Sheet>
+  )
+}
+
+const styles = StyleSheet.create({
+  preview: {
+    paddingHorizontal: Spacing.four - 4,
+    paddingBottom: Spacing.two,
+    gap: 2,
+  },
+  previewName: {
+    fontSize: 15,
+    fontFamily: Fonts.semiBold,
+  },
+  previewText: {
+    fontSize: ChatMetrics.fontSize,
+    lineHeight: ChatMetrics.lineHeight,
+    fontFamily: Fonts.regular,
+  },
+  status: {
+    paddingHorizontal: CARD_PADDING,
+    paddingBottom: Spacing.two,
+  },
+})

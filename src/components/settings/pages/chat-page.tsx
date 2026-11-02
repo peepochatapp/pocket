@@ -34,12 +34,12 @@ const CHAT_MODES_OPTIONS: SelectOption<ChatConfig['chatModesVisibility']>[] = [
 
 type QuickAction = keyof ChatConfig['messageQuickActions']
 
-const QUICK_ACTIONS: { key: QuickAction; title: string; soon?: boolean; description?: string }[] = [
+const QUICK_ACTIONS: { key: QuickAction; title: string; description?: string }[] = [
   { key: 'copyEnabled', title: 'Copy message' },
   { key: 'replyEnabled', title: 'Reply' },
-  { key: 'deleteEnabled', title: 'Delete message', soon: true, description: 'Only in channels you moderate.' },
-  { key: 'timeoutEnabled', title: 'Timeout', soon: true, description: 'Only in channels you moderate.' },
-  { key: 'banEnabled', title: 'Ban', soon: true, description: 'Only in channels you moderate.' },
+  { key: 'deleteEnabled', title: 'Delete message', description: 'Only in channels you moderate.' },
+  { key: 'timeoutEnabled', title: 'Timeout', description: 'Only in channels you moderate.' },
+  { key: 'banEnabled', title: 'Ban', description: 'Only in channels you moderate.' },
 ]
 
 export function ChatPage() {
@@ -84,7 +84,6 @@ export function ChatPage() {
             icon="pardon"
             title="Show suspicious activity"
             description="Show monitored or restricted messages in channels you moderate."
-            soon
             value={chat.showSuspiciousActivity}
             onValueChange={(showSuspiciousActivity) => updateSettings('chat', { showSuspiciousActivity })}
           />
@@ -134,7 +133,6 @@ export function ChatPage() {
               key={action.key}
               title={action.title}
               description={action.description}
-              soon={action.soon}
               value={chat.messageQuickActions[action.key]}
               onValueChange={(enabled) =>
                 updateSettings('chat', (current) => ({

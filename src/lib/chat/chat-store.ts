@@ -68,6 +68,7 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 import {
   createClearChatModActionMessage,
   EMPTY_SYSTEM_MESSAGE_META,
+  isAnonymousBanTimeoutSystemMessage,
   TwitchChatClient,
   type TwitchChatEvent,
   type TwitchChatMessage,
@@ -75,6 +76,26 @@ import {
   type TwitchSystemMessage,
 } from '@/lib/twitch/twitch-chat'
 import { fetchRecentMessages } from '@/lib/twitch/recent-messages'
+import {
+  automodHeldId,
+  OWN_HELD_NOTICE,
+  ownHeldNoticeId,
+  ownHeldResultMessage,
+  parseAutomodHold,
+  parseAutomodUpdate,
+  parseOwnHeldMessage,
+  type AutomodHeldMessage,
+  type AutomodHeldStatus,
+} from '@/lib/twitch/eventsub/automod'
+import { EventSubClient, type EventSubNotification } from '@/lib/twitch/eventsub/client'
+import {
+  parseChannelModerate,
+  parseSuspiciousMessage,
+  parseSuspiciousUpdate,
+  type SuspiciousStatus,
+} from '@/lib/twitch/eventsub/moderate'
+import { extractModerateTargetNames } from '@/lib/twitch/eventsub/parse'
+import { buildEventSubSubscriptions } from '@/lib/twitch/eventsub/subscriptions'
 
 export type ChatMessageRow = {
   kind: 'chat'
@@ -91,7 +112,20 @@ export type ChatMessageRow = {
   deleted: boolean
   /** Position in the channel's history; neighbours differ by one. */
   seq: number
+  /** From a monitored or restricted user; only moderators see this. */
+  suspicious?: SuspiciousStatus
   /** Built in the background without tokens or badges; rebuilt before it's shown. */
+  unprepared?: true
+}
+
+/** A message AutoMod is holding; moderators tap it to approve or deny. */
+export type ChatAutomodRow = {
+  kind: 'automod'
+  id: string
+  message: AutomodHeldMessage
+  tokens: MessageToken[]
+  badges: TwitchBadgeImage[]
+  seq: number
   unprepared?: true
 }
 
@@ -114,7 +148,7 @@ export type SourceChannel = {
   avatarUrl: string
 }
 
-export type ChatRow = ChatMessageRow | ChatNoticeRow
+export type ChatRow = ChatMessageRow | ChatNoticeRow | ChatAutomodRow
 
 /** Someone seen talking in a channel this session. */
 export type ChannelChatter = {
@@ -221,6 +255,8 @@ export type ChatStoreOptions = {
   liveEmoteUpdates: boolean
   mentionPings: boolean
   pingRules: PingRule[]
+  /** Moderators: show messages from monitored and restricted users. */
+  showSuspiciousActivity: boolean
 }
 
 const DEFAULT_OPTIONS: ChatStoreOptions = {
@@ -232,6 +268,7 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   liveEmoteUpdates: true,
   mentionPings: true,
   pingRules: [],
+  showSuspiciousActivity: true,
 }
 
 type CompiledPingRule = { id: string; pattern: string; regex: RegExp; notify: boolean }
@@ -281,6 +318,8 @@ const EMPTY_COMPOSER: ComposerState = { notices: [], block: null }
 const PENDING_SEND_MS = 5_000
 /** How often the channel on screen re-checks its shared chat session. */
 const SHARED_CHAT_POLL_MS = 60_000
+/** An IRC ban line this soon after EventSub's version of it is a duplicate. */
+const MOD_ACTION_DEDUPE_MS = 10_000
 
 function timestampMs(value: string) {
   const parsed = Date.parse(value)
@@ -362,6 +401,7 @@ class ChatStore {
   private memberBadgesAt = 0
   private memberBadgesLoading = false
   private sevenTv = new SevenTvEventClient()
+  private eventSub = new EventSubClient((notification) => this.handleEventSub(notification))
 
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private chatterTimer: ReturnType<typeof setTimeout> | null = null
@@ -428,6 +468,7 @@ class ChatStore {
     if (providersChanged || previous.liveEmoteUpdates !== options.liveEmoteUpdates) {
       for (const room of this.rooms.values()) this.syncSevenTv(room)
     }
+    if (previous.showSuspiciousActivity !== options.showSuspiciousActivity) this.syncEventSub()
     const pingsChanged =
       previous.mentionPings !== options.mentionPings || previous.pingRules !== options.pingRules
     if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
@@ -489,6 +530,7 @@ class ChatStore {
     this.saveCache(true)
     this.reader?.close()
     this.sender?.close()
+    this.eventSub.disconnect()
     if (this.meta.connected) this.updateMeta({ connected: false })
   }
 
@@ -559,6 +601,7 @@ class ChatStore {
       // Mention highlights depend on who's signed in (saved chat loads before that's known).
       for (const room of this.rooms.values()) this.rehydrate(room)
     }
+    this.syncEventSub()
   }
 
   private setChannels(channels: string[]) {
@@ -605,6 +648,7 @@ class ChatStore {
       this.reader?.setChannels(next)
     }
     this.restartLivePolling()
+    this.syncEventSub()
   }
 
   setActiveChannel(login: string) {
@@ -668,7 +712,10 @@ class ChatStore {
     if (changed && this.activeChannel) this.markRead(this.activeChannel)
     // 2. Make sure the sockets are alive; gaps fill once the reader reconnects.
     this.reconnectIfNecessary()
-    if (changed) this.sevenTv.ensureAlive()
+    if (changed) {
+      this.sevenTv.ensureAlive()
+      this.eventSub.resume()
+    }
     if (now - this.lastLivePollAt > LIVE_STALE_MS) void this.pollLive()
     devChatLogger.debug('background:resume', { awayMs: changed && this.hiddenAt ? now - this.hiddenAt : 0 })
   }
@@ -697,6 +744,7 @@ class ChatStore {
     this.lastPumpAt = now
     this.reader?.pump(now)
     this.sender?.pump(now)
+    this.eventSub.pump(now)
     this.flushAll()
     this.expireQueuedSends(now)
     if (this.account && this.channels.length > 0 && now - this.lastLivePollAt >= LIVE_POLL_MS) {
@@ -1022,7 +1070,7 @@ class ChatStore {
         if (target) {
           this.markDeleted(channel, (row) => row.message.userName.toLowerCase() === target)
           const notice = createClearChatModActionMessage(event.event)
-          if (notice) this.pushNotice(channel, notice)
+          if (notice && !this.hasAttributedModAction(channel, target)) this.pushNotice(channel, notice)
           if (target === this.account?.login.toLowerCase()) {
             this.applySelfRestriction(channel, event.event.banDurationSeconds)
           }
@@ -1071,6 +1119,7 @@ class ChatStore {
           current?.isVip !== next.isVip
         ) {
           this.updateMeta({ roles: { ...this.meta.roles, [login]: next } })
+          this.syncEventSub()
         }
         break
       }
@@ -1140,6 +1189,7 @@ class ChatStore {
     this.loadChannelBadges(room)
     this.loadCheermotes(room)
     void this.checkSharedChat(room, 'join')
+    this.syncEventSub()
   }
 
   private loadCheermotes(room: Room) {
@@ -1469,8 +1519,10 @@ class ChatStore {
       if (!all && !row.unprepared) return row
       if (row.kind === 'chat') {
         const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
-        return row.deleted ? { ...rebuilt, deleted: true } : rebuilt
+        if (!row.deleted && !row.suspicious) return rebuilt
+        return { ...rebuilt, deleted: row.deleted, suspicious: row.suspicious }
       }
+      if (row.kind === 'automod') return this.buildAutomodRow(room, row.message, row.seq)
       return this.buildNoticeRow(room, row.message, row.seq)
     })
   }
@@ -1479,7 +1531,17 @@ class ChatStore {
     const login = normalizeChannelLogin(message.channel)
     if (!this.channels.includes(login)) return
     const room = this.ensureRoom(login)
-    if (room.ids.has(message.id)) return
+    if (room.ids.has(message.id)) {
+      // EventSub got a monitored user's message first; IRC's copy has their color and flags.
+      if (!historical) {
+        this.updateRow(room, message.id, (row) =>
+          row.kind === 'chat' && row.suspicious && !row.message.color
+            ? { ...this.buildChatRow(room, message, false, row.seq), suspicious: row.suspicious }
+            : row
+        )
+      }
+      return
+    }
     if (message.roomId && !room.roomId) this.setRoomId(room, message.roomId)
 
     const row = this.buildChatRow(room, message, historical, ++room.liveSeq)
@@ -1532,6 +1594,210 @@ class ChatStore {
       room.cacheDirty = true
       this.notifyRoom(room)
     }
+  }
+
+  /**
+   * Replaces (or, returning null, removes) the row with this id. Returns
+   * false when the room doesn't have it.
+   */
+  private updateRow(room: Room, id: string, update: (row: ChatRow) => ChatRow | null): boolean {
+    this.flushRoom(room)
+    const index = room.rows.findIndex((row) => row.id === id)
+    if (index < 0) return false
+    const current = room.rows[index]!
+    const next = update(current)
+    if (next === current) return true
+    const rows = room.rows.slice()
+    if (next) {
+      rows[index] = next
+    } else {
+      rows.splice(index, 1)
+      room.ids.delete(id)
+    }
+    room.rows = rows
+    room.cacheDirty = true
+    this.notifyRoom(room)
+    return true
+  }
+
+  // ---------- EventSub (AutoMod, mod actions, suspicious users) ----------
+
+  /** Point EventSub at the current account, channels and roles. Cheap when nothing changed. */
+  private syncEventSub() {
+    const account = this.account
+    if (!account) {
+      this.eventSub.configure(null, [])
+      return
+    }
+    const self = account.login.toLowerCase()
+    const channels = this.channels.flatMap((login) => {
+      const roomId = this.rooms.get(login)?.roomId
+      if (!roomId) return []
+      const role = this.meta.roles[login]
+      const canModerate = login === self || Boolean(role?.isBroadcaster || role?.isModerator)
+      return [{ login, roomId, canModerate }]
+    })
+    this.eventSub.configure(
+      { accessToken: account.accessToken, clientId: account.clientId, userId: account.id },
+      buildEventSubSubscriptions({
+        account,
+        channels,
+        showSuspiciousActivity: this.options.showSuspiciousActivity,
+      })
+    )
+  }
+
+  private handleEventSub(notification: EventSubNotification) {
+    if (!this.foreground) this.maybePump()
+    const { event, type, messageId, timestamp } = notification
+    const login = normalizeChannelLogin(
+      notification.channelLogin || (typeof event.broadcaster_user_login === 'string' ? event.broadcaster_user_login : '')
+    )
+    if (!login || !this.channels.includes(login)) return
+    const room = this.ensureRoom(login)
+
+    switch (type) {
+      case 'channel.moderate': {
+        const parsed = parseChannelModerate(event, login, room.roomId, messageId, timestamp)
+        if (!parsed) return
+        this.removeAnonymousModActions(room, extractModerateTargetNames(event))
+        this.pushNotice(login, parsed.message)
+        const { action } = parsed
+        const isSelf =
+          (action.targetUserId && action.targetUserId === this.account?.id) ||
+          action.targetUserName === this.account?.login.toLowerCase()
+        // IRC covers our own timeouts and bans; only it doesn't say when they're lifted.
+        if (isSelf && (action.kind === 'untimeout' || action.kind === 'unban')) this.setSendBlock(room, null)
+        return
+      }
+      case 'automod.message.hold': {
+        const held = parseAutomodHold(event, login, room.roomId)
+        if (held) this.upsertAutomod(room, held)
+        return
+      }
+      case 'automod.message.update': {
+        const update = parseAutomodUpdate(event)
+        if (update) this.resolveAutomod(login, update.messageId, update.status)
+        return
+      }
+      case 'channel.chat.user_message_hold': {
+        const held = parseOwnHeldMessage(event)
+        if (!held) return
+        // Replaces IRC's vaguer "being checked by mods" notice.
+        this.dismissComposerNotice(login, `${login}:automod`)
+        this.pushComposerNotice(login, { id: ownHeldNoticeId(login, held.messageId), message: OWN_HELD_NOTICE })
+        return
+      }
+      case 'channel.chat.user_message_update': {
+        const update = parseOwnHeldMessage(event)
+        if (!update?.status) return
+        this.dismissComposerNotice(login, ownHeldNoticeId(login, update.messageId))
+        const message = ownHeldResultMessage(login, room.roomId, update.messageId, update.status, timestamp)
+        if (message) this.pushNotice(login, message)
+        return
+      }
+      case 'channel.suspicious_user.message': {
+        if (!this.options.showSuspiciousActivity) return
+        const parsed = parseSuspiciousMessage(event, login, room.roomId, timestamp)
+        if (!parsed) return
+        const { message, status } = parsed
+        // A monitored user's message also comes over IRC; mark that copy instead.
+        const marked = this.updateRow(room, message.id, (row) =>
+          row.kind === 'chat' ? { ...row, suspicious: status } : row
+        )
+        // (updateRow flushed pending rows, so a miss means we don't have it.)
+        if (marked) return
+        this.ingestMessage(message, false)
+        const index = room.pending.findIndex((row) => row.id === message.id)
+        const row = room.pending[index]
+        if (row?.kind === 'chat') room.pending[index] = { ...row, suspicious: status }
+        return
+      }
+      case 'channel.suspicious_user.update': {
+        if (!this.options.showSuspiciousActivity) return
+        const message = parseSuspiciousUpdate(event, login, room.roomId, messageId, timestamp)
+        if (message) this.pushNotice(login, message)
+        return
+      }
+      default:
+        return
+    }
+  }
+
+  private buildAutomodRow(room: Room, message: AutomodHeldMessage, seq: number): ChatAutomodRow {
+    if (!this.foreground) {
+      if (room.unprepared === 'none') room.unprepared = 'some'
+      return { kind: 'automod', id: message.id, message, tokens: [], badges: [], seq, unprepared: true }
+    }
+    const { tokens } = tokenizeMessage(message.text, {
+      twitchEmotes: message.emotes,
+      catalog: room.catalog ?? this.globalCatalog,
+      selfLogin: this.account?.login ?? null,
+      zeroWidth: this.options.zeroWidth,
+    })
+    return {
+      kind: 'automod',
+      id: message.id,
+      message,
+      tokens,
+      badges: this.resolveBadges(message.badges, room.badges),
+      seq,
+    }
+  }
+
+  private upsertAutomod(room: Room, message: AutomodHeldMessage) {
+    const replaced = this.updateRow(room, message.id, (row) =>
+      row.kind === 'automod' && row.message.status === 'pending' ? this.buildAutomodRow(room, message, row.seq) : row
+    )
+    if (replaced || room.ids.has(message.id)) return
+    room.ids.add(message.id)
+    room.pending.push(this.buildAutomodRow(room, message, ++room.liveSeq))
+    this.scheduleFlush()
+  }
+
+  /**
+   * A held message was dealt with. Approved and denied ones leave chat (an
+   * approved one then arrives as a normal message), like in Peepochat;
+   * expired ones stay, marked as such.
+   */
+  resolveAutomod(login: string, messageId: string, status: Exclude<AutomodHeldStatus, 'pending'>) {
+    const channel = normalizeChannelLogin(login)
+    const room = this.rooms.get(channel)
+    if (!room) return
+    this.updateRow(room, automodHeldId(channel, messageId), (row) => {
+      if (row.kind !== 'automod' || row.message.status !== 'pending') return row
+      if (status !== 'expired') return null
+      return { ...row, message: { ...row.message, status } }
+    })
+  }
+
+  /** Drops IRC's "x was banned" lines that EventSub is about to replace with the moderator's name. */
+  private removeAnonymousModActions(room: Room, targets: string[]) {
+    if (targets.length === 0) return
+    const isAnonymous = (row: ChatRow) =>
+      row.kind === 'notice' && targets.some((name) => isAnonymousBanTimeoutSystemMessage(row.message, name))
+    this.flushRoom(room)
+    if (!room.rows.some(isAnonymous)) return
+    room.rows = room.rows.filter((row) => {
+      if (!isAnonymous(row)) return true
+      room.ids.delete(row.id)
+      return false
+    })
+    this.notifyRoom(room)
+  }
+
+  /** Whether EventSub just reported who timed out or banned this user. */
+  private hasAttributedModAction(login: string, target: string) {
+    const room = this.rooms.get(login)
+    if (!room) return false
+    const since = Date.now() - MOD_ACTION_DEDUPE_MS
+    const matches = (row: ChatRow) =>
+      row.kind === 'notice' &&
+      row.message.event === 'mod_action' &&
+      row.message.actor !== null &&
+      row.message.target?.userName === target &&
+      rowTime(row) >= since
+    return room.pending.some(matches) || room.rows.slice(0, 50).some(matches)
   }
 
   // ---------- room modes ----------

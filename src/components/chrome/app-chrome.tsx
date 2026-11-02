@@ -29,6 +29,7 @@ import { TopBar } from '@/components/chrome/top-bar'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { useNotificationUnreadCount } from '@/lib/notifications/notification-center'
@@ -74,7 +75,9 @@ function hasPingsSnapshot() {
 
 export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
-  const { channels, activeChannelLogin, setActiveChannel } = usePeepochat()
+  const { channels, activeChannelLogin, setActiveChannel, config } = usePeepochat()
+  const activeLive = useLiveStream(activeChannelLogin)
+  const showLive = config.highlights.liveIndicatorsEnabled && activeLive !== null
   useRefreshChannelProfiles()
   const hasPings = useSyncExternalStore(chatStore.subscribeMeta, hasPingsSnapshot)
   const notificationCount = useNotificationUnreadCount()
@@ -213,6 +216,7 @@ export function AppChrome({ children }: PropsWithChildren) {
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.sidebar }]}>
       <TopBar
         channel={activeChannel}
+        live={showLive}
         progress={progress}
         sidebarOpen={sidebarOpen}
         hasPings={hasPings}

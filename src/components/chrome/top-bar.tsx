@@ -22,6 +22,8 @@ import type { TwitchChannel } from '@/lib/peepochat/config'
 
 type Props = {
   channel: TwitchChannel | null
+  /** The channel is streaming right now. */
+  live: boolean
   progress: SharedValue<number>
   /** Settled sidebar state; decides what the right-hand button does. */
   sidebarOpen: boolean
@@ -92,6 +94,7 @@ function useSwapStyles(progress: SharedValue<number>) {
  */
 export function TopBar({
   channel,
+  live,
   progress,
   sidebarOpen,
   hasPings,
@@ -154,17 +157,22 @@ export function TopBar({
               disabled={!channel || sidebarOpen}
               onPress={onChannelPress}
               accessibilityRole="button"
-              accessibilityLabel={channel ? `Manage ${title}` : undefined}
+              accessibilityLabel={channel ? `Manage ${title}${live ? ', live' : ''}` : undefined}
               accessibilityElementsHidden={sidebarOpen}
               importantForAccessibility={sidebarOpen ? 'no-hide-descendants' : 'auto'}
               hitSlop={8}
               style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
               {channel ? (
-                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={28} />
+                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={live ? 32 : 28} live={live} />
               ) : null}
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                 {title}
               </Text>
+              {channel && live ? (
+                <View style={[styles.livePill, { backgroundColor: colors.live }]}>
+                  <Text style={styles.livePillText}>LIVE</Text>
+                </View>
+              ) : null}
             </Pressable>
           </Animated.View>
           <Animated.View
@@ -294,6 +302,18 @@ const styles = StyleSheet.create({
   title: {
     flexShrink: 1,
     fontSize: 17,
+    fontFamily: Fonts.bold,
+  },
+  livePill: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  livePillText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    lineHeight: 13,
+    letterSpacing: 0.4,
     fontFamily: Fonts.bold,
   },
 })

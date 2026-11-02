@@ -1,19 +1,43 @@
 import * as WebBrowser from 'expo-web-browser'
-import { useCallback, useRef, useState } from 'react'
-import { Alert, Linking, Pressable, StyleSheet, Text, View } from 'react-native'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
+import { InfoTile } from '@/components/cards/card-parts'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { ChattersSheet } from '@/components/chrome/chatters-sheet'
+import { formatViewers } from '@/components/chrome/top-bar'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import type { TwitchChannel } from '@/lib/peepochat/config'
+import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 // Same chatlogs instance the Peepochat web client links to.
 const CHATLOGS_URL = 'https://logs.rcw.lol'
+
+/** "2h 14m", "45m", or "Just started". */
+export function formatUptime(startedAt: string, now: number) {
+  const started = Date.parse(startedAt)
+  if (!Number.isFinite(started)) return 'Unknown'
+  const minutes = Math.floor(Math.max(0, now - started) / 60_000)
+  if (minutes < 1) return 'Just started'
+  const hours = Math.floor(minutes / 60)
+  return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`
+}
+
+/** The time now, updated every 30s so uptime keeps counting. */
+function useNow() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000)
+    return () => clearInterval(timer)
+  }, [])
+  return now
+}
 
 type Props = {
   /** The channel to manage; null hides the sheet. */
@@ -24,8 +48,10 @@ type Props = {
 /** Actions for a single channel: chatters, emotes, links and removal. */
 export function ChannelSheet({ channel, onClose }: Props) {
   const colors = useTheme()
-  const { removeChannel } = usePeepochat()
+  const { removeChannel, config } = usePeepochat()
   const [shown, setShown] = useState(channel)
+  const liveStream = useLiveStream(shown?.login)
+  const live = config.highlights.liveIndicatorsEnabled ? liveStream : null
   const [chattersLogin, setChattersLogin] = useState<string | null>(null)
   // Some follow-ups open another modal, which iOS can't present while this one animates out.
   const afterDismiss = useRef<(() => void) | null>(null)
@@ -78,28 +104,60 @@ export function ChannelSheet({ channel, onClose }: Props) {
 
   return (
     <>
-      <Sheet visible={channel !== null} onClose={onClose} onDismissed={handleDismissed}>
-        <View style={styles.header}>
-          <ChannelAvatar login={login} uri={shown.profileImageUrl} size={52} />
-          <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-            {name}
-          </Text>
-        </View>
+      <Sheet visible={channel !== null} onClose={onClose} onDismissed={handleDismissed} maxHeight="90%">
+        <SheetScrollable>
+          <ScrollView style={styles.scroll} bounces={false}>
+            <View style={styles.header}>
+              <View>
+                <ChannelAvatar login={login} uri={shown.profileImageUrl} size={live ? 60 : 52} live={live !== null} />
+                {live ? (
+                  <View style={[styles.liveBadge, { backgroundColor: colors.live, borderColor: colors.background }]}>
+                    <Text style={styles.liveBadgeText}>LIVE</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                {name}
+              </Text>
+            </View>
 
-        <View style={styles.body}>
-          <View style={styles.tiles}>
-            <Tile icon="users" label="Chatters" onPress={openChatters} />
-            <Tile icon="refresh" label="Reload Emotes" onPress={reloadEmotes} />
-          </View>
-          <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
-          <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
-          <View style={styles.dangerGap} />
-          <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
-        </View>
+            <View style={styles.body}>
+              {live ? (
+                <>
+                  <StreamInfo stream={live} />
+                  <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Channel actions</Text>
+                </>
+              ) : null}
+              <View style={styles.tiles}>
+                <Tile icon="users" label="Chatters" onPress={openChatters} />
+                <Tile icon="refresh" label="Reload Emotes" onPress={reloadEmotes} />
+              </View>
+              <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
+              <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
+              <View style={styles.dangerGap} />
+              <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
+            </View>
+          </ScrollView>
+        </SheetScrollable>
       </Sheet>
 
       <ChattersSheet login={chattersLogin} onClose={() => setChattersLogin(null)} />
     </>
+  )
+}
+
+/** Title, category, viewers and uptime, set apart from the actions below like a user card's info. */
+function StreamInfo({ stream }: { stream: TwitchLiveStream }) {
+  const now = useNow()
+  const viewers = `${formatViewers(stream.viewerCount)} ${stream.viewerCount === 1 ? 'viewer' : 'viewers'}`
+  return (
+    <View style={styles.info}>
+      <InfoTile label={stream.gameName || 'Stream title'} value={stream.title.trim() || 'Untitled stream'} />
+      <View style={styles.tiles}>
+        <InfoTile label="Viewers" value={viewers} style={styles.half} />
+        <InfoTile label="Uptime" value={formatUptime(stream.startedAt, now)} style={styles.half} />
+      </View>
+    </View>
   )
 }
 
@@ -165,6 +223,37 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 16,
     fontFamily: Fonts.bold,
+  },
+  liveBadge: {
+    position: 'absolute',
+    bottom: -6,
+    alignSelf: 'center',
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 5,
+    borderWidth: 2,
+  },
+  liveBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    lineHeight: 13,
+    letterSpacing: 0.4,
+    fontFamily: Fonts.bold,
+  },
+  info: {
+    gap: Spacing.three - 6,
+  },
+  half: {
+    flex: 1,
+  },
+  scroll: {
+    flexShrink: 1,
+  },
+  sectionLabel: {
+    fontSize: 15,
+    fontFamily: Fonts.medium,
+    marginLeft: Spacing.three - 4,
+    marginTop: Spacing.one,
   },
   body: {
     gap: Spacing.three - 6,

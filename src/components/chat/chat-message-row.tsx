@@ -6,7 +6,7 @@ import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
-import type { ChatMessageRow, ChatNoticeRow, ChatRow, SourceChannel } from '@/lib/chat/chat-store'
+import type { ChatAutomodRow, ChatMessageRow, ChatNoticeRow, ChatRow, SourceChannel } from '@/lib/chat/chat-store'
 import type { MessageToken } from '@/lib/chat/message-tokens'
 import {
   userTargetFromLogin,
@@ -16,6 +16,7 @@ import {
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import type { GifMessageAppearance } from '@/lib/peepochat/config'
+import { automodCategoryLabel, type AutomodHeldMessage } from '@/lib/twitch/eventsub/automod'
 import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch-chat'
 
 /** Taps on names, mentions and emotes. Keep these stable; rows are memoized. */
@@ -28,6 +29,8 @@ type RowProps = ChatPressHandlers & {
   row: ChatRow
   colors: ThemeColors
   onLongPress?: (row: ChatMessageRow) => void
+  /** Opens the approve/deny sheet. Omit when the user can't act on held messages. */
+  onAutomodPress?: (row: ChatAutomodRow) => void
 }
 
 /** Alternating backgrounds and separators, shared by every row kind. */
@@ -356,7 +359,19 @@ function MessageRow({
     </>
   )
 
-  if (message.flags.isFirst && !row.historical) {
+  if (row.suspicious) {
+    content = (
+      <View style={[styles.callout, { borderLeftColor: colors.chatAutomod }]}>
+        <View style={styles.calloutHeader}>
+          <Icon name="shield" size={14} color={colors.chatAutomod} />
+          <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>
+            {row.suspicious === 'restricted' ? 'Restricted user' : 'Monitored user'}
+          </Text>
+        </View>
+        {content}
+      </View>
+    )
+  } else if (message.flags.isFirst && !row.historical) {
     content = (
       <View style={[styles.callout, { borderLeftColor: colors.chatFirstMessage }]}>
         <View style={styles.calloutHeader}>
@@ -384,6 +399,101 @@ function MessageRow({
       ]}>
       {content}
     </View>
+  )
+}
+
+// ---------- AutoMod ----------
+
+/** "Aggression", "Blocked term" and the like, for the row header and sheet. */
+export function automodReasonLabel(message: AutomodHeldMessage): string | null {
+  const { reason } = message
+  if (!reason) return null
+  if (reason.kind === 'blocked_term') return 'Blocked term'
+  return reason.category ? automodCategoryLabel(reason.category) : null
+}
+
+function automodStatusLabel(message: AutomodHeldMessage) {
+  switch (message.status) {
+    case 'approved':
+      return 'Approved'
+    case 'denied':
+      return 'Denied'
+    case 'expired':
+      return 'Expired'
+    default:
+      return null
+  }
+}
+
+/**
+ * A held message, styled like Peepochat's AutoMod banner. Approve and deny
+ * live in a sheet, since buttons this small are hard to hit on a phone: the
+ * chevron says the row opens it.
+ */
+function AutomodRow({
+  row,
+  colors,
+  onAutomodPress,
+  onUserPress,
+  onEmotePress,
+}: ChatPressHandlers & { row: ChatAutomodRow; colors: ThemeColors; onAutomodPress?: (row: ChatAutomodRow) => void }) {
+  const { message } = row
+  const display = useChatDisplay()
+  const canAct = Boolean(onAutomodPress) && message.status === 'pending'
+  const status = automodStatusLabel(message)
+  const reason = automodReasonLabel(message)
+  const name = display.nicknames.get(message.userName) ?? message.displayName
+  const nameColor = readableUsernameColor(null, message.userName, colors.chatBackground)
+
+  const body = (
+    <View style={[styles.callout, { borderLeftColor: colors.chatAutomod }]}>
+      <View style={styles.calloutHeader}>
+        <Icon name="shield" size={14} color={colors.chatAutomod} />
+        <Text style={[styles.calloutTitle, styles.automodTitle, { color: colors.chatMessage }]} numberOfLines={1}>
+          AutoMod
+          {reason ? <Text style={{ color: colors.chatTimestamp }}> · {reason}</Text> : null}
+        </Text>
+        {canAct ? (
+          <Icon name="chevronRight" size={18} color={colors.chatTimestamp} />
+        ) : status ? (
+          <Text style={[styles.automodStatus, { color: colors.chatTimestamp }]}>{status}</Text>
+        ) : null}
+      </View>
+      <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+        <Timestamp
+          value={formatTimestamp(message.receivedAt, display.timestampFormat)}
+          fontSize={display.fontSize}
+          colors={colors}
+        />
+        {badgeList(row, display, colors)}
+        <Text
+          style={[styles.name, { color: nameColor }]}
+          onPress={onUserPress ? () => onUserPress(userTargetFromLogin(message.userName, message.displayName)) : undefined}
+          suppressHighlighting>
+          {name}
+        </Text>
+        <Text style={{ color: colors.chatColon }}>: </Text>
+        {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+      </Text>
+    </View>
+  )
+
+  if (!canAct) {
+    return <View style={[styles.row, rowChrome(row, display, colors), message.status !== 'pending' && styles.historical]}>{body}</View>
+  }
+  return (
+    <Pressable
+      onPress={() => onAutomodPress!(row)}
+      accessibilityRole="button"
+      accessibilityLabel={`Message from ${message.displayName} held by AutoMod. Tap to review.`}
+      android_ripple={{ color: colors.backgroundSelected }}
+      style={({ pressed }) => [
+        styles.row,
+        rowChrome(row, display, colors),
+        pressed && { backgroundColor: colors.backgroundSelected },
+      ]}>
+      {body}
+    </Pressable>
   )
 }
 
@@ -624,20 +734,34 @@ export const ChatRowView = memo(function ChatRowView({
   row,
   colors,
   onLongPress,
+  onAutomodPress,
   onUserPress,
   onEmotePress,
 }: RowProps) {
-  return row.kind === 'chat' ? (
-    <MessageRow
-      row={row}
-      colors={colors}
-      onLongPress={onLongPress}
-      onUserPress={onUserPress}
-      onEmotePress={onEmotePress}
-    />
-  ) : (
-    <NoticeRow row={row} colors={colors} onUserPress={onUserPress} onEmotePress={onEmotePress} />
-  )
+  switch (row.kind) {
+    case 'chat':
+      return (
+        <MessageRow
+          row={row}
+          colors={colors}
+          onLongPress={onLongPress}
+          onUserPress={onUserPress}
+          onEmotePress={onEmotePress}
+        />
+      )
+    case 'automod':
+      return (
+        <AutomodRow
+          row={row}
+          colors={colors}
+          onAutomodPress={onAutomodPress}
+          onUserPress={onUserPress}
+          onEmotePress={onEmotePress}
+        />
+      )
+    default:
+      return <NoticeRow row={row} colors={colors} onUserPress={onUserPress} onEmotePress={onEmotePress} />
+  }
 })
 
 const ROW_PADDING = Spacing.three - 4
@@ -706,6 +830,13 @@ const styles = StyleSheet.create({
   },
   calloutTitle: {
     fontSize: 12,
+    fontFamily: Fonts.medium,
+  },
+  automodTitle: {
+    flex: 1,
+  },
+  automodStatus: {
+    fontSize: 11,
     fontFamily: Fonts.medium,
   },
   historical: {
