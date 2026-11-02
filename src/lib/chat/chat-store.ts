@@ -357,6 +357,29 @@ function rowTime(row: ChatRow) {
 }
 
 /** Merges two newest-first lists, keeping each list's own order. */
+/**
+ * Whether two rows (or parts of them) hold the same plain data. Rows are
+ * small trees of objects and arrays, so this stays cheap; anything deeper
+ * than expected counts as different.
+ */
+function sameRowData(a: unknown, b: unknown, depth = 0): boolean {
+  if (a === b) return true
+  if (depth > 5 || typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false
+    for (let index = 0; index < a.length; index += 1) {
+      if (!sameRowData(a[index], b[index], depth + 1)) return false
+    }
+    return true
+  }
+  const keys = Object.keys(a)
+  if (keys.length !== Object.keys(b).length) return false
+  for (const key of keys) {
+    if (!sameRowData((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key], depth + 1)) return false
+  }
+  return true
+}
+
 function mergeNewestFirst(existing: ChatRow[], incoming: ChatRow[]): ChatRow[] {
   const merged: ChatRow[] = []
   let i = 0
@@ -1746,8 +1769,7 @@ class ChatStore {
     room.unprepared = 'none'
     this.preparing = room
     try {
-      room.rows = room.rows.map((row) => {
-        if (!all && !row.unprepared) return row
+      const rebuild = (row: ChatRow): ChatRow => {
         if (row.kind === 'chat') {
           const rebuilt = this.buildChatRow(room, row.message, row.historical, row.seq)
           if (!row.deleted && !row.suspicious) return rebuilt
@@ -1755,7 +1777,18 @@ class ChatStore {
         }
         if (row.kind === 'automod') return this.buildAutomodRow(room, row.message, row.seq)
         return this.buildNoticeRow(room, row.message, row.seq)
+      }
+      // Keep rows that came out the same, so only the ones that changed
+      // (say, the ones using a new emote) re-render.
+      let changed = false
+      const rows = room.rows.map((row) => {
+        if (!all && !row.unprepared) return row
+        const next = rebuild(row)
+        if (sameRowData(row, next)) return row
+        changed = true
+        return next
       })
+      if (changed) room.rows = rows
     } finally {
       this.preparing = null
     }

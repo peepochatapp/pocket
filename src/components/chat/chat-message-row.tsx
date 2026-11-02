@@ -227,6 +227,7 @@ function BadgeImage({ url, title, size, fontSize, round }: BadgeSize & { url: st
     <View style={slot}>
       <Image
         source={url || undefined}
+        recyclingKey={url}
         style={[frame, round && { borderRadius: size / 2 }]}
         cachePolicy="memory-disk"
         transition={0}
@@ -369,7 +370,9 @@ function MessageRow({
 }: RowProps & { row: ChatMessageRow }) {
   const { message } = row
   const display = useChatDisplay()
-  const [revealed, setRevealed] = useState(false)
+  // Keyed by row: chat recycles a row's component for other messages.
+  const [revealedId, setRevealedId] = useState<string | null>(null)
+  const revealed = revealedId === row.id
   const longPress = onLongPress ? () => onLongPress(row) : undefined
   const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
   const isAction = message.flags.isAction
@@ -412,7 +415,7 @@ function MessageRow({
         {hidden ? (
           <Text
             style={[styles.deletedPlaceholder, { color: colors.chatTimestamp }]}
-            onPress={() => setRevealed(true)}
+            onPress={() => setRevealedId(row.id)}
             onLongPress={longPress}
             suppressHighlighting>
             Message deleted. Tap to show.
