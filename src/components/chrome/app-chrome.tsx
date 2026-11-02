@@ -31,6 +31,7 @@ import { SearchScreen, type SearchRequest } from '@/components/search/search-scr
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { requestChatMessageJump } from '@/lib/chat/message-jump'
@@ -129,6 +130,8 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null)
+  // Settings, search and notifications cover chat.
+  useKeepScreenOn(activeChannelLogin, !settingsOpen && !searchOpen && !notificationsOpen)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)

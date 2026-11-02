@@ -1,7 +1,10 @@
 package lol.rcw.peepochat.backgroundconnection
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -37,6 +40,8 @@ class BackgroundConnectionModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw IllegalStateException("React context is gone")
 
+  private var dataSaverReceiver: BroadcastReceiver? = null
+
   override fun definition() = ModuleDefinition {
     Name("BackgroundConnection")
 
@@ -45,11 +50,16 @@ class BackgroundConnectionModule : Module() {
       BackgroundConnectionService.EVENT_STOP_PRESSED,
       BackgroundConnectionService.EVENT_TASK_REMOVED,
       BackgroundConnectionService.EVENT_STOPPED,
+      EVENT_DATA_SAVER_CHANGED,
     )
 
-    OnCreate { instance = WeakReference(this@BackgroundConnectionModule) }
+    OnCreate {
+      instance = WeakReference(this@BackgroundConnectionModule)
+      registerDataSaverReceiver()
+    }
 
     OnDestroy {
+      unregisterDataSaverReceiver()
       if (instance?.get() === this@BackgroundConnectionModule) instance = null
     }
 
@@ -100,6 +110,9 @@ class BackgroundConnectionModule : Module() {
       ChatNotifications.cancelAll(context)
     }
 
+    /** Android's Data Saver is on and Pocket isn't exempt from it. */
+    Function("isDataSaverEnabled") { isDataSaverEnabled() }
+
     Function("openNotificationSettings") {
       val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -108,7 +121,45 @@ class BackgroundConnectionModule : Module() {
     }
   }
 
+  private fun isDataSaverEnabled(): Boolean {
+    val manager = appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+      ?: return false
+    return manager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
+  }
+
+  // Android only sends this broadcast to receivers registered at runtime.
+  private fun registerDataSaverReceiver() {
+    val application = appContext.reactContext?.applicationContext ?: return
+    val receiver = object : BroadcastReceiver() {
+      override fun onReceive(context: Context, intent: Intent) {
+        emit(EVENT_DATA_SAVER_CHANGED, mapOf("enabled" to isDataSaverEnabled()))
+      }
+    }
+    try {
+      ContextCompat.registerReceiver(
+        application,
+        receiver,
+        IntentFilter(ConnectivityManager.ACTION_RESTRICT_BACKGROUND_CHANGED),
+        ContextCompat.RECEIVER_NOT_EXPORTED,
+      )
+      dataSaverReceiver = receiver
+    } catch (e: Exception) {
+      Log.w("PocketBackground", "Couldn't watch Data Saver", e)
+    }
+  }
+
+  private fun unregisterDataSaverReceiver() {
+    val receiver = dataSaverReceiver ?: return
+    dataSaverReceiver = null
+    try {
+      appContext.reactContext?.applicationContext?.unregisterReceiver(receiver)
+    } catch (_: Exception) {
+    }
+  }
+
   companion object {
+    const val EVENT_DATA_SAVER_CHANGED = "onDataSaverChanged"
+
     @Volatile
     private var instance: WeakReference<BackgroundConnectionModule>? = null
     private val mainHandler = Handler(Looper.getMainLooper())

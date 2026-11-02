@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { usePerformance } from '@/context/performance-context'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
@@ -44,6 +45,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const unreadByDefault = config.highlights.unreadIndicatorsEnabled
   const liveByDefault = config.highlights.livePushNotificationsEnabled
   const meta = useChatMeta()
+  const { reduceMotion } = usePerformance()
   const [menuHeight, setMenuHeight] = useState(0)
 
   if (!channel || !anchor) return null
@@ -91,7 +93,13 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   }
 
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent navigationBarTranslucent onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType={reduceMotion ? 'none' : 'fade'}
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}>
       <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
       <View
         onLayout={handleLayout}

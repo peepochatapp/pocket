@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native'
 
+import { emoteSource, useChatDisplay } from '@/components/chat/chat-display'
 import { Icon } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
@@ -60,6 +61,7 @@ const getUserEmotes = () => chatStore.getUserEmotes()
 
 export function EmotePicker({ visible, channelLogin, onClose, onPick }: Props) {
   const colors = useTheme()
+  const display = useChatDisplay()
   const { width } = useWindowDimensions()
   const [query, setQuery] = useState('')
   // Typing stays responsive while a long list filters.
@@ -161,12 +163,13 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick }: Props) {
                       pressed && { backgroundColor: colors.backgroundSelected },
                     ]}>
                     <Image
-                      source={emote.url}
+                      source={emoteSource(emote, display)}
                       style={styles.image}
                       contentFit="contain"
                       cachePolicy="memory-disk"
                       recyclingKey={emote.url}
                       transition={0}
+                      autoplay={display.animateEmotes}
                     />
                   </Pressable>
                 ))}

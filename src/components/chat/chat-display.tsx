@@ -2,6 +2,8 @@ import { createContext, useContext, useMemo, useSyncExternalStore, type PropsWit
 
 import { ChatMetrics } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { usePerformance } from '@/context/performance-context'
+import { smallBadgeUrl, smallEmoteUrl, type EmoteEntry } from '@/lib/emotes/emotes'
 import { chatFontStyles, OUTFIT_FONTS, resolveChatFont, type ChatFonts } from '@/lib/fonts/chat-font'
 import {
   CHAT_EMOTE_SCALE_DEFAULT,
@@ -40,6 +42,12 @@ export type ChatDisplay = {
   nicknames: ReadonlyMap<string, string>
   /** Set while blocked users are hidden. */
   blocked: BlockedCheck | null
+  /** Off: animated emotes, badges and GIFs stay on their first frame. */
+  animateEmotes: boolean
+  /** Load 1x emote and badge images instead of 2x. */
+  smallEmotes: boolean
+  /** Skip the jump highlight's fade. */
+  reduceMotion: boolean
 }
 
 // Peepochat: 140px GIFs next to 28px emotes.
@@ -63,6 +71,9 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   deletedMessages: 'strikethrough',
   nicknames: new Map(),
   blocked: null,
+  animateEmotes: true,
+  smallEmotes: false,
+  reduceMotion: false,
 }
 
 const ChatDisplayContext = createContext<ChatDisplay>(DEFAULT_DISPLAY)
@@ -70,6 +81,7 @@ const ChatDisplayContext = createContext<ChatDisplay>(DEFAULT_DISPLAY)
 export function ChatDisplayProvider({ children }: PropsWithChildren) {
   const { config } = usePeepochat()
   const { chat, highlights, nicknames } = config
+  const { animateEmotes, smallEmotes, reduceMotion } = usePerformance()
   const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
   const hideBlocked = chat.hideBlockedUsers
   const blocked = useMemo<BlockedCheck | null>(
@@ -109,6 +121,9 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       deletedMessages: chat.deletedMessagesBehavior,
       nicknames: nicknameMap,
       blocked,
+      animateEmotes,
+      smallEmotes,
+      reduceMotion,
     }),
     [
       chat.messageTimestampFormat,
@@ -124,6 +139,9 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       highlights.highlightPingedMessages,
       nicknameMap,
       blocked,
+      animateEmotes,
+      smallEmotes,
+      reduceMotion,
     ]
   )
 
@@ -168,6 +186,15 @@ export function inlineFit(size: number, fontSize: number): { slot: number; top: 
 
 export function useChatDisplay() {
   return useContext(ChatDisplayContext)
+}
+
+/** The image to load for an emote, at the size the performance settings ask for. */
+export function emoteSource(emote: Pick<EmoteEntry, 'provider' | 'url'>, display: ChatDisplay): string {
+  return display.smallEmotes ? smallEmoteUrl(emote) : emote.url
+}
+
+export function badgeSource(url: string, display: ChatDisplay): string {
+  return display.smallEmotes ? smallBadgeUrl(url) : url
 }
 
 /** Null when timestamps are turned off. */

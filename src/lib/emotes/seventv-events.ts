@@ -9,7 +9,8 @@ import { closeSocket } from '@/lib/net/http'
  *
  * Its timers stop with the rest of JS while Pocket is in the background on
  * Android. That's fine: a socket that died meanwhile is noticed and reopened
- * when the app comes back, and the store reloads emotes then.
+ * when the app comes back. After a while in the background the store can
+ * `pause()` it outright, then refetch emotes when it resumes.
  */
 
 const EVENT_API_URL = 'wss://events.7tv.io/v3'
@@ -103,6 +104,12 @@ export class SevenTvEventClient {
   private generation = 0
   private sessionReady = false
   private sessionId = ''
+  /** Closed on purpose; subscriptions are kept for `resume()`. */
+  private paused = false
+
+  get isPaused() {
+    return this.paused
+  }
 
   setHandlers(handlers: SevenTvEventHandlers) {
     this.handlers = handlers
@@ -121,9 +128,27 @@ export class SevenTvEventClient {
     this.release('emote_set.*', { ctx: 'channel', platform: 'TWITCH', id: roomId })
   }
 
+  /** Close the socket but keep the subscriptions. Nothing reconnects until `resume()`. */
+  pause() {
+    if (this.paused) return
+    this.paused = true
+    this.closeConnection()
+  }
+
+  /** Reopen after `pause()`. Returns false if it wasn't paused. Changes made meanwhile were missed. */
+  resume(): boolean {
+    if (!this.paused) return false
+    this.paused = false
+    if (this.desired.size > 0) {
+      this.shouldReconnect = true
+      this.openSocket()
+    }
+    return true
+  }
+
   /** Reopen the socket if it died while JS was paused. */
   ensureAlive() {
-    if (this.desired.size === 0) return
+    if (this.paused || this.desired.size === 0) return
     const stale = Date.now() - this.lastHeartbeatAt > this.heartbeatIntervalMs * HEARTBEAT_TIMEOUT_MULTIPLIER
     if (!this.socket || this.socket.readyState > WebSocket.OPEN || (this.sessionReady && stale)) {
       this.shouldReconnect = true
@@ -132,13 +157,17 @@ export class SevenTvEventClient {
   }
 
   disconnect() {
+    this.closeConnection()
+    this.desired.clear()
+  }
+
+  private closeConnection() {
     this.shouldReconnect = false
     this.reconnectAttempt = 0
     this.generation += 1
     this.sessionReady = false
     this.sessionId = ''
     this.clearTimers()
-    this.desired.clear()
     const socket = this.socket
     this.socket = null
     closeSocket(socket)
@@ -152,6 +181,7 @@ export class SevenTvEventClient {
       return
     }
     this.desired.set(key, { type, condition, refCount: 1, confirmed: false })
+    if (this.paused) return
     this.shouldReconnect = true
     if (!this.socket || this.socket.readyState > WebSocket.OPEN) this.openSocket()
     this.send(Opcode.Subscribe, { type, condition })
