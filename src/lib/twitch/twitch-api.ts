@@ -423,6 +423,39 @@ export async function fetchTwitchUsersById(
   return (payload.data ?? []).map(parseTwitchUser)
 }
 
+export type TwitchSharedChatSession = {
+  sessionId: string
+  hostBroadcasterId: string
+  participantIds: string[]
+}
+
+/** The channel's shared chat session, or null when it isn't sharing chat. */
+export async function fetchSharedChatSession(
+  broadcasterId: string,
+  accessToken: string,
+  clientId: string
+): Promise<TwitchSharedChatSession | null> {
+  const payload = await helixGet<{
+    data?: { session_id?: string; host_broadcaster_id?: string; participants?: { broadcaster_id?: string }[] }[]
+  }>(
+    `shared_chat/session?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+    accessToken,
+    clientId,
+    'Could not load shared chat session.'
+  )
+  const session = payload.data?.[0]
+  const sessionId = session?.session_id?.trim()
+  if (!session || !sessionId) return null
+  return {
+    sessionId,
+    hostBroadcasterId: session.host_broadcaster_id?.trim() ?? '',
+    participantIds: (session.participants ?? []).flatMap((participant) => {
+      const id = participant.broadcaster_id?.trim()
+      return id ? [id] : []
+    }),
+  }
+}
+
 type ModerationAuth = {
   broadcasterId: string
   userId: string

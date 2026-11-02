@@ -4,9 +4,9 @@ import { Linking, Pressable, StyleSheet, Text, View, type ViewStyle } from 'reac
 
 import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
-import { Icon } from '@/components/ui/icon'
+import { Icon, type IconName } from '@/components/ui/icon'
 import { ChatMetrics, Fonts, Spacing, type ThemeColors } from '@/constants/theme'
-import type { ChatMessageRow, ChatNoticeRow, ChatRow } from '@/lib/chat/chat-store'
+import type { ChatMessageRow, ChatNoticeRow, ChatRow, SourceChannel } from '@/lib/chat/chat-store'
 import type { MessageToken } from '@/lib/chat/message-tokens'
 import {
   userTargetFromLogin,
@@ -15,6 +15,8 @@ import {
 } from '@/lib/chat/user-card'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
+import type { GifMessageAppearance } from '@/lib/peepochat/config'
+import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch-chat'
 
 /** Taps on names, mentions and emotes. Keep these stable; rows are memoized. */
 export type ChatPressHandlers = {
@@ -43,6 +45,15 @@ function openLink(url: string) {
   void Linking.openURL(url).catch(() => {})
 }
 
+type InlineHandlers = ChatPressHandlers & {
+  onLongPress?: () => void
+  /**
+   * How GIF tokens show inline. 'display' leaves them out: the row draws
+   * them as images below the text. Defaults to links.
+   */
+  gifs?: GifMessageAppearance
+}
+
 /**
  * Renders tokens as children of a single <Text>. Plain words are merged into
  * one string; emotes become inline views. Keeping a message to one text node
@@ -51,9 +62,9 @@ function openLink(url: string) {
 export function renderInline(
   tokens: MessageToken[],
   colors: ThemeColors,
-  handlers: ChatPressHandlers & { onLongPress?: () => void } = {}
+  handlers: InlineHandlers = {}
 ): ReactNode[] {
-  const { onUserPress, onEmotePress, onLongPress } = handlers
+  const { onUserPress, onEmotePress, onLongPress, gifs = 'links' } = handlers
   const children: ReactNode[] = []
   let text = ''
 
@@ -62,6 +73,19 @@ export function renderInline(
       children.push(text)
       text = ''
     }
+  }
+
+  const pushLink = (key: number, label: string, url: string) => {
+    children.push(
+      <Text
+        key={key}
+        style={[styles.link, { color: colors.chatLink }]}
+        onPress={() => openLink(url)}
+        onLongPress={onLongPress}
+        suppressHighlighting>
+        {label}
+      </Text>
+    )
   }
 
   tokens.forEach((token, index) => {
@@ -87,14 +111,23 @@ export function renderInline(
       case 'link':
         text += space
         flush()
+        pushLink(index, token.text, token.url)
+        break
+      case 'gif':
+        if (gifs !== 'links') break
+        text += space
+        flush()
+        pushLink(index, token.url, token.url)
+        break
+      case 'cheer':
+        text += space
+        flush()
         children.push(
-          <Text
-            key={index}
-            style={[styles.link, { color: colors.chatLink }]}
-            onPress={() => openLink(token.url)}
-            onLongPress={onLongPress}
-            suppressHighlighting>
-            {token.text}
+          <View key={`${index}-image`}>
+            <EmoteImage emote={{ id: token.text, code: token.text, provider: 'twitch', url: token.url, aspect: 1 }} />
+          </View>,
+          <Text key={`${index}-amount`} style={[styles.cheerAmount, { color: token.color }]}>
+            {token.amount}
           </Text>
         )
         break
@@ -134,8 +167,104 @@ function Timestamp({ value, fontSize, colors }: { value: string | null; fontSize
   return (
     <Text style={[styles.timestamp, { fontSize: Math.max(9, fontSize - 3), color: colors.chatTimestamp }]}>
       {value}
-      {'\u2002'}
+      {' '}
     </Text>
+  )
+}
+
+/** An icon sitting on the text line, like a badge. */
+function InlineIcon({ name, size, color }: { name: IconName; size: number; color: string }) {
+  return (
+    <View style={{ width: size + 6, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
+      <Icon name={name} size={size} color={color} />
+    </View>
+  )
+}
+
+function BadgeImage({ url, title, size, round }: { url: string; title: string; size: number; round?: boolean }) {
+  // Nudged down to center on the text line, like the emotes.
+  return (
+    <View style={{ width: size + 4, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
+      <Image
+        source={url || undefined}
+        style={[{ width: size, height: size }, round && { borderRadius: size / 2 }]}
+        cachePolicy="memory-disk"
+        transition={0}
+        accessibilityLabel={title}
+      />
+    </View>
+  )
+}
+
+/** Shared chat: the avatar of the channel a message came from. */
+function SourceBadge({ source, size, colors }: { source: SourceChannel; size: number; colors: ThemeColors }) {
+  if (source.avatarUrl) return <BadgeImage url={source.avatarUrl} title={source.displayName} size={size} round />
+  return (
+    <View style={{ width: size + 4, height: size, transform: [{ translateY: Math.round(size / 6) }] }}>
+      <View
+        style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.backgroundSelected }}
+        accessibilityLabel={source.displayName}
+      />
+    </View>
+  )
+}
+
+/** Source channel, Twitch badges, then the OwO+ badge, in Peepochat's order. */
+function badgeList(
+  parts: { badges: ChatMessageRow['badges']; source?: SourceChannel | null; memberBadge?: ChatMessageRow['memberBadge'] },
+  display: ChatDisplay,
+  colors: ThemeColors
+): ReactNode[] {
+  const size = display.badgeSize
+  const nodes: ReactNode[] = []
+  if (display.twitchBadges) {
+    if (parts.source) nodes.push(<SourceBadge key="source" source={parts.source} size={size} colors={colors} />)
+    parts.badges.forEach((badge, index) =>
+      nodes.push(<BadgeImage key={`${badge.url}-${index}`} url={badge.url} title={badge.title} size={size} />)
+    )
+  }
+  if (display.memberBadges && parts.memberBadge) {
+    nodes.push(
+      <BadgeImage key="member" url={parts.memberBadge.url} title={parts.memberBadge.title} size={size} />
+    )
+  }
+  return nodes
+}
+
+/** Subscriber GIFs, each on its own line below the message. */
+function GifImages({ tokens, height, onLongPress }: { tokens: MessageToken[]; height: number; onLongPress?: () => void }) {
+  const gifs = tokens.filter((token) => token.kind === 'gif')
+  if (gifs.length === 0) return null
+  return gifs.map((gif, index) => <GifImage key={`${gif.id}-${index}`} url={gif.url} label={gif.text} height={height} onLongPress={onLongPress} />)
+}
+
+function GifImage({
+  url,
+  label,
+  height,
+  onLongPress,
+}: {
+  url: string
+  label: string
+  height: number
+  onLongPress?: () => void
+}) {
+  // Square until it loads; then the real shape, capped to the row's width.
+  const [aspect, setAspect] = useState(1)
+  return (
+    <Pressable onLongPress={onLongPress} style={[styles.gif, { height, aspectRatio: aspect }]} accessibilityLabel={label}>
+      <Image
+        source={url}
+        style={StyleSheet.absoluteFill}
+        contentFit="contain"
+        cachePolicy="memory-disk"
+        transition={0}
+        onLoad={(event) => {
+          const next = event.source.width / event.source.height
+          if (Number.isFinite(next) && next > 0 && Math.abs(next - aspect) > 0.01) setAspect(next)
+        }}
+      />
+    </Pressable>
   )
 }
 
@@ -156,7 +285,6 @@ function MessageRow({
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
   const hidden = row.deleted && display.deletedMessages === 'show-on-hover' && !revealed
   const struck = row.deleted && display.deletedMessages === 'strikethrough'
-  const badgeSize = display.badgeSize
   const textSize = { fontSize: display.fontSize }
 
   let content: ReactNode = (
@@ -194,20 +322,7 @@ function MessageRow({
         onLongPress={longPress}
         suppressHighlighting>
         <Timestamp value={timestamp} fontSize={display.fontSize} colors={colors} />
-        {(display.twitchBadges ? row.badges : []).map((badge, index) => (
-          <View
-            key={`${badge.url}-${index}`}
-            // Nudged down to center on the text line, like the emotes.
-            style={{ width: badgeSize + 4, height: badgeSize, transform: [{ translateY: Math.round(badgeSize / 6) }] }}>
-            <Image
-              source={badge.url}
-              style={{ width: badgeSize, height: badgeSize }}
-              cachePolicy="memory-disk"
-              transition={0}
-              accessibilityLabel={badge.title}
-            />
-          </View>
-        ))}
+        {badgeList(row, display, colors)}
         <Text
           style={[styles.name, { color: nameColor }]}
           onPress={onUserPress ? () => onUserPress(userTargetFromMessage(message)) : undefined}
@@ -226,17 +341,28 @@ function MessageRow({
           </Text>
         ) : (
           <Text style={struck && styles.struck}>
-            {renderInline(row.tokens, colors, { onUserPress, onEmotePress, onLongPress: longPress })}
+            {renderInline(row.tokens, colors, {
+              onUserPress,
+              onEmotePress,
+              onLongPress: longPress,
+              gifs: display.gifAppearance,
+            })}
           </Text>
         )}
       </Text>
+      {!hidden && display.gifAppearance === 'display' ? (
+        <GifImages tokens={row.tokens} height={display.gifHeight} onLongPress={longPress} />
+      ) : null}
     </>
   )
 
   if (message.flags.isFirst && !row.historical) {
     content = (
       <View style={[styles.callout, { borderLeftColor: colors.chatFirstMessage }]}>
-        <Text style={[styles.calloutHeader, { color: colors.chatMessage }]}>First message</Text>
+        <View style={styles.calloutHeader}>
+          <Icon name="firstMessage" size={14} color={colors.chatFirstMessage} />
+          <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>First message</Text>
+        </View>
         {content}
       </View>
     )
@@ -261,53 +387,237 @@ function MessageRow({
   )
 }
 
-function NoticeRow({
-  row,
+// ---------- system messages ----------
+
+type NoticeProps = ChatPressHandlers & { row: ChatNoticeRow; colors: ThemeColors; display: ChatDisplay }
+
+/** A notice's user, tappable to open their card. */
+function ActorName({
+  actor,
   colors,
   onUserPress,
-  onEmotePress,
-}: ChatPressHandlers & { row: ChatNoticeRow; colors: ThemeColors }) {
-  const { message } = row
-  const display = useChatDisplay()
-  const chrome = rowChrome(row, display, colors)
-  const accent =
-    message.event === 'subscription'
-      ? colors.chatSubBorder
-      : message.event === 'raid'
-        ? colors.chatRaidBorder
-        : message.event === 'announcement'
-          ? (message.accentColor ?? colors.chatSubBorder)
-          : null
+}: {
+  actor: TwitchNoticeActor
+  colors: ThemeColors
+  onUserPress?: (target: UserCardTarget) => void
+}) {
+  return (
+    <Text
+      style={[styles.name, { color: readableUsernameColor(actor.color, actor.userName, colors.chatBackground) }]}
+      onPress={onUserPress ? () => onUserPress(userTargetFromLogin(actor.userName, actor.displayName)) : undefined}
+      suppressHighlighting>
+      {actor.displayName || actor.userName}
+    </Text>
+  )
+}
 
-  if (!accent) {
-    return (
-      <View style={[styles.row, chrome]}>
-        <Text
-          style={[
-            styles.message,
-            { fontSize: display.fontSize, color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
-          ]}>
+/** `text` with the actor's name in it made tappable, like Peepochat's notices. */
+function TextWithName({
+  text,
+  actor,
+  colors,
+  onUserPress,
+}: {
+  text: string
+  actor: TwitchNoticeActor | null
+  colors: ThemeColors
+  onUserPress?: (target: UserCardTarget) => void
+}) {
+  if (!actor) return text
+  const lower = text.toLowerCase()
+  let match: { index: number; length: number } | null = null
+  for (const candidate of [actor.displayName, actor.userName]) {
+    const trimmed = candidate?.trim()
+    if (!trimmed) continue
+    const index = lower.indexOf(trimmed.toLowerCase())
+    if (index < 0) continue
+    if (!match || index < match.index || (index === match.index && trimmed.length > match.length)) {
+      match = { index, length: trimmed.length }
+    }
+  }
+  if (!match) return text
+  return (
+    <>
+      {text.slice(0, match.index)}
+      <ActorName actor={actor} colors={colors} onUserPress={onUserPress} />
+      {text.slice(match.index + match.length)}
+    </>
+  )
+}
+
+/** "Mod timed out user for 600s." with both names tappable. */
+function modActionParts(
+  message: TwitchSystemMessage,
+  colors: ThemeColors,
+  onUserPress?: (target: UserCardTarget) => void
+): ReactNode {
+  const { actor, target, banDurationSeconds: duration } = message
+  const name = (who: TwitchNoticeActor, key: string) => (
+    <ActorName key={key} actor={who} colors={colors} onUserPress={onUserPress} />
+  )
+  const forDuration = duration != null ? ` for ${duration}s.` : '.'
+
+  if (actor && target) {
+    const between: Partial<Record<NonNullable<TwitchSystemMessage['modActionKind']>, [string, string]>> = {
+      timeout: [' timed out ', forDuration],
+      ban: [' banned ', '.'],
+      untimeout: [' removed ', "'s timeout."],
+      unban: [' unbanned ', '.'],
+      suspicious_monitored: [' added ', ' as a monitored suspicious chatter.'],
+      suspicious_restricted: [' added ', ' as a restricted suspicious chatter.'],
+      suspicious_removed: [' removed ', ' from the suspicious user list.'],
+    }
+    const words = message.modActionKind ? between[message.modActionKind] : undefined
+    if (words) return [name(actor, 'actor'), words[0], name(target, 'target'), words[1]]
+  }
+  if (target && message.modActionKind === 'anonymous_timeout') {
+    return [name(target, 'target'), duration != null ? ` was timed out for ${duration}s.` : ' was timed out.']
+  }
+  if (target && message.modActionKind === 'anonymous_ban') return [name(target, 'target'), ' was banned.']
+  return <TextWithName text={message.text} actor={target ?? actor} colors={colors} onUserPress={onUserPress} />
+}
+
+/** Subs, gifts and raids: a tinted block with a colored edge. */
+function EventNotice({ row, colors, display, onUserPress, onEmotePress }: NoticeProps) {
+  const { message } = row
+  const isRaid = message.event === 'raid'
+  const icon: IconName = isRaid ? 'users' : /gift|anon/i.test(message.msgId ?? '') ? 'gift' : 'star'
+  const accent = message.actor?.color ?? (isRaid ? colors.chatRaidBorder : colors.chatSubBorder)
+  const viewers =
+    isRaid && message.viewerCount != null && message.actor
+      ? `${message.viewerCount} ${message.viewerCount === 1 ? 'viewer' : 'viewers'}`
+      : null
+
+  return (
+    <View style={[styles.row, rowChrome(row, display, colors)]}>
+      <View style={[styles.eventBlock, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
+        <Text style={[styles.message, styles.eventHeadline, { fontSize: display.fontSize, color: colors.chatMessage }]}>
           <Timestamp
             value={formatTimestamp(message.receivedAt, display.timestampFormat)}
             fontSize={display.fontSize}
             colors={colors}
           />
-          {message.text}
+          <InlineIcon name={icon} size={Math.round(display.fontSize * 1.1)} color={colors.chatTimestamp} />
+          {viewers ? (
+            <>
+              <ActorName actor={message.actor!} colors={colors} onUserPress={onUserPress} /> is raiding with {viewers}!
+            </>
+          ) : (
+            <TextWithName text={message.headline} actor={message.actor} colors={colors} onUserPress={onUserPress} />
+          )}
         </Text>
+        {row.tokens.length > 0 ? (
+          <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
+            {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
+          </Text>
+        ) : null}
       </View>
-    )
-  }
-
-  return (
-    <View style={[styles.row, chrome, styles.highlight, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}>
-      <Text style={[styles.highlightHeadline, { color: colors.chatMessage }]}>{message.headline}</Text>
-      {row.tokens.length > 0 ? (
-        <Text style={[styles.message, { fontSize: display.fontSize, color: colors.chatMessage }]}>
-          {renderInline(row.tokens, colors, { onUserPress, onEmotePress })}
-        </Text>
-      ) : null}
     </View>
   )
+}
+
+const ANNOUNCEMENT_GRADIENTS: Record<string, [string, string]> = {
+  primary: ['#9146ff', '#9146ff'],
+  blue: ['#00d6d6', '#9146ff'],
+  green: ['#00db84', '#57bee6'],
+  orange: ['#ffb31a', '#e0e000'],
+  purple: ['#9146ff', '#ff75e6'],
+}
+
+function AnnouncementEdge({ colors: [start, end] }: { colors: [string, string] }) {
+  return (
+    <View
+      style={[
+        styles.announcementEdge,
+        { backgroundColor: start, experimental_backgroundImage: `linear-gradient(180deg, ${start}, ${end})` },
+      ]}
+    />
+  )
+}
+
+function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }: NoticeProps) {
+  const { message } = row
+  const gradient = ANNOUNCEMENT_GRADIENTS[message.announcementTheme?.toLowerCase() ?? 'primary'] ?? [
+    message.accentColor ?? '#9146ff',
+    message.accentColor ?? '#9146ff',
+  ]
+
+  return (
+    <View style={[styles.row, styles.announcementRow, rowChrome(row, display, colors)]}>
+      <View style={styles.announcement}>
+        <AnnouncementEdge colors={gradient} />
+        <View style={styles.announcementContent}>
+          <View style={[styles.announcementHeader, { backgroundColor: colors.chatNotice }]}>
+            <Icon name="megaphone" size={14} color={colors.chatMessage} />
+            <Text style={[styles.calloutTitle, { color: colors.chatMessage }]}>Announcement</Text>
+          </View>
+          <Text
+            style={[
+              styles.message,
+              styles.announcementBody,
+              { fontSize: display.fontSize, color: colors.chatMessage, backgroundColor: colors.chatAnnouncementBody },
+            ]}>
+            <Timestamp
+              value={formatTimestamp(message.receivedAt, display.timestampFormat)}
+              fontSize={display.fontSize}
+              colors={colors}
+            />
+            {message.actor ? (
+              <>
+                {badgeList(row, display, colors)}
+                <ActorName actor={message.actor} colors={colors} onUserPress={onUserPress} />
+                <Text style={{ color: colors.chatColon }}>: </Text>
+              </>
+            ) : null}
+            {row.tokens.length > 0 ? renderInline(row.tokens, colors, { onUserPress, onEmotePress }) : message.headline}
+          </Text>
+        </View>
+        <AnnouncementEdge colors={gradient} />
+      </View>
+    </View>
+  )
+}
+
+/** One-line notices: mod actions (with a shield), chat modes, errors and the like. */
+function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
+  const { message } = row
+  const isModAction = message.event === 'mod_action'
+  return (
+    <View style={[styles.row, rowChrome(row, display, colors)]}>
+      <Text
+        style={[
+          styles.message,
+          { fontSize: display.fontSize, color: message.level === 'error' ? colors.destructive : colors.chatTimestamp },
+        ]}>
+        <Timestamp
+          value={formatTimestamp(message.receivedAt, display.timestampFormat)}
+          fontSize={display.fontSize}
+          colors={colors}
+        />
+        {isModAction ? (
+          <>
+            <InlineIcon name="shield" size={Math.round(display.fontSize * 1.1)} color={colors.chatTimestamp} />
+            {modActionParts(message, colors, onUserPress)}
+          </>
+        ) : (
+          <TextWithName text={message.text} actor={message.actor} colors={colors} onUserPress={onUserPress} />
+        )}
+      </Text>
+    </View>
+  )
+}
+
+function NoticeRow(props: Omit<NoticeProps, 'display'>) {
+  const display = useChatDisplay()
+  switch (props.row.message.event) {
+    case 'subscription':
+    case 'raid':
+      return <EventNotice {...props} display={display} />
+    case 'announcement':
+      return <AnnouncementNotice {...props} display={display} />
+    default:
+      return <InlineNotice {...props} display={display} />
+  }
 }
 
 export const ChatRowView = memo(function ChatRowView({
@@ -356,6 +666,9 @@ const styles = StyleSheet.create({
   link: {
     textDecorationLine: 'underline',
   },
+  cheerAmount: {
+    fontFamily: Fonts.semiBold,
+  },
   italic: {
     fontStyle: 'italic',
   },
@@ -373,6 +686,12 @@ const styles = StyleSheet.create({
   replyName: {
     fontFamily: Fonts.semiBold,
   },
+  gif: {
+    maxWidth: '100%',
+    marginTop: 2,
+    borderRadius: 4,
+    overflow: 'hidden',
+  },
   callout: {
     borderLeftWidth: 3,
     paddingLeft: Spacing.two,
@@ -380,9 +699,14 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
   },
   calloutHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 2,
+  },
+  calloutTitle: {
     fontSize: 12,
     fontFamily: Fonts.medium,
-    marginBottom: 2,
   },
   historical: {
     opacity: 0.5,
@@ -396,15 +720,37 @@ const styles = StyleSheet.create({
   deletedPlaceholder: {
     fontStyle: 'italic',
   },
-  highlight: {
-    borderLeftWidth: 3,
-    paddingVertical: Spacing.two,
-    marginVertical: 2,
-    gap: 2,
+  eventBlock: {
+    borderLeftWidth: 4,
+    marginHorizontal: -ROW_PADDING,
+    paddingHorizontal: ROW_PADDING,
+    paddingVertical: Spacing.one + 2,
+    gap: 4,
   },
-  highlightHeadline: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontFamily: Fonts.medium,
+  eventHeadline: {
+    fontFamily: Fonts.semiBold,
+  },
+  announcementRow: {
+    paddingHorizontal: 0,
+  },
+  announcement: {
+    flexDirection: 'row',
+  },
+  announcementEdge: {
+    width: 4,
+  },
+  announcementContent: {
+    flex: 1,
+  },
+  announcementHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: ROW_PADDING - 4,
+    paddingVertical: 4,
+  },
+  announcementBody: {
+    paddingHorizontal: ROW_PADDING - 4,
+    paddingVertical: 6,
   },
 })

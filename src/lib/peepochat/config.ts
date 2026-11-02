@@ -217,6 +217,7 @@ export type AppConfig = z.infer<typeof appConfigSchema>
 export type ThemePreference = AppearanceConfig['theme']
 export type MessageTimestampFormat = ChatConfig['messageTimestampFormat']
 export type DeletedMessagesBehavior = ChatConfig['deletedMessagesBehavior']
+export type GifMessageAppearance = ChatConfig['gifMessageAppearance']
 
 /** The settings sections a user can change, i.e. everything but the session. */
 export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'

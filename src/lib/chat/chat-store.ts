@@ -11,14 +11,30 @@ import { textMentionsLogin, tokenizeMessage, type MessageToken } from '@/lib/cha
 import { devChatLogger } from '@/lib/dev-logger'
 import {
   buildEmoteCatalog,
+  fetchSevenTvEmoteSet,
+  getSevenTvBinding,
   loadGlobalEmotes,
   loadRoomEmotes,
+  mapSevenTv,
   reloadRoomEmotes,
+  setCachedRoomEmotes,
   twitchEmoteUrl,
   type EmoteCatalog,
   type EmoteEntry,
   type ProviderEmotes,
 } from '@/lib/emotes/emotes'
+import {
+  SevenTvEventClient,
+  type SevenTvEmoteSetUpdate,
+  type SevenTvUserEmoteSetChange,
+} from '@/lib/emotes/seventv-events'
+import { loadMemberBadges, MEMBER_BADGES_REFRESH_MS, type MemberBadge } from '@/lib/rcw/member-badges'
+import {
+  formatSharedChatNotice,
+  participantKey,
+  SHARED_CHAT_ENDED_NOTICE,
+} from '@/lib/chat/shared-chat'
+import { DEFAULT_CHEERMOTES, fetchCheermotes, type CheermoteCatalog } from '@/lib/twitch/cheermotes'
 import type { SelfChannelRole } from '@/lib/chat/moderation'
 import {
   describeChatModeChanges,
@@ -41,6 +57,8 @@ import {
   fetchChannelBadges,
   fetchGlobalBadges,
   fetchLiveStreams,
+  fetchSharedChatSession,
+  fetchTwitchUsersById,
   fetchUserEmotes,
   type TwitchBadgeImage,
   type TwitchBadgeMap,
@@ -64,6 +82,10 @@ export type ChatMessageRow = {
   message: TwitchChatMessage
   tokens: MessageToken[]
   badges: TwitchBadgeImage[]
+  /** Shared chat: the channel the message was sent in, when it isn't this one. */
+  source: SourceChannel | null
+  /** OwO+ badge, shown after the Twitch badges. */
+  memberBadge: MemberBadge | null
   mentionsSelf: boolean
   historical: boolean
   deleted: boolean
@@ -78,8 +100,18 @@ export type ChatNoticeRow = {
   id: string
   message: TwitchSystemMessage
   tokens: MessageToken[]
+  /** Announcements show the sender's badges. */
+  badges: TwitchBadgeImage[]
   seq: number
   unprepared?: true
+}
+
+/** A channel in a shared chat session. */
+export type SourceChannel = {
+  login: string
+  displayName: string
+  /** Empty until the profile has loaded. */
+  avatarUrl: string
 }
 
 export type ChatRow = ChatMessageRow | ChatNoticeRow
@@ -142,6 +174,13 @@ type Room = {
   roomEmotes: ProviderEmotes | null
   catalog: EmoteCatalog | null
   badges: TwitchBadgeMap | null
+  /** Null until Helix answers (or when signed out); the default "Cheer" set is used meanwhile. */
+  cheermotes: CheermoteCatalog | null
+  /** The 7TV emote set and user this room's live updates follow, if any. */
+  sevenTvSubscription: { emoteSetId: string; userId: string } | null
+  /** Last shared chat session seen: undefined before the first check, null when not sharing. */
+  sharedChat: { sessionId: string; key: string } | null | undefined
+  sharedChatCheckedAt: number
   historyRequested: boolean
   historyLoading: boolean
   /** When recent-messages last filled this room, to avoid hammering it on flaky connections. */
@@ -176,6 +215,10 @@ export type ChatStoreOptions = {
   clearChat: boolean
   providers: { bttv: boolean; ffz: boolean; '7tv': boolean }
   zeroWidth: boolean
+  /** Keep 7TV emotes that aren't listed on 7tv.app yet. */
+  showUnlisted: boolean
+  /** Follow 7TV's EventAPI to apply emote changes as they happen. */
+  liveEmoteUpdates: boolean
   mentionPings: boolean
   pingRules: PingRule[]
 }
@@ -185,6 +228,8 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   clearChat: true,
   providers: { bttv: true, ffz: true, '7tv': true },
   zeroWidth: true,
+  showUnlisted: true,
+  liveEmoteUpdates: true,
   mentionPings: true,
   pingRules: [],
 }
@@ -234,6 +279,8 @@ const PROVIDER_NAMES = { '7tv': '7TV', bttv: 'BTTV', ffz: 'FFZ' } as const
 const EMPTY_COMPOSER: ComposerState = { notices: [], block: null }
 // A NOTICE this soon after a send is about that send.
 const PENDING_SEND_MS = 5_000
+/** How often the channel on screen re-checks its shared chat session. */
+const SHARED_CHAT_POLL_MS = 60_000
 
 function timestampMs(value: string) {
   const parsed = Date.parse(value)
@@ -306,6 +353,16 @@ class ChatStore {
   private userEmotes: Promise<EmoteEntry[]> | null = null
   private userEmotesFor: string | null = null
 
+  /** Badges of shared chat channels we haven't joined, by room id. */
+  private sourceBadges = new Map<string, TwitchBadgeMap | 'loading'>()
+  /** Shared chat channels' names and avatars, by user id. */
+  private sourceProfiles = new Map<string, SourceChannel>()
+  private sourceProfileFetches = new Set<string>()
+  private memberBadges = new Map<string, MemberBadge>()
+  private memberBadgesAt = 0
+  private memberBadgesLoading = false
+  private sevenTv = new SevenTvEventClient()
+
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private chatterTimer: ReturnType<typeof setTimeout> | null = null
   private chatterDirty = new Set<Room>()
@@ -366,7 +423,11 @@ class ChatStore {
     const providersChanged =
       previous.providers.bttv !== options.providers.bttv ||
       previous.providers.ffz !== options.providers.ffz ||
-      previous.providers['7tv'] !== options.providers['7tv']
+      previous.providers['7tv'] !== options.providers['7tv'] ||
+      previous.showUnlisted !== options.showUnlisted
+    if (providersChanged || previous.liveEmoteUpdates !== options.liveEmoteUpdates) {
+      for (const room of this.rooms.values()) this.syncSevenTv(room)
+    }
     const pingsChanged =
       previous.mentionPings !== options.mentionPings || previous.pingRules !== options.pingRules
     if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
@@ -390,8 +451,13 @@ class ChatStore {
   private filterProviders(emotes: ProviderEmotes | null): ProviderEmotes | null {
     if (!emotes) return null
     const { providers } = this.options
+    const { showUnlisted } = this.options
     return {
-      '7tv': providers['7tv'] ? emotes['7tv'] : [],
+      '7tv': !providers['7tv']
+        ? []
+        : showUnlisted
+          ? emotes['7tv']
+          : emotes['7tv'].filter((emote) => emote.listed !== false),
       bttv: providers.bttv ? emotes.bttv : [],
       ffz: providers.ffz ? emotes.ffz : [],
     }
@@ -433,6 +499,11 @@ class ChatStore {
     const heartbeat = this.foreground ? FOREGROUND_HEARTBEAT_MS : BACKGROUND_HEARTBEAT_MS
     this.reader.setHeartbeatInterval(heartbeat)
     this.sender.setHeartbeatInterval(heartbeat)
+    this.sevenTv.setHandlers({
+      onEmoteSetUpdate: (event) => this.applySevenTvUpdate(event),
+      onUserEmoteSetChange: (event) => void this.applySevenTvSetChange(event),
+    })
+    this.refreshMemberBadges()
     void loadGlobalEmotes().then((emotes) => {
       this.globalEmotes = emotes
       this.globalCatalog = this.buildCatalog(null)
@@ -468,11 +539,15 @@ class ChatStore {
           this.globalBadgesFor = null
         })
       for (const room of this.rooms.values()) {
-        if (room.roomId && !room.badges) this.loadChannelBadges(room)
+        if (!room.roomId) continue
+        if (!room.badges) this.loadChannelBadges(room)
+        if (!room.cheermotes) this.loadCheermotes(room)
+        if (room.sharedChat === undefined) void this.checkSharedChat(room, 'join')
       }
     }
 
     if (!account) {
+      this.sourceBadges.clear()
       this.globalBadgesFor = null
       this.userEmotes = null
       this.userEmotesFor = null
@@ -501,6 +576,7 @@ class ChatStore {
     for (const login of removed) {
       const room = this.rooms.get(login)
       if (room?.blockTimer) clearTimeout(room.blockTimer)
+      if (room) this.unsubscribeSevenTv(room)
       this.rooms.delete(login)
       this.liveKnown.delete(login)
       deleteChannelCache(login)
@@ -592,6 +668,7 @@ class ChatStore {
     if (changed && this.activeChannel) this.markRead(this.activeChannel)
     // 2. Make sure the sockets are alive; gaps fill once the reader reconnects.
     this.reconnectIfNecessary()
+    if (changed) this.sevenTv.ensureAlive()
     if (now - this.lastLivePollAt > LIVE_STALE_MS) void this.pollLive()
     devChatLogger.debug('background:resume', { awayMs: changed && this.hiddenAt ? now - this.hiddenAt : 0 })
   }
@@ -627,6 +704,13 @@ class ChatStore {
     }
     if (now - this.lastSaveAt >= (this.foreground ? FOREGROUND_SAVE_MS : BACKGROUND_SAVE_MS)) {
       this.saveCache(false)
+    }
+    if (this.foreground) {
+      const active = this.rooms.get(this.activeChannel)
+      if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
+        void this.checkSharedChat(active, 'refresh')
+      }
+      if (now - this.memberBadgesAt >= MEMBER_BADGES_REFRESH_MS) this.refreshMemberBadges()
     }
   }
 
@@ -738,6 +822,7 @@ class ChatStore {
       room.roomEmotes = emotes
       room.catalog = this.buildCatalog(emotes)
       this.rehydrate(room)
+      this.syncSevenTv(room)
 
       let text = 'Emotes reloaded.'
       if (failed.length === 3) {
@@ -1014,6 +1099,10 @@ class ChatStore {
         roomEmotes: null,
         catalog: this.globalCatalog,
         badges: null,
+        cheermotes: null,
+        sevenTvSubscription: null,
+        sharedChat: undefined,
+        sharedChatCheckedAt: 0,
         historyRequested: false,
         historyLoading: false,
         historyFilledAt: 0,
@@ -1046,8 +1135,27 @@ class ChatStore {
       room.roomEmotes = emotes
       room.catalog = this.buildCatalog(emotes)
       this.rehydrate(room)
+      this.syncSevenTv(room)
     })
     this.loadChannelBadges(room)
+    this.loadCheermotes(room)
+    void this.checkSharedChat(room, 'join')
+  }
+
+  private loadCheermotes(room: Room) {
+    const account = this.account
+    if (!account || !room.roomId) return
+    void fetchCheermotes(room.roomId, account.accessToken, account.clientId)
+      .then((cheermotes) => {
+        if (this.rooms.get(room.login) !== room) return
+        room.cheermotes = cheermotes
+        if (this.roomHas(room, (row) => row.kind === 'chat' && (row.message.bits ?? 0) > 0)) this.rehydrate(room)
+      })
+      .catch(() => {})
+  }
+
+  private roomHas(room: Room, test: (row: ChatRow) => boolean) {
+    return room.rows.some(test) || room.pending.some(test)
   }
 
   private loadChannelBadges(room: Room) {
@@ -1294,16 +1402,17 @@ class ChatStore {
     // Hidden: skip tokens and badges until someone looks.
     if (!this.foreground) {
       if (room.unprepared === 'none') room.unprepared = 'some'
-      return { ...base, tokens: [], badges: [], unprepared: true }
+      return { ...base, tokens: [], badges: [], source: null, memberBadge: null, unprepared: true }
     }
 
-    const { tokens } = tokenizeMessage(
-      message.text,
-      message.emotes,
-      room.catalog ?? this.globalCatalog,
-      this.account?.login ?? null,
-      this.options.zeroWidth
-    )
+    const { tokens } = tokenizeMessage(message.text, {
+      twitchEmotes: message.emotes,
+      gifs: message.gifs,
+      catalog: room.catalog ?? this.globalCatalog,
+      cheermotes: (message.bits ?? 0) > 0 ? (room.cheermotes ?? DEFAULT_CHEERMOTES) : null,
+      selfLogin: this.account?.login ?? null,
+      zeroWidth: this.options.zeroWidth,
+    })
     // Replies start with "@parent", which the reply header already shows.
     const first = tokens[0]
     if (
@@ -1313,30 +1422,43 @@ class ChatStore {
     ) {
       tokens.shift()
     }
-    const badges: TwitchBadgeImage[] = []
-    for (const badge of message.badges) {
-      const key = `${badge.set}/${badge.version}`
-      const image = room.badges?.get(key) ?? this.globalBadges?.get(key)
-      if (image) badges.push(image)
+    const sourceRoomId = message.sourceRoomId ?? null
+    // Shared chat: badges come from the room the message was sent in.
+    const badgeMap = sourceRoomId ? this.badgesForRoom(sourceRoomId) : room.badges
+    return {
+      ...base,
+      tokens,
+      badges: this.resolveBadges(message.badges, badgeMap),
+      source: sourceRoomId ? this.sourceChannel(sourceRoomId) : null,
+      memberBadge: message.userId ? (this.memberBadges.get(message.userId) ?? null) : null,
     }
-    return { ...base, tokens, badges }
+  }
+
+  private resolveBadges(badges: readonly { set: string; version: string }[], map: TwitchBadgeMap | null) {
+    const images: TwitchBadgeImage[] = []
+    for (const badge of badges) {
+      const key = `${badge.set}/${badge.version}`
+      const image = map?.get(key) ?? this.globalBadges?.get(key)
+      if (image) images.push(image)
+    }
+    return images
   }
 
   private buildNoticeRow(room: Room, message: TwitchSystemMessage, seq: number): ChatNoticeRow {
     if (!this.foreground && message.details) {
       if (room.unprepared === 'none') room.unprepared = 'some'
-      return { kind: 'notice', id: message.id, message, tokens: [], seq, unprepared: true }
+      return { kind: 'notice', id: message.id, message, tokens: [], badges: [], seq, unprepared: true }
     }
     const tokens = message.details
-      ? tokenizeMessage(
-          message.details,
-          message.detailsEmotes ?? [],
-          room.catalog ?? this.globalCatalog,
-          null,
-          this.options.zeroWidth
-        ).tokens
+      ? tokenizeMessage(message.details, {
+          twitchEmotes: message.detailsEmotes ?? [],
+          catalog: room.catalog ?? this.globalCatalog,
+          selfLogin: null,
+          zeroWidth: this.options.zeroWidth,
+        }).tokens
       : []
-    return { kind: 'notice', id: message.id, message, tokens, seq }
+    const badges = message.event === 'announcement' ? this.resolveBadges(message.badges, room.badges) : []
+    return { kind: 'notice', id: message.id, message, tokens, badges, seq }
   }
 
   /** Give rows built while hidden (or all rows, after emotes changed) their tokens and badges. */
@@ -1566,6 +1688,218 @@ class ChatStore {
     }
     this.prepareRows(room)
     this.notifyRoom(room)
+  }
+
+  // ---------- shared chat ----------
+
+  /** Badges for a shared chat room: from its room if we've joined it, otherwise fetched once. */
+  private badgesForRoom(roomId: string): TwitchBadgeMap | null {
+    for (const room of this.rooms.values()) {
+      if (room.roomId === roomId) return room.badges
+    }
+    const cached = this.sourceBadges.get(roomId)
+    if (cached === 'loading') return null
+    if (cached) return cached
+    const account = this.account
+    if (!account) return null
+    this.sourceBadges.set(roomId, 'loading')
+    void fetchChannelBadges(roomId, account.accessToken, account.clientId)
+      .then((badges) => {
+        this.sourceBadges.set(roomId, badges)
+        this.rehydrateSourceRows(roomId)
+      })
+      .catch(() => this.sourceBadges.delete(roomId))
+    return null
+  }
+
+  private sourceChannel(roomId: string): SourceChannel {
+    const profile = this.sourceProfiles.get(roomId)
+    if (!profile) void this.loadSourceProfiles([roomId])
+    return profile ?? { login: '', displayName: 'Shared chat', avatarUrl: '' }
+  }
+
+  /** Fetch names and avatars for shared chat channels we don't know yet. */
+  private async loadSourceProfiles(ids: string[]): Promise<void> {
+    const account = this.account
+    const missing = ids.filter((id) => !this.sourceProfiles.has(id) && !this.sourceProfileFetches.has(id))
+    if (!account || missing.length === 0) return
+    for (const id of missing) this.sourceProfileFetches.add(id)
+    try {
+      const users = await fetchTwitchUsersById(missing, account.accessToken, account.clientId)
+      for (const user of users) {
+        this.sourceProfiles.set(user.id, {
+          login: user.login,
+          displayName: user.displayName || user.login,
+          avatarUrl: user.profileImageUrl,
+        })
+      }
+      for (const user of users) this.rehydrateSourceRows(user.id)
+      // Ids Twitch didn't return stay in the fetch set, so they aren't asked for again.
+      for (const user of users) this.sourceProfileFetches.delete(user.id)
+    } catch {
+      // Network trouble: try again on a later row. The badge is a plain circle meanwhile.
+      for (const id of missing) this.sourceProfileFetches.delete(id)
+    }
+  }
+
+  private rehydrateSourceRows(roomId: string) {
+    for (const room of this.rooms.values()) {
+      if (this.roomHas(room, (row) => row.kind === 'chat' && row.message.sourceRoomId === roomId)) {
+        this.rehydrate(room)
+      }
+    }
+  }
+
+  /**
+   * Says above the composer when a channel shares its chat, like Peepochat:
+   * on join if it's already sharing, then whenever the session starts,
+   * changes or ends.
+   */
+  private async checkSharedChat(room: Room, kind: 'join' | 'refresh') {
+    const account = this.account
+    const roomId = room.roomId
+    if (!account || !roomId) return
+    room.sharedChatCheckedAt = Date.now()
+    let session
+    try {
+      session = await fetchSharedChatSession(roomId, account.accessToken, account.clientId)
+    } catch {
+      return
+    }
+    if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
+
+    const previous = room.sharedChat
+    if (!session) {
+      room.sharedChat = null
+      if (previous) {
+        this.pushComposerNotice(room.login, {
+          id: `shared-chat:${room.login}:${previous.sessionId}:end`,
+          message: SHARED_CHAT_ENDED_NOTICE,
+        })
+      }
+      return
+    }
+
+    const key = participantKey(session.participantIds)
+    room.sharedChat = { sessionId: session.sessionId, key }
+    if (previous?.sessionId === session.sessionId && previous.key === key) return
+
+    await this.loadSourceProfiles(session.participantIds)
+    if (this.rooms.get(room.login) !== room) return
+    const participants = session.participantIds.map((id) => {
+      const profile = this.sourceProfiles.get(id)
+      return { userId: id, login: profile?.login ?? '', displayName: profile?.displayName ?? id }
+    })
+    // Found on join: "is sharing chat". Started or changed later: "is now sharing chat".
+    const message = formatSharedChatNotice(participants, roomId, kind === 'join' ? 'active' : 'now')
+    if (!message) return
+    this.pushComposerNotice(room.login, {
+      id: `shared-chat:${room.login}:${session.sessionId}${kind === 'join' ? '' : `:${key}`}`,
+      message,
+    })
+  }
+
+  // ---------- OwO+ badges ----------
+
+  private refreshMemberBadges() {
+    if (this.memberBadgesLoading) return
+    this.memberBadgesLoading = true
+    this.memberBadgesAt = Date.now()
+    void loadMemberBadges()
+      .then((badges) => {
+        this.memberBadges = badges
+        for (const room of this.rooms.values()) this.rehydrate(room)
+      })
+      .catch(() => {})
+      .finally(() => {
+        this.memberBadgesLoading = false
+      })
+  }
+
+  // ---------- 7TV live updates ----------
+
+  /** Follow (or stop following) the room's 7TV emote set to match settings. */
+  private syncSevenTv(room: Room) {
+    const binding = room.roomId ? getSevenTvBinding(room.roomId) : null
+    const wanted =
+      this.options.liveEmoteUpdates && this.options.providers['7tv'] && binding
+        ? { emoteSetId: binding.emoteSetId, userId: binding.userId }
+        : null
+    const current = room.sevenTvSubscription
+    if (current?.emoteSetId === wanted?.emoteSetId && current?.userId === wanted?.userId) return
+    this.unsubscribeSevenTv(room)
+    if (wanted && room.roomId) {
+      this.sevenTv.subscribeRoom(room.roomId, wanted.emoteSetId, wanted.userId)
+      room.sevenTvSubscription = wanted
+    }
+  }
+
+  private unsubscribeSevenTv(room: Room) {
+    const current = room.sevenTvSubscription
+    if (!current || !room.roomId) return
+    this.sevenTv.unsubscribeRoom(room.roomId, current.emoteSetId, current.userId)
+    room.sevenTvSubscription = null
+  }
+
+  /** Swap the room's 7TV emotes and redraw chat, keeping the fetch cache in step. */
+  private setSevenTvEmotes(room: Room, seventv: EmoteEntry[]) {
+    if (!room.roomEmotes || !room.roomId) return
+    room.roomEmotes = { ...room.roomEmotes, '7tv': seventv }
+    setCachedRoomEmotes(room.roomId, room.roomEmotes)
+    room.catalog = this.buildCatalog(room.roomEmotes)
+    this.rehydrate(room)
+  }
+
+  private applySevenTvUpdate(event: SevenTvEmoteSetUpdate) {
+    const actor = event.actorName.trim() || 'Someone'
+    for (const room of this.rooms.values()) {
+      if (!room.roomEmotes || room.sevenTvSubscription?.emoteSetId !== event.emoteSetId) continue
+      let emotes = room.roomEmotes['7tv']
+      const notices: string[] = []
+
+      for (const raw of event.added) {
+        const entry = mapSevenTv(raw)
+        if (!entry) continue
+        emotes = [...emotes.filter((emote) => emote.id !== entry.id), entry]
+        if (this.options.showUnlisted || entry.listed !== false) notices.push(`${actor} added 7TV emote ${entry.code}`)
+      }
+      for (const { id } of event.removed) {
+        const existing = emotes.find((emote) => emote.id === id)
+        if (!existing) continue
+        emotes = emotes.filter((emote) => emote.id !== id)
+        notices.push(`${actor} removed 7TV emote ${existing.code}`)
+      }
+      for (const { id, newName } of event.renamed) {
+        const existing = emotes.find((emote) => emote.id === id)
+        if (!existing || existing.code === newName) continue
+        emotes = emotes.map((emote) => (emote.id === id ? { ...emote, code: newName } : emote))
+        notices.push(`${actor} renamed 7TV emote ${existing.code} to ${newName}`)
+      }
+
+      if (emotes === room.roomEmotes['7tv']) continue
+      this.setSevenTvEmotes(room, emotes)
+      for (const text of notices) this.pushNotice(room.login, systemNotice(room.login, text))
+    }
+  }
+
+  private async applySevenTvSetChange(event: SevenTvUserEmoteSetChange) {
+    const actor = event.actorName.trim() || 'Someone'
+    for (const room of this.rooms.values()) {
+      const roomId = room.roomId
+      const binding = roomId ? getSevenTvBinding(roomId) : null
+      if (!roomId || !binding || binding.userId !== event.userId) continue
+      // A 7TV user can link several platforms; only the Twitch one matters here.
+      if (event.connectionIndex >= 0 && binding.connectionIndex !== event.connectionIndex) continue
+      try {
+        const set = await fetchSevenTvEmoteSet(roomId, event.emoteSetId)
+        if (this.rooms.get(room.login) !== room || room.roomId !== roomId) continue
+        this.setSevenTvEmotes(room, set.emotes)
+        this.syncSevenTv(room)
+        this.pushNotice(room.login, systemNotice(room.login, `${actor} switched 7TV emote set to ${set.name}`))
+      } catch {
+        // Keep the old set if the new one can't be fetched.
+      }
+    }
   }
 
   // ---------- flushing ----------
