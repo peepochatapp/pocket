@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { Image } from 'expo-image'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Extrapolation,
@@ -34,12 +33,14 @@ type Props = {
   onToggleSidebar: () => void
   onChannelPress: () => void
   onNotificationsPress: () => void
+  onSearchPress: () => void
   onSettingsPress: () => void
 }
 
-const WORDMARK = require('@/../assets/images/wordmark.png')
-const WORDMARK_HEIGHT = 26
-const WORDMARK_WIDTH = (WORDMARK_HEIGHT * 600) / 131
+// Space between the search and settings buttons. The settings button sits
+// centred in its slot, so pull search right to close the gap.
+const BUTTON_GAP = Spacing.two + 2
+const SLOT_INSET = (SIDEBAR_RAIL_WIDTH - TOP_BAR_BUTTON_SIZE) / 2
 
 export function formatViewers(count: number) {
   if (count >= 1_000_000) return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`
@@ -89,8 +90,8 @@ function useSwapStyles(progress: SharedValue<number>) {
 }
 
 /**
- * Sidebar closed: menu, channel, notifications. Open: close, the Peepochat
- * wordmark, settings. Each slot cross-fades as the sidebar moves.
+ * Sidebar closed: menu, channel, notifications. Open: close, then search and
+ * settings on the right. Each slot cross-fades as the sidebar moves.
  */
 export function TopBar({
   channel,
@@ -102,6 +103,7 @@ export function TopBar({
   onToggleSidebar,
   onChannelPress,
   onNotificationsPress,
+  onSearchPress,
   onSettingsPress,
 }: Props) {
   const colors = useTheme()
@@ -118,9 +120,9 @@ export function TopBar({
     opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
     transform: [{ translateY: interpolate(progress.get(), [0, 1], [0, -8], Extrapolation.CLAMP) }],
   }))
-  const wordmarkStyle = useAnimatedStyle(() => ({
+  const searchStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [{ translateY: interpolate(progress.get(), [0, 1], [8, 0], Extrapolation.CLAMP) }],
+    transform: [{ scale: interpolate(progress.get(), [0.5, 1], [0.85, 1], Extrapolation.CLAMP) }],
   }))
 
   const badge = notificationCount > 99 ? '99+' : String(notificationCount)
@@ -176,18 +178,13 @@ export function TopBar({
             </Pressable>
           </Animated.View>
           <Animated.View
-            style={[styles.centerLayer, wordmarkStyle]}
-            pointerEvents="none"
-            accessible={sidebarOpen}
-            accessibilityRole="header"
-            accessibilityLabel="Peepochat"
-            importantForAccessibility={sidebarOpen ? 'yes' : 'no-hide-descendants'}>
-            <Image
-              source={WORDMARK}
-              style={styles.wordmark}
-              contentFit="contain"
-              tintColor={colors.text}
-            />
+            style={[styles.centerLayer, styles.searchLayer, searchStyle]}
+            pointerEvents={sidebarOpen ? 'box-none' : 'none'}
+            accessibilityElementsHidden={!sidebarOpen}
+            importantForAccessibility={sidebarOpen ? 'auto' : 'no-hide-descendants'}>
+            <ChromeButton label="Search messages" onPress={onSearchPress}>
+              <Icon name="search" size={22} color={colors.text} />
+            </ChromeButton>
           </Animated.View>
         </View>
 
@@ -257,9 +254,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  wordmark: {
-    width: WORDMARK_WIDTH,
-    height: WORDMARK_HEIGHT,
+  searchLayer: {
+    alignItems: 'flex-end',
+    right: BUTTON_GAP - SLOT_INSET,
   },
   // Both sit on the button's top-right edge, like the mockup.
   dot: {

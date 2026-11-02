@@ -1,6 +1,7 @@
 import { Image } from 'expo-image'
-import { memo, useState, type ReactNode } from 'react'
-import { Linking, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native'
+import { memo, useEffect, useState, type ReactNode } from 'react'
+import { Linking, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native'
+import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 
 import { formatTimestamp, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
@@ -50,6 +51,26 @@ function openLink(url: string) {
   void Linking.openURL(url).catch(() => {})
 }
 
+/** Marks search matches in a message. `pattern` needs one capture group around the match. */
+export type TextHighlight = { pattern: RegExp; style: TextStyle }
+
+/** `value` with each match of `highlight` wrapped in a styled <Text>. */
+export function highlightText(value: string, highlight: TextHighlight | null | undefined): ReactNode {
+  if (!highlight || !value) return value
+  // With a capture group, split puts the matches at the odd indexes.
+  const parts = value.split(highlight.pattern)
+  if (parts.length === 1) return value
+  return parts.map((part, index) =>
+    index % 2 === 1 ? (
+      <Text key={index} style={highlight.style}>
+        {part}
+      </Text>
+    ) : (
+      part
+    )
+  )
+}
+
 type InlineHandlers = ChatPressHandlers & {
   onLongPress?: () => void
   /**
@@ -57,6 +78,7 @@ type InlineHandlers = ChatPressHandlers & {
    * them as images below the text. Defaults to links.
    */
   gifs?: GifMessageAppearance
+  highlight?: TextHighlight | null
 }
 
 /**
@@ -69,15 +91,16 @@ export function renderInline(
   colors: ThemeColors,
   handlers: InlineHandlers = {}
 ): ReactNode[] {
-  const { onUserPress, onEmotePress, onLongPress, gifs = 'links' } = handlers
+  const { onUserPress, onEmotePress, onLongPress, gifs = 'links', highlight } = handlers
   const children: ReactNode[] = []
   let text = ''
 
   const flush = () => {
-    if (text) {
-      children.push(text)
-      text = ''
-    }
+    if (!text) return
+    const value = highlightText(text, highlight)
+    if (typeof value === 'string') children.push(value)
+    else children.push(<Text key={`text-${children.length}`}>{value}</Text>)
+    text = ''
   }
 
   const pushLink = (key: number, label: string, url: string) => {
@@ -109,7 +132,7 @@ export function renderInline(
             onPress={onUserPress ? () => onUserPress(userTargetFromLogin(token.login)) : undefined}
             onLongPress={onLongPress}
             suppressHighlighting>
-            {token.text}
+            {highlightText(token.text, highlight)}
           </Text>
         )
         break
@@ -775,7 +798,27 @@ export const ChatRowView = memo(function ChatRowView({
   onUserPress,
   onEmotePress,
   onReplyPress,
-}: RowProps) {
+  jumpHighlighted = false,
+}: RowProps & {
+  /** Flashes the row after a jump from search. */
+  jumpHighlighted?: boolean
+}) {
+  if (jumpHighlighted) {
+    return (
+      <View>
+        <ChatRowView
+          row={row}
+          colors={colors}
+          onLongPress={onLongPress}
+          onAutomodPress={onAutomodPress}
+          onUserPress={onUserPress}
+          onEmotePress={onEmotePress}
+          onReplyPress={onReplyPress}
+        />
+        <JumpFlash colors={colors} />
+      </View>
+    )
+  }
   switch (row.kind) {
     case 'chat':
       return (
@@ -802,6 +845,30 @@ export const ChatRowView = memo(function ChatRowView({
       return <NoticeRow row={row} colors={colors} onUserPress={onUserPress} onEmotePress={onEmotePress} />
   }
 })
+
+// Matches Peepochat's 2.4s jump highlight: hold, then fade.
+const JUMP_HOLD_MS = 1100
+const JUMP_FADE_MS = 1300
+export const JUMP_HIGHLIGHT_MS = JUMP_HOLD_MS + JUMP_FADE_MS
+
+function JumpFlash({ colors }: { colors: ThemeColors }) {
+  const opacity = useSharedValue(1)
+  useEffect(() => {
+    opacity.set(withDelay(JUMP_HOLD_MS, withTiming(0, { duration: JUMP_FADE_MS })))
+  }, [opacity])
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() }))
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.jumpFlash,
+        // About 22% of the accent, like Peepochat; stronger than a ping row's tint.
+        { backgroundColor: `${colors.primary}38`, borderLeftColor: colors.primary },
+        style,
+      ]}
+    />
+  )
+}
 
 const ROW_PADDING = Spacing.three - 4
 
@@ -884,6 +951,10 @@ const styles = StyleSheet.create({
   },
   historical: {
     opacity: 0.5,
+  },
+  jumpFlash: {
+    ...StyleSheet.absoluteFill,
+    borderLeftWidth: 3,
   },
   deleted: {
     opacity: 0.4,
