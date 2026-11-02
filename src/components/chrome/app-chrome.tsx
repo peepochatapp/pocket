@@ -27,13 +27,16 @@ import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
 import { TopBar } from '@/components/chrome/top-bar'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
+import { SearchScreen, type SearchRequest } from '@/components/search/search-screen'
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
+import { requestChatMessageJump } from '@/lib/chat/message-jump'
 import { useNotificationUnreadCount } from '@/lib/notifications/notification-center'
 import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
+import type { ChatSearchResult } from '@/lib/search/chat-search'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
@@ -87,6 +90,8 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [addOpen, setAddOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [searchOpen, setSearchOpen] = useState(false)
+  const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
@@ -185,6 +190,14 @@ export function AppChrome({ children }: PropsWithChildren) {
 
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
 
+  // Global from the top bar; scoped to one channel from its menu.
+  const openSearch = useCallback((channel: string | null) => {
+    setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel }))
+    setSearchOpen(true)
+  }, [])
+  const openGlobalSearch = useCallback(() => openSearch(null), [openSearch])
+  const closeSearch = useCallback(() => setSearchOpen(false), [])
+
   // From the notification center or a tapped notification: straight to the
   // channel's chat, with everything on top of it closed.
   const openChannel = useCallback(
@@ -193,6 +206,7 @@ export function AppChrome({ children }: PropsWithChildren) {
       setActiveChannel(login)
       setNotificationsOpen(false)
       setSettingsOpen(false)
+      setSearchOpen(false)
       setSheetLogin(null)
       setMenu(null)
       closeSidebar()
@@ -200,6 +214,14 @@ export function AppChrome({ children }: PropsWithChildren) {
     [channels, closeSidebar, setActiveChannel]
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
+
+  const jumpToResult = useCallback(
+    (result: ChatSearchResult) => {
+      openChannel(result.channel)
+      requestChatMessageJump(result.channel, result.row.id)
+    },
+    [openChannel]
+  )
 
   const railStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: interpolate(progress.get(), [0, 1], [-SIDEBAR_RAIL_WIDTH * 0.35, 0]) }],
@@ -224,6 +246,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         onToggleSidebar={toggleSidebar}
         onChannelPress={handleChannelPress}
         onNotificationsPress={openNotifications}
+        onSearchPress={openGlobalSearch}
         onSettingsPress={openSettings}
       />
 
@@ -275,11 +298,13 @@ export function AppChrome({ children }: PropsWithChildren) {
 
       <AddChannelModal visible={addOpen} onClose={() => setAddOpen(false)} onAdded={closeSidebar} />
 
-      <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} />
+      <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} onSearch={openSearch} />
 
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
 
       <NotificationCenterScreen visible={notificationsOpen} onClose={closeNotifications} onNavigate={openChannel} />
+
+      <SearchScreen visible={searchOpen} request={searchRequest} onClose={closeSearch} onJump={jumpToResult} />
 
       <SettingsScreen visible={settingsOpen} onClose={closeSettings} />
     </GestureHandlerRootView>

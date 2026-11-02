@@ -43,10 +43,12 @@ type Props = {
   /** The channel to manage; null hides the sheet. */
   channel: TwitchChannel | null
   onClose: () => void
+  /** Opens search scoped to this channel. */
+  onSearch: (login: string) => void
 }
 
-/** Actions for a single channel: chatters, emotes, links and removal. */
-export function ChannelSheet({ channel, onClose }: Props) {
+/** Actions for a single channel: chatters, search, emotes, links and removal. */
+export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const colors = useTheme()
   const { removeChannel, config } = usePeepochat()
   const [shown, setShown] = useState(channel)
@@ -75,6 +77,8 @@ export function ChannelSheet({ channel, onClose }: Props) {
   }
 
   const openChatters = () => closeThen(() => setChattersLogin(login))
+
+  const openSearch = () => closeThen(() => onSearch(login))
 
   const reloadEmotes = () => {
     onClose()
@@ -130,7 +134,8 @@ export function ChannelSheet({ channel, onClose }: Props) {
               ) : null}
               <View style={styles.tiles}>
                 <Tile icon="users" label="Chatters" onPress={openChatters} />
-                <Tile icon="refresh" label="Reload Emotes" onPress={reloadEmotes} />
+                <Tile icon="search" label="Search" onPress={openSearch} />
+                <Tile icon="refresh" label="Reload" accessibilityLabel="Reload emotes" onPress={reloadEmotes} />
               </View>
               <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
               <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
@@ -161,13 +166,23 @@ function StreamInfo({ stream }: { stream: TwitchLiveStream }) {
   )
 }
 
-function Tile({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
+function Tile({
+  icon,
+  label,
+  accessibilityLabel,
+  onPress,
+}: {
+  icon: IconName
+  label: string
+  accessibilityLabel?: string
+  onPress: () => void
+}) {
   const colors = useTheme()
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel ?? label}
       android_ripple={{ color: colors.backgroundSelected }}
       style={({ pressed }) => [
         styles.tile,

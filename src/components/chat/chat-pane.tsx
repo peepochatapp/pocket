@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   FlatList,
@@ -24,7 +24,7 @@ import {
 import { useChatDisplay } from '@/components/chat/chat-display'
 import { AutomodSheet } from '@/components/chat/automod-sheet'
 import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
-import { ChatRowView, type ChatPressHandlers } from '@/components/chat/chat-message-row'
+import { ChatRowView, JUMP_HIGHLIGHT_MS, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet'
 import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
@@ -33,7 +33,8 @@ import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
-import type { ChatAutomodRow, ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
+import { chatStore, type ChatAutomodRow, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
+import { subscribeToChatMessageJumps, takeChatMessageJump } from '@/lib/chat/message-jump'
 import { hasScope } from '@/lib/chat/moderation'
 import { replyTargetFromMessage, replyTargetFromReply, type ReplyTarget } from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
@@ -41,6 +42,9 @@ import type { EmoteEntry } from '@/lib/emotes/emotes'
 
 // How far from the newest message the user can drift before chat pauses.
 const PAUSE_OFFSET = 48
+// Rows render lazily, so a jump to an older message may take a few tries.
+const JUMP_RETRIES = 6
+const JUMP_RETRY_MS = 60
 
 type Props = {
   channelLogin: string
@@ -101,6 +105,70 @@ function ChatMessages({
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [])
 
+  // Jumps from search: freeze chat on the message, centre it and flash it.
+  const [jumpHighlight, setJumpHighlight] = useState<{ rowId: string; requestId: number } | null>(null)
+  const liveRowsRef = useRef(liveRows)
+  const jumpRetries = useRef(0)
+  const jumpTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useLayoutEffect(() => {
+    liveRowsRef.current = liveRows
+  }, [liveRows])
+
+  useEffect(() => {
+    let frame = 0
+    const consume = () => {
+      const request = takeChatMessageJump(channelLogin)
+      if (!request) return
+      const snapshot = liveRowsRef.current
+      const index = snapshot.findIndex((row) => row.id === request.messageId)
+      if (index === -1) {
+        chatStore.pushComposerNotice(channelLogin, {
+          id: `${channelLogin}:jump-missing`,
+          message: 'That message is no longer in chat.',
+        })
+        return
+      }
+      setFrozenRows(snapshot)
+      setJumpHighlight({ rowId: request.messageId, requestId: request.id })
+      jumpRetries.current = 0
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(() =>
+        listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
+      )
+    }
+    frame = requestAnimationFrame(consume)
+    const unsubscribe = subscribeToChatMessageJumps(consume)
+    return () => {
+      cancelAnimationFrame(frame)
+      unsubscribe()
+      if (jumpTimer.current) clearTimeout(jumpTimer.current)
+    }
+  }, [channelLogin])
+
+  useEffect(() => {
+    if (!jumpHighlight) return
+    const timer = setTimeout(() => {
+      setJumpHighlight((current) => (current?.requestId === jumpHighlight.requestId ? null : current))
+    }, JUMP_HIGHLIGHT_MS)
+    return () => clearTimeout(timer)
+  }, [jumpHighlight])
+
+  // The row isn't laid out yet: scroll near where it should be so it renders, then try again.
+  const handleScrollToIndexFailed = useCallback(
+    (info: { index: number; averageItemLength: number }) => {
+      listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false })
+      if (jumpRetries.current >= JUMP_RETRIES) return
+      jumpRetries.current += 1
+      if (jumpTimer.current) clearTimeout(jumpTimer.current)
+      jumpTimer.current = setTimeout(() => {
+        listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: false })
+      }, JUMP_RETRY_MS)
+    },
+    []
+  )
+
+  const jumpRowId = jumpHighlight?.rowId ?? null
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
       <ChatRowView
@@ -111,9 +179,10 @@ function ChatMessages({
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
+        jumpHighlighted={item.id === jumpRowId}
       />
     ),
-    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress]
+    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress, jumpRowId]
   )
 
   return (
@@ -124,7 +193,9 @@ function ChatMessages({
         inverted
         keyExtractor={rowKey}
         renderItem={renderItem}
+        extraData={jumpRowId}
         onScroll={handleScroll}
+        onScrollToIndexFailed={handleScrollToIndexFailed}
         scrollEventThrottle={32}
         initialNumToRender={20}
         maxToRenderPerBatch={10}
