@@ -6,7 +6,7 @@ An Android companion to [Peepochat](https://chat.rcw.lol): chat in several Twitc
 
 - Swipe right on chat or tap the menu button to open the channel sidebar. Long-press an icon and drag to reorder, or long-press and release for channel options.
 - Unread dots, red mention badges, and LIVE tags on sidebar icons. A red dot on the menu button means someone pinged you in another channel.
-- The bell opens the notification center, as in Peepochat: Pings and Live tabs, missed pings found in chat history, mark read/unread, and clear.
+- The bell opens the notification center: Pings and Live tabs, built for touch. Swipe a notification left to mark it read, right to delete it, or hold one to select several. Pings found in chat history show up in the ping list, already read.
 - Android notifications for pings and go-lives while Pocket is in the background (Settings → Notifications, where they can be turned off entirely; if Android is blocking them, that page links to the system settings). Tapping one opens that channel. Opening a channel clears its notifications. Channels can turn live notifications on or off from their sidebar menu.
 - With the sidebar open, the top bar switches to the Peepochat wordmark and a settings button. Log out is at the top of Settings.
 - 7TV, BTTV, and FFZ emotes, with 7TV zero-width overlays. Twitch badges and username colors adjusted for contrast, same as Peepochat.

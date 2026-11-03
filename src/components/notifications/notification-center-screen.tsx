@@ -1,10 +1,18 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BackHandler, FlatList, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
-import Animated, { Easing, SlideInRight, SlideOutRight } from 'react-native-reanimated'
+import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native'
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LinearTransition,
+  SlideInRight,
+  SlideOutRight,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SIDEBAR_RAIL_WIDTH, TOP_BAR_BUTTON_SIZE, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
+import { AVATAR_SIZE, SwipeableNotificationRow } from '@/components/notifications/swipeable-notification-row'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -15,13 +23,17 @@ import {
   notificationCenter,
   useNotificationCenter,
   type LiveNotification,
-  type NotificationTab,
   type PingNotification,
 } from '@/lib/notifications/notification-center'
 import { getUserAvatar, useUserAvatars } from '@/lib/twitch/user-avatars'
 
 const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
 const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
+const BUTTON_IN = FadeIn.duration(160)
+const BUTTON_OUT = FadeOut.duration(120)
+const ROW_LAYOUT = LinearTransition.duration(200)
+/** Room under the last row so the floating buttons don't cover it. */
+const FLOATING_CLEARANCE = 80
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -133,152 +145,151 @@ function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Ta
   )
 }
 
-function SmallButton({
+/** The swipe nudge plays once per app session. */
+let swipePeekShown = false
+
+/**
+ * The id of the row to nudge: the first one, the first time this session the
+ * panel opens with notifications in it. Cleared once the nudge has played, so
+ * switching tabs doesn't replay it.
+ */
+function useSwipePeek(firstId: string | undefined) {
+  const [peekId, setPeekId] = useState<string | null>(null)
+  useEffect(() => {
+    if (swipePeekShown || !firstId) return
+    swipePeekShown = true
+    const start = setTimeout(() => setPeekId(firstId), 0)
+    return () => clearTimeout(start)
+  }, [firstId])
+  useEffect(() => {
+    if (peekId === null) return
+    const done = setTimeout(() => setPeekId(null), 1500)
+    return () => clearTimeout(done)
+  }, [peekId])
+  return peekId
+}
+
+/** A pill-shaped button that floats over the bottom of the list. */
+function FloatingButton({
   icon,
   label,
-  disabled = false,
+  tone = 'primary',
   onPress,
 }: {
   icon: IconName
   label: string
-  disabled?: boolean
+  tone?: 'primary' | 'destructive'
   onPress: () => void
 }) {
   const colors = useTheme()
+  const background = tone === 'destructive' ? colors.destructive : colors.primary
+  const color = tone === 'destructive' ? '#FFFFFF' : colors.primaryForeground
   return (
-    <Pressable
-      accessibilityRole="button"
-      disabled={disabled}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.smallButton,
-        { borderColor: colors.cardBorder, backgroundColor: pressed ? colors.backgroundSelected : colors.card },
-        disabled && styles.disabled,
-      ]}>
-      <Icon name={icon} size={16} color={colors.text} />
-      <Text style={[styles.smallButtonText, { color: colors.text }]}>{label}</Text>
-    </Pressable>
+    <Animated.View entering={BUTTON_IN} exiting={BUTTON_OUT} layout={ROW_LAYOUT}>
+      <Pressable
+        accessibilityRole="button"
+        onPress={onPress}
+        style={({ pressed }) => [styles.floatingButton, { backgroundColor: background }, pressed && styles.pressed]}>
+        <Icon name={icon} size={20} color={color} />
+        <Text style={[styles.floatingButtonText, { color }]} numberOfLines={1}>
+          {label}
+        </Text>
+      </Pressable>
+    </Animated.View>
   )
 }
 
-function RowActions({ unread, onToggleRead, onRemove }: { unread: boolean; onToggleRead: () => void; onRemove: () => void }) {
-  const colors = useTheme()
-  return (
-    <View style={styles.rowActions}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={unread ? 'Mark as read' : 'Mark as unread'}
-        hitSlop={4}
-        onPress={onToggleRead}
-        style={({ pressed }) => [styles.rowAction, pressed && { backgroundColor: colors.backgroundSelected }]}>
-        <Icon name={unread ? 'check' : 'undo'} size={18} color={colors.textSecondary} />
-      </Pressable>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Remove from history"
-        hitSlop={4}
-        onPress={onRemove}
-        style={({ pressed }) => [styles.rowAction, pressed && { backgroundColor: colors.backgroundSelected }]}>
-        <Icon name="delete" size={18} color={colors.textSecondary} />
-      </Pressable>
-    </View>
-  )
-}
-
-function NotificationRow({
-  unread,
-  avatar,
+/** Name, time and body; the row around it handles the avatar and touches. */
+function NotificationContent({
   name,
   time,
   subtitle,
   children,
-  onPress,
-  onToggleRead,
-  onRemove,
 }: {
-  unread: boolean
-  avatar: ReactNode
   name: string
   time: string
   subtitle?: string
   children: ReactNode
-  onPress: () => void
-  onToggleRead: () => void
-  onRemove: () => void
 }) {
   const colors = useTheme()
   return (
-    <View style={[styles.row, { borderBottomColor: colors.divider }, !unread && styles.read]}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityHint="Opens the channel"
-        style={({ pressed }) => [styles.rowMain, pressed && styles.pressed]}>
-        {avatar}
-        <View style={styles.rowText}>
-          <View style={styles.rowTitleLine}>
-            <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
-              {name}
-            </Text>
-            <Text style={[styles.rowTime, { color: colors.textSecondary }]}>{time}</Text>
-          </View>
-          {subtitle ? (
-            <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-              {subtitle}
-            </Text>
-          ) : null}
-          {children}
-        </View>
-      </Pressable>
-      <RowActions unread={unread} onToggleRead={onToggleRead} onRemove={onRemove} />
-    </View>
+    <>
+      <View style={styles.rowTitleLine}>
+        <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={[styles.rowTime, { color: colors.textSecondary }]}>{time}</Text>
+      </View>
+      {subtitle ? (
+        <Text style={[styles.rowSubtitle, { color: colors.textSecondary }]} numberOfLines={1}>
+          {subtitle}
+        </Text>
+      ) : null}
+      {children}
+    </>
   )
+}
+
+type RowHandlers = {
+  selecting: boolean
+  peek?: boolean
+  onNavigate: (login: string) => void
+  onToggleSelect: (id: string) => void
+  onStartSelect: (id: string) => void
 }
 
 const PingRow = memo(function PingRow({
   notification,
-  tab,
   channelLabel,
   avatarUri,
   now,
+  selected,
+  selecting,
+  peek,
   onNavigate,
-}: {
+  onToggleSelect,
+  onStartSelect,
+}: RowHandlers & {
   notification: PingNotification
-  tab: 'pings' | 'missed'
   channelLabel: string
   avatarUri: string | null
   now: number
-  onNavigate: (login: string) => void
+  selected: boolean
 }) {
   const colors = useTheme()
   const unread = notification.readAt === null
   const parts = splitPingMatch(notification.text, notification.ruleId, notification.matchPattern)
+  const { id, channelLogin } = notification
   return (
-    <NotificationRow
+    <SwipeableNotificationRow
       unread={unread}
-      avatar={<ChannelAvatar login={notification.userName} uri={avatarUri} size={38} />}
-      name={notification.displayName}
-      time={formatRelativeTime(notification.receivedAt, now)}
-      subtitle={`Pinged you in ${channelLabel}`}
-      onPress={() => onNavigate(notification.channelLogin)}
-      onToggleRead={() =>
-        unread ? notificationCenter.markRead(tab, notification.id) : notificationCenter.markUnread(tab, notification.id)
-      }
-      onRemove={() => notificationCenter.dismiss(tab, notification.id)}>
-      <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={3}>
-        {parts ? (
-          <>
-            {parts[0]}
-            <Text style={[styles.match, { backgroundColor: colors.chatMentionHighlight, color: colors.text }]}>
-              {parts[1]}
-            </Text>
-            {parts[2]}
-          </>
-        ) : (
-          notification.text
-        )}
-      </Text>
-    </NotificationRow>
+      selecting={selecting}
+      selected={selected}
+      peek={peek}
+      avatar={<ChannelAvatar login={notification.userName} uri={avatarUri} size={AVATAR_SIZE} />}
+      onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
+      onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
+      onToggleRead={() => (unread ? notificationCenter.markRead('pings', id) : notificationCenter.markUnread('pings', id))}
+      onRemove={() => notificationCenter.dismiss('pings', id)}>
+      <NotificationContent
+        name={notification.displayName}
+        time={formatRelativeTime(notification.receivedAt, now)}
+        subtitle={`Pinged you in ${channelLabel}`}>
+        <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={3}>
+          {parts ? (
+            <>
+              {parts[0]}
+              <Text style={[styles.match, { backgroundColor: colors.chatMentionHighlight, color: colors.text }]}>
+                {parts[1]}
+              </Text>
+              {parts[2]}
+            </>
+          ) : (
+            notification.text
+          )}
+        </Text>
+      </NotificationContent>
+    </SwipeableNotificationRow>
   )
 })
 
@@ -287,33 +298,41 @@ const LiveRow = memo(function LiveRow({
   channelLabel,
   profileImageUrl,
   now,
+  selected,
+  selecting,
+  peek,
   onNavigate,
-}: {
+  onToggleSelect,
+  onStartSelect,
+}: RowHandlers & {
   notification: LiveNotification
   channelLabel: string
   profileImageUrl?: string
   now: number
-  onNavigate: (login: string) => void
+  selected: boolean
 }) {
   const colors = useTheme()
   const unread = notification.readAt === null
+  const { id, channelLogin } = notification
   return (
-    <NotificationRow
+    <SwipeableNotificationRow
       unread={unread}
-      avatar={<ChannelAvatar login={notification.channelLogin} uri={profileImageUrl} size={38} />}
-      name={channelLabel}
-      time={formatRelativeTime(notification.wentLiveAt, now)}
-      onPress={() => onNavigate(notification.channelLogin)}
-      onToggleRead={() =>
-        unread
-          ? notificationCenter.markRead('live', notification.id)
-          : notificationCenter.markUnread('live', notification.id)
-      }
-      onRemove={() => notificationCenter.dismiss('live', notification.id)}>
-      <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={2}>
-        {formatLiveNotificationText(notification.gameName ?? '', notification.title)}
-      </Text>
-    </NotificationRow>
+      selecting={selecting}
+      selected={selected}
+      peek={peek}
+      avatar={<ChannelAvatar login={channelLogin} uri={profileImageUrl} size={AVATAR_SIZE} />}
+      onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
+      onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
+      onToggleRead={() => (unread ? notificationCenter.markRead('live', id) : notificationCenter.markUnread('live', id))}
+      onRemove={() => notificationCenter.dismiss('live', id)}>
+      <NotificationContent
+        name={channelLabel}
+        time={formatRelativeTime(notification.wentLiveAt, now)}>
+        <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={2}>
+          {formatLiveNotificationText(notification.gameName ?? '', notification.title)}
+        </Text>
+      </NotificationContent>
+    </SwipeableNotificationRow>
   )
 })
 
@@ -334,9 +353,11 @@ function countLabel(count: number) {
 }
 
 /**
- * Peepochat's notification center: pings and go-lives, with missed pings
- * (found in chat history) tucked into a section at the bottom. Slides in from
- * the right, over the app shell.
+ * Peepochat's notification center, reworked for touch: pings and go-lives in
+ * tabs, swipe a row left to mark it read or right to delete it, hold one to
+ * select several.
+ * Pings found in chat history sit in the ping list, already read. Slides in
+ * from the right, over the app shell.
  */
 export function NotificationCenterScreen({
   visible,
@@ -349,11 +370,11 @@ export function NotificationCenterScreen({
 }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const window = useWindowDimensions()
   const { account, channels, config } = usePeepochat()
   const center = useNotificationCenter()
   const [tab, setTab] = useState<Tab>('pings')
-  const [missedOpen, setMissedOpen] = useState(false)
+  // null when not selecting.
+  const [selection, setSelection] = useState<ReadonlySet<string> | null>(null)
 
   // Live tab shows when live notifications can happen, or there are some to see.
   const liveEnabled =
@@ -361,37 +382,83 @@ export function NotificationCenterScreen({
     channels.some((channel) => channel.liveNotifications) ||
     center.liveNotifications.length > 0
   const activeTab = liveEnabled ? tab : 'pings'
+  const items: (PingNotification | LiveNotification)[] =
+    activeTab === 'live' ? center.liveNotifications : center.pingNotifications
+
+  // Drop selected rows that are gone (removed, or pushed out by newer ones).
+  const selected = useMemo(() => {
+    if (!selection) return null
+    const ids = new Set<string>()
+    for (const item of items) if (selection.has(item.id)) ids.add(item.id)
+    return ids
+  }, [items, selection])
+  const selecting = selected !== null && selected.size > 0
+
+  const exitSelection = useCallback(() => setSelection(null), [])
+  const changeTab = useCallback((next: Tab) => {
+    setSelection(null)
+    setTab(next)
+  }, [])
+
+  // Closing the panel ends selecting.
+  if (!visible && selection !== null) setSelection(null)
 
   useEffect(() => {
     if (!visible) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      onClose()
+      if (selecting) exitSelection()
+      else onClose()
       return true
     })
     return () => subscription.remove()
-  }, [onClose, visible])
+  }, [exitSelection, onClose, selecting, visible])
 
   if (!visible) return null
+
+  const allSelected = selecting && selected.size === items.length
 
   return (
     <Animated.View entering={OPEN} exiting={CLOSE} style={[styles.overlay, { backgroundColor: colors.chatBackground }]}>
       <View
         style={[styles.header, { backgroundColor: colors.sidebar, borderBottomColor: colors.divider, paddingTop: insets.top }]}>
         <View style={styles.headerRow}>
-          <View style={styles.titleInset} />
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
-            Notifications
-          </Text>
-          <View style={styles.slot}>
-            <HeaderButton icon="close" label="Close notifications" onPress={onClose} />
-          </View>
+          {selecting ? (
+            <>
+              <View style={styles.slot}>
+                <HeaderButton icon="close" label="Stop selecting" onPress={exitSelection} />
+              </View>
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityLiveRegion="polite">
+                {selected.size} selected
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
+                hitSlop={8}
+                onPress={() => setSelection(allSelected ? null : new Set(items.map((item) => item.id)))}
+                style={({ pressed }) => [styles.textButton, pressed && { backgroundColor: colors.backgroundSelected }]}>
+                <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
+                  {allSelected ? 'Deselect all' : 'Select all'}
+                </Text>
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View style={styles.titleInset} />
+              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
+                Notifications
+              </Text>
+              <View style={styles.slot}>
+                <HeaderButton icon="close" label="Close notifications" onPress={onClose} />
+              </View>
+            </>
+          )}
         </View>
         {liveEnabled ? (
           <View style={styles.tabsRow}>
             <HeaderTabs
               value={activeTab}
               counts={{ pings: center.pingCount, live: center.liveCount }}
-              onChange={setTab}
+              onChange={changeTab}
             />
           </View>
         ) : null}
@@ -400,12 +467,11 @@ export function NotificationCenterScreen({
       <NotificationBody
         center={center}
         tab={activeTab}
-        missedOpen={missedOpen}
-        missedMaxHeight={window.height * 0.4}
+        selected={selected}
         bottomInset={insets.bottom}
         account={account}
         channels={channels}
-        onMissedOpenChange={setMissedOpen}
+        onSelectionChange={setSelection}
         onNavigate={onNavigate}
       />
     </Animated.View>
@@ -415,27 +481,25 @@ export function NotificationCenterScreen({
 function NotificationBody({
   center,
   tab,
-  missedOpen,
-  missedMaxHeight,
+  selected,
   bottomInset,
   account,
   channels,
-  onMissedOpenChange,
+  onSelectionChange,
   onNavigate,
 }: {
   center: ReturnType<typeof useNotificationCenter>
   tab: Tab
-  missedOpen: boolean
-  missedMaxHeight: number
+  selected: ReadonlySet<string> | null
   bottomInset: number
   account: ReturnType<typeof usePeepochat>['account']
   channels: ReturnType<typeof usePeepochat>['channels']
-  onMissedOpenChange: (open: boolean) => void
+  onSelectionChange: (next: ReadonlySet<string> | null) => void
   onNavigate: (login: string) => void
 }) {
-  const colors = useTheme()
   const now = useNow(30_000)
-  const { pingNotifications, liveNotifications, missedPingNotifications } = center
+  const { pingNotifications, liveNotifications } = center
+  const selecting = selected !== null && selected.size > 0
 
   const channelMeta = useMemo(() => {
     const map = new Map<string, { label: string; profileImageUrl?: string }>()
@@ -449,153 +513,120 @@ function NotificationBody({
   const senders = useMemo(() => {
     const logins = new Set<string>()
     for (const entry of pingNotifications) logins.add(entry.userName)
-    if (missedOpen) for (const entry of missedPingNotifications) logins.add(entry.userName)
     return [...logins].sort()
-  }, [missedOpen, missedPingNotifications, pingNotifications])
+  }, [pingNotifications])
   // Re-renders the rows when pictures arrive.
   const avatarsVersion = useUserAvatars(senders, account)
 
-  const bulkTab: NotificationTab = tab
+  const onStartSelect = useCallback((id: string) => onSelectionChange(new Set([id])), [onSelectionChange])
+  const onToggleSelect = useCallback(
+    (id: string) => {
+      const next = new Set(selected ?? [])
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      // Deselecting the last one leaves selection mode.
+      onSelectionChange(next.size > 0 ? next : null)
+    },
+    [onSelectionChange, selected]
+  )
+
+  const items: (PingNotification | LiveNotification)[] = tab === 'live' ? liveNotifications : pingNotifications
   const unreadCount = tab === 'live' ? center.liveCount : center.pingCount
-  const historyCount = tab === 'live' ? liveNotifications.length : pingNotifications.length
+  const selectedItems = selecting ? items.filter((item) => selected.has(item.id)) : []
+  // Mark read if any selected are unread; otherwise offer to mark them unread.
+  const selectionHasUnread = selectedItems.some((item) => item.readAt === null)
 
-  const pingList = (
-    <FlatList
-      data={pingNotifications}
-      keyExtractor={(item) => item.id}
-      extraData={`${now}:${avatarsVersion}:${channelMeta.size}`}
-      renderItem={({ item }) => (
-        <PingRow
-          notification={item}
-          tab="pings"
-          channelLabel={label(item.channelLogin)}
-          avatarUri={getUserAvatar(item.userName)}
-          now={now}
-          onNavigate={onNavigate}
-        />
-      )}
-      ListEmptyComponent={<EmptyState message="No ping notifications yet." />}
-      contentContainerStyle={pingNotifications.length === 0 ? styles.emptyContainer : undefined}
-      style={styles.list}
-    />
-  )
+  const peekId = useSwipePeek(items[0]?.id)
 
-  const liveList = (
-    <FlatList
-      data={liveNotifications}
-      keyExtractor={(item) => item.id}
-      extraData={`${now}:${channelMeta.size}`}
-      renderItem={({ item }) => (
-        <LiveRow
-          notification={item}
-          channelLabel={label(item.channelLogin)}
-          profileImageUrl={channelMeta.get(item.channelLogin)?.profileImageUrl}
-          now={now}
-          onNavigate={onNavigate}
-        />
-      )}
-      ListEmptyComponent={<EmptyState message="No live notifications yet." />}
-      contentContainerStyle={[
-        liveNotifications.length === 0 ? styles.emptyContainer : undefined,
-        { paddingBottom: bottomInset },
-      ]}
-      style={styles.list}
-    />
-  )
+  const handlers = { selecting, onNavigate, onToggleSelect, onStartSelect }
+  const extraData = `${now}:${avatarsVersion}:${channelMeta.size}:${selecting}:${selected ? [...selected].join(',') : ''}:${peekId}`
+  const listPadding = { paddingBottom: bottomInset + FLOATING_CLEARANCE }
+
+  const list =
+    tab === 'live' ? (
+      <Animated.FlatList
+        key="live"
+        data={liveNotifications}
+        keyExtractor={(item) => item.id}
+        extraData={extraData}
+        itemLayoutAnimation={ROW_LAYOUT}
+        renderItem={({ item }) => (
+          <LiveRow
+            {...handlers}
+            notification={item}
+            channelLabel={label(item.channelLogin)}
+            profileImageUrl={channelMeta.get(item.channelLogin)?.profileImageUrl}
+            now={now}
+            selected={selected?.has(item.id) ?? false}
+            peek={item.id === peekId}
+          />
+        )}
+        ListEmptyComponent={<EmptyState message="No live notifications yet." />}
+        contentContainerStyle={liveNotifications.length === 0 ? styles.emptyContainer : listPadding}
+        style={styles.list}
+      />
+    ) : (
+      <Animated.FlatList
+        key="pings"
+        data={pingNotifications}
+        keyExtractor={(item) => item.id}
+        extraData={extraData}
+        itemLayoutAnimation={ROW_LAYOUT}
+        renderItem={({ item }) => (
+          <PingRow
+            {...handlers}
+            notification={item}
+            channelLabel={label(item.channelLogin)}
+            avatarUri={getUserAvatar(item.userName)}
+            now={now}
+            selected={selected?.has(item.id) ?? false}
+            peek={item.id === peekId}
+          />
+        )}
+        ListEmptyComponent={<EmptyState message="No ping notifications yet." />}
+        contentContainerStyle={pingNotifications.length === 0 ? styles.emptyContainer : listPadding}
+        style={styles.list}
+      />
+    )
+
+  const ids = selectedItems.map((item) => item.id)
 
   return (
     <View style={styles.body}>
-      {historyCount > 0 ? (
-        <View style={styles.bulk}>
-          <SmallButton icon="delete" label="Clear history" onPress={() => notificationCenter.dismissAll(bulkTab)} />
-          <SmallButton
-            icon="markRead"
-            label="Mark all as read"
-            disabled={unreadCount === 0}
-            onPress={() => notificationCenter.markAllRead(bulkTab)}
-          />
-        </View>
-      ) : null}
+      {list}
 
-      {tab === 'live' ? (
-        liveList
-      ) : (
-        <View style={styles.body}>
-          {pingList}
-          {missedPingNotifications.length > 0 ? (
-            <View style={{ paddingBottom: bottomInset }}>
-              {missedOpen ? (
-                <FlatList
-                  data={missedPingNotifications}
-                  keyExtractor={(item) => item.id}
-                  extraData={`${now}:${avatarsVersion}:${channelMeta.size}`}
-                  renderItem={({ item }) => (
-                    <PingRow
-                      notification={item}
-                      tab="missed"
-                      channelLabel={label(item.channelLogin)}
-                      avatarUri={getUserAvatar(item.userName)}
-                      now={now}
-                      onNavigate={onNavigate}
-                    />
-                  )}
-                  style={[styles.missedList, { maxHeight: missedMaxHeight, borderTopColor: colors.divider }]}
-                />
-              ) : null}
-              <View style={[styles.missedHeader, { borderTopColor: colors.divider, backgroundColor: colors.sidebar }]}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ expanded: missedOpen }}
-                  accessibilityLabel={`Missed pings${countLabel(center.missedCount)}`}
-                  onPress={() => onMissedOpenChange(!missedOpen)}
-                  style={styles.missedToggle}>
-                  <Icon name="history" size={18} color={colors.textSecondary} />
-                  <Text style={[styles.missedTitle, { color: colors.text }]} numberOfLines={1}>
-                    Missed pings
-                    <Text style={{ color: colors.textSecondary }}>{countLabel(center.missedCount)}</Text>
-                  </Text>
-                </Pressable>
-                {missedOpen ? (
-                  <>
-                    {center.missedCount > 0 ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        accessibilityLabel="Mark all missed pings as read"
-                        hitSlop={4}
-                        onPress={() => notificationCenter.markAllRead('missed')}
-                        style={({ pressed }) => [styles.rowAction, pressed && { backgroundColor: colors.backgroundSelected }]}>
-                        <Icon name="markRead" size={18} color={colors.textSecondary} />
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel="Clear missed pings"
-                      hitSlop={4}
-                      onPress={() => {
-                        notificationCenter.dismissAll('missed')
-                        onMissedOpenChange(false)
-                      }}
-                      style={({ pressed }) => [styles.rowAction, pressed && { backgroundColor: colors.backgroundSelected }]}>
-                      <Icon name="delete" size={18} color={colors.textSecondary} />
-                    </Pressable>
-                  </>
-                ) : null}
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={missedOpen ? 'Collapse missed pings' : 'Expand missed pings'}
-                  onPress={() => onMissedOpenChange(!missedOpen)}
-                  style={styles.missedChevron}>
-                  <View style={missedOpen ? styles.flipped : undefined}>
-                    <Icon name="chevronUp" size={20} color={colors.textSecondary} />
-                  </View>
-                </Pressable>
-              </View>
-            </View>
-          ) : (
-            <View style={{ height: bottomInset }} />
-          )}
-        </View>
-      )}
+      <View pointerEvents="box-none" style={[styles.floating, { bottom: bottomInset + Spacing.three }]}>
+        {selecting ? (
+          <>
+            <FloatingButton
+              key="selection-read"
+              icon={selectionHasUnread ? 'markRead' : 'undo'}
+              label={selectionHasUnread ? 'Mark read' : 'Mark unread'}
+              onPress={() => {
+                notificationCenter.setManyRead(tab, ids, selectionHasUnread)
+                onSelectionChange(null)
+              }}
+            />
+            <FloatingButton
+              key="selection-delete"
+              icon="delete"
+              label="Delete"
+              tone="destructive"
+              onPress={() => {
+                notificationCenter.dismissMany(tab, ids)
+                onSelectionChange(null)
+              }}
+            />
+          </>
+        ) : unreadCount > 0 ? (
+          <FloatingButton
+            key="all-read"
+            icon="markRead"
+            label="Mark all read"
+            onPress={() => notificationCenter.markAllRead(tab)}
+          />
+        ) : null}
+      </View>
     </View>
   )
 }
@@ -635,6 +666,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  textButton: {
+    height: 40,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.three,
+    marginRight: Spacing.two,
+    borderRadius: Radius.md,
+  },
+  textButtonLabel: {
+    fontSize: 15,
+    fontFamily: Fonts.semiBold,
+  },
   body: {
     flex: 1,
   },
@@ -651,7 +693,7 @@ const styles = StyleSheet.create({
   },
   tab: {
     flex: 1,
-    height: 32,
+    height: 36,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -665,24 +707,33 @@ const styles = StyleSheet.create({
   tabCount: {
     fontVariant: ['tabular-nums'],
   },
-  bulk: {
+  floating: {
+    position: 'absolute',
+    left: Spacing.three,
+    right: Spacing.three,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two + 2,
+    justifyContent: 'center',
+    gap: Spacing.two,
   },
-  smallButton: {
+  floatingButton: {
+    height: 48,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.one + 2,
-    paddingHorizontal: Spacing.three - 4,
-    height: 34,
-    borderRadius: Radius.md,
-    borderWidth: 1,
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.four,
+    borderRadius: 24,
+    shadowColor: '#000000',
+    shadowOpacity: 0.25,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
-  smallButtonText: {
-    fontSize: 13,
-    fontFamily: Fonts.medium,
+  pressed: {
+    opacity: 0.8,
+  },
+  floatingButtonText: {
+    fontSize: 15,
+    fontFamily: Fonts.semiBold,
   },
   list: {
     flex: 1,
@@ -708,29 +759,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontFamily: Fonts.regular,
     textAlign: 'center',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    paddingLeft: Spacing.three,
-    paddingRight: Spacing.two,
-    paddingVertical: Spacing.three - 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  read: {
-    opacity: 0.6,
-  },
-  rowMain: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: Spacing.three - 4,
-  },
-  pressed: {
-    opacity: 0.6,
-  },
-  rowText: {
-    flex: 1,
-    minWidth: 0,
   },
   rowTitleLine: {
     flexDirection: 'row',
@@ -760,51 +788,5 @@ const styles = StyleSheet.create({
   },
   match: {
     fontFamily: Fonts.semiBold,
-  },
-  rowActions: {
-    flexDirection: 'row',
-    marginLeft: Spacing.one,
-  },
-  rowAction: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  missedList: {
-    flexGrow: 0,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  missedHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    paddingRight: Spacing.one,
-  },
-  missedToggle: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    paddingLeft: Spacing.three,
-    paddingVertical: Spacing.three - 4,
-  },
-  missedTitle: {
-    flexShrink: 1,
-    fontSize: 14,
-    fontFamily: Fonts.medium,
-  },
-  missedChevron: {
-    width: 40,
-    height: 40,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  flipped: {
-    transform: [{ rotate: '180deg' }],
-  },
-  disabled: {
-    opacity: 0.4,
   },
 })

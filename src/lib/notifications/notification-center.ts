@@ -5,10 +5,11 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 // Ported from Peepochat's notification center (src/lib/highlights/notification-center.ts).
 // Unlike Peepochat it's saved to the phone, since Android may close Pocket
-// while it's in the background.
+// while it's in the background. Also unlike Peepochat, pings found in chat
+// history ("missed pings") join the regular ping list, already marked read.
 
 export const MAX_NOTIFICATIONS_PER_TAB = 100
-const MAX_DISMISSED_MISSED_PING_IDS = 500
+const MAX_DISMISSED_PING_IDS = 500
 const STORAGE_KEY = 'peepochat-pocket::notifications'
 
 export type PingNotification = {
@@ -24,9 +25,6 @@ export type PingNotification = {
   readAt: string | null
 }
 
-/** Same shape as a ping; found in history after the fact. */
-export type MissedPingNotification = PingNotification
-
 export type LiveNotification = {
   id: string
   channelLogin: string
@@ -41,27 +39,26 @@ type Readable = { readAt: string | null }
 type State = {
   pings: PingNotification[]
   live: LiveNotification[]
-  missed: MissedPingNotification[]
-  /** Missed pings the user removed, so history doesn't bring them back. */
-  dismissedMissedIds: string[]
+  /** Pings the user removed, so chat history doesn't bring them back. */
+  dismissedPingIds: string[]
 }
 
 export type NotificationCenterSnapshot = {
   pingNotifications: PingNotification[]
   liveNotifications: LiveNotification[]
-  missedPingNotifications: MissedPingNotification[]
   pingCount: number
   liveCount: number
-  missedCount: number
-  /** What the bell shows. Missed pings don't count, as in Peepochat. */
+  /** What the bell shows. */
   totalCount: number
 }
 
-let state: State = { pings: [], live: [], missed: [], dismissedMissedIds: [] }
+let state: State = { pings: [], live: [], dismissedPingIds: [] }
 const listeners = new Set<() => void>()
 let snapshot = buildSnapshot()
 let hydrated = false
 let saveQueued = false
+/** Pings found in history before saved state loaded; checked against what was dismissed once it does. */
+const pendingHistoryIds = new Set<string>()
 
 function countUnread(items: Readable[]) {
   let count = 0
@@ -75,10 +72,8 @@ function buildSnapshot(): NotificationCenterSnapshot {
   return {
     pingNotifications: state.pings,
     liveNotifications: state.live,
-    missedPingNotifications: state.missed,
     pingCount,
     liveCount,
-    missedCount: countUnread(state.missed),
     totalCount: pingCount + liveCount,
   }
 }
@@ -112,13 +107,14 @@ function pingId(channelLogin: string, messageId: string) {
   return `ping:${channelLogin}:${messageId}`
 }
 
-function missedId(channelLogin: string, messageId: string) {
-  return `missed:${channelLogin}:${messageId}`
-}
-
 function rememberDismissed(ids: string[], add: string[]) {
   const next = [...ids.filter((id) => !add.includes(id)), ...add]
-  return next.length > MAX_DISMISSED_MISSED_PING_IDS ? next.slice(-MAX_DISMISSED_MISSED_PING_IDS) : next
+  return next.length > MAX_DISMISSED_PING_IDS ? next.slice(-MAX_DISMISSED_PING_IDS) : next
+}
+
+/** Older saves kept missed pings apart, under `missed:` ids. */
+function migrateMissedId(id: string) {
+  return id.startsWith('missed:') ? `ping:${id.slice('missed:'.length)}` : id
 }
 
 /** Returns a new list, or null when nothing changed. */
@@ -175,31 +171,38 @@ export async function hydrateNotificationCenter() {
       ...stored.filter((item) => !ids.has(item.id)),
     ]
   }
-  const dismissedMissedIds = rememberDismissed(
-    Array.isArray(saved.dismissedMissedIds)
-      ? saved.dismissedMissedIds.filter((id): id is string => typeof id === 'string')
+  const savedDismissed = saved.dismissedPingIds ?? saved.dismissedMissedIds
+  const dismissedPingIds = rememberDismissed(
+    Array.isArray(savedDismissed)
+      ? savedDismissed.filter((id): id is string => typeof id === 'string').map(migrateMissedId)
       : [],
-    state.dismissedMissedIds
+    state.dismissedPingIds
   )
-  const pings = cap(merge(state.pings, readList<PingNotification>(saved.pings, isPing)))
-  // Missed pings added before loading finished couldn't check what was
-  // dismissed or already seen live; check again now.
-  const dismissed = new Set(dismissedMissedIds)
-  const seen = new Set(pings.map((entry) => entry.id))
-  const missed = merge(state.missed, readList<MissedPingNotification>(saved.missed, isPing)).filter(
-    (entry) => !dismissed.has(entry.id) && !seen.has(pingId(entry.channelLogin, entry.messageId))
-  )
+  // Older saves: fold missed pings into the ping list, as read.
+  const legacyMissed = readList<PingNotification>(saved.missed, isPing).map((entry) => ({
+    ...entry,
+    id: migrateMissedId(entry.id),
+    readAt: entry.readAt ?? entry.receivedAt,
+  }))
+  const storedPings = readList<PingNotification>(saved.pings, isPing)
+  const storedIds = new Set(storedPings.map((entry) => entry.id))
+  // Pings found in history before loading finished couldn't check what was
+  // dismissed; check again now.
+  const dismissed = new Set(dismissedPingIds)
+  const current = state.pings.filter((entry) => !pendingHistoryIds.has(entry.id) || !dismissed.has(entry.id))
+  pendingHistoryIds.clear()
+  const pings = merge(current, [...storedPings, ...legacyMissed.filter((entry) => !storedIds.has(entry.id))])
   commit({
-    pings,
+    pings: cap(pings.sort(newestFirst)),
     live: cap(merge(state.live, readList<LiveNotification>(saved.live, isLive))),
-    missed: cap(missed.sort(newestFirst)),
-    dismissedMissedIds,
+    dismissedPingIds,
   })
 }
 
 /** Signed out: forget everything. */
 export function resetNotificationCenter() {
-  state = { pings: [], live: [], missed: [], dismissedMissedIds: [] }
+  state = { pings: [], live: [], dismissedPingIds: [] }
+  pendingHistoryIds.clear()
   snapshot = buildSnapshot()
   for (const listener of listeners) listener()
   void removeItem(STORAGE_KEY)
@@ -214,40 +217,33 @@ export function addPingNotification(notification: NewPing): boolean {
   const channelLogin = normalizeChannelLogin(notification.channelLogin)
   const id = pingId(channelLogin, notification.messageId)
   if (state.pings.some((entry) => entry.id === id)) return false
-
-  // Seen live after all: it isn't missed.
-  const missed = missedId(channelLogin, notification.messageId)
-  const hadMissed = state.missed.some((entry) => entry.id === missed)
-
   commit({
     pings: cap([{ ...notification, id, channelLogin, readAt: notification.readAt ?? null }, ...state.pings]),
-    ...(hadMissed
-      ? {
-          missed: state.missed.filter((entry) => entry.id !== missed),
-          dismissedMissedIds: rememberDismissed(state.dismissedMissedIds, [missed]),
-        }
-      : null),
   })
   return true
 }
 
+/**
+ * Pings found in chat history (missed while away or disconnected). They join
+ * the ping list already read, so they don't light up the bell.
+ */
 export function addMissedPingNotifications(notifications: NewPing[]): number {
   if (notifications.length === 0) return 0
-  const existing = new Set(state.missed.map((entry) => entry.id))
-  const dismissed = new Set(state.dismissedMissedIds)
-  const live = new Set(state.pings.map((entry) => entry.id))
-  const added: MissedPingNotification[] = []
+  const existing = new Set(state.pings.map((entry) => entry.id))
+  const dismissed = new Set(state.dismissedPingIds)
+  const added: PingNotification[] = []
 
   for (const notification of notifications) {
     const channelLogin = normalizeChannelLogin(notification.channelLogin)
-    const id = missedId(channelLogin, notification.messageId)
-    if (existing.has(id) || dismissed.has(id) || live.has(pingId(channelLogin, notification.messageId))) continue
+    const id = pingId(channelLogin, notification.messageId)
+    if (existing.has(id) || dismissed.has(id)) continue
     existing.add(id)
-    added.push({ ...notification, id, channelLogin, readAt: notification.readAt ?? null })
+    if (!hydrated) pendingHistoryIds.add(id)
+    added.push({ ...notification, id, channelLogin, readAt: notification.readAt ?? new Date().toISOString() })
   }
   if (added.length === 0) return 0
 
-  commit({ missed: cap([...added, ...state.missed].sort(newestFirst)) })
+  commit({ pings: cap([...added, ...state.pings].sort(newestFirst)) })
   return added.length
 }
 
@@ -263,14 +259,14 @@ export function addLiveNotification(
 
 // ---------- read state ----------
 
-type Tab = 'pings' | 'live' | 'missed'
+type Tab = 'pings' | 'live'
 
 function updateRead(tab: Tab, read: boolean, match: (item: PingNotification | LiveNotification) => boolean) {
   const next = setRead<PingNotification | LiveNotification>(state[tab], read, match)
   if (next) commit({ [tab]: next })
 }
 
-/** Pings and live notifications for a channel the user just looked at. Missed pings stay. */
+/** Pings and live notifications for a channel the user just looked at. */
 export function markChannelNotificationsRead(login: string) {
   const channelLogin = normalizeChannelLogin(login)
   const match = (item: { channelLogin: string }) => item.channelLogin === channelLogin
@@ -281,34 +277,37 @@ export function markChannelNotificationsRead(login: string) {
 
 // ---------- removing ----------
 
-/** The missed-ping ids to remember for removed pings, so history doesn't bring them back. */
-function forgottenMissedIds(tab: Tab, removed: { id: string }[]) {
-  if (tab === 'missed') return removed.map((entry) => entry.id)
-  if (tab === 'pings') {
-    return (removed as PingNotification[]).map((entry) => missedId(entry.channelLogin, entry.messageId))
-  }
-  return []
-}
-
 function remove(tab: Tab, shouldRemove: (entry: { id: string }) => boolean) {
   const items = state[tab] as { id: string }[]
   const removed = items.filter(shouldRemove)
   if (removed.length === 0) return
-  const forgotten = forgottenMissedIds(tab, removed)
+  // Removed pings are remembered, so chat history doesn't bring them back.
+  const forgotten = tab === 'pings' ? removed.map((entry) => entry.id) : []
   commit({
     [tab]: items.filter((entry) => !shouldRemove(entry)),
-    ...(forgotten.length > 0 ? { dismissedMissedIds: rememberDismissed(state.dismissedMissedIds, forgotten) } : null),
+    ...(forgotten.length > 0 ? { dismissedPingIds: rememberDismissed(state.dismissedPingIds, forgotten) } : null),
   })
 }
 
 const dismiss = (tab: Tab, id: string) => remove(tab, (entry) => entry.id === id)
 const dismissAll = (tab: Tab) => remove(tab, () => true)
+const dismissMany = (tab: Tab, ids: Iterable<string>) => {
+  const set = new Set(ids)
+  remove(tab, (entry) => set.has(entry.id))
+}
+const setManyRead = (tab: Tab, ids: Iterable<string>, read: boolean) => {
+  const set = new Set(ids)
+  updateRead(tab, read, (item) => set.has(item.id))
+}
 
 export const notificationCenter = {
   markRead: (tab: Tab, id: string) => updateRead(tab, true, (item) => item.id === id),
   markUnread: (tab: Tab, id: string) => updateRead(tab, false, (item) => item.id === id),
   markAllRead: (tab: Tab) => updateRead(tab, true, () => true),
+  /** Marks several read, or unread with `read: false`. */
+  setManyRead,
   dismiss,
+  dismissMany,
   dismissAll,
   markChannelRead: markChannelNotificationsRead,
 }
