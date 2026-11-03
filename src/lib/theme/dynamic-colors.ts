@@ -72,6 +72,7 @@ const ROLES: Record<Scheme, Partial<Record<keyof ThemeColors, Tone>>> = {
     shine: ['accent1', 50],
     card: ['neutral1', 100],
     cardBorder: ['neutral2', 90],
+    tray: ['neutral2', 94],
   },
   dark: {
     text: ['neutral1', 98],
@@ -100,6 +101,7 @@ const ROLES: Record<Scheme, Partial<Record<keyof ThemeColors, Tone>>> = {
     shine: ['accent1', 45],
     card: ['neutral1', 12],
     cardBorder: ['neutral2', 16],
+    tray: ['neutral1', 7],
   },
 }
 

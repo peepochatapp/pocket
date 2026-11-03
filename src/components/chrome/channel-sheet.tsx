@@ -108,10 +108,27 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
 
   return (
     <>
-      <Sheet visible={channel !== null} onClose={onClose} onDismissed={handleDismissed} maxHeight="90%">
+      <Sheet
+        visible={channel !== null}
+        onClose={onClose}
+        onDismissed={handleDismissed}
+        maxHeight="90%"
+        footer={
+          <View style={styles.actions}>
+            <View style={styles.tiles}>
+              <Tile icon="users" label="Chatters" onPress={openChatters} />
+              <Tile icon="search" label="Search" onPress={openSearch} />
+              <Tile icon="refresh" label="Reload" accessibilityLabel="Reload emotes" onPress={reloadEmotes} />
+            </View>
+            <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
+            <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
+            <View style={styles.dangerGap} />
+            <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
+          </View>
+        }>
         <SheetScrollable>
           <ScrollView style={styles.scroll} bounces={false}>
-            <View style={styles.header}>
+            <View style={[styles.header, !live && styles.headerAlone]}>
               <View>
                 <ChannelAvatar login={login} uri={shown.profileImageUrl} size={60} live={live !== null} reserveRing />
                 {live ? (
@@ -125,23 +142,11 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
               </Text>
             </View>
 
-            <View style={styles.body}>
-              {live ? (
-                <>
-                  <StreamInfo stream={live} />
-                  <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Channel actions</Text>
-                </>
-              ) : null}
-              <View style={styles.tiles}>
-                <Tile icon="users" label="Chatters" onPress={openChatters} />
-                <Tile icon="search" label="Search" onPress={openSearch} />
-                <Tile icon="refresh" label="Reload" accessibilityLabel="Reload emotes" onPress={reloadEmotes} />
+            {live ? (
+              <View style={styles.body}>
+                <StreamInfo stream={live} />
               </View>
-              <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
-              <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
-              <View style={styles.dangerGap} />
-              <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
-            </View>
+            ) : null}
           </ScrollView>
         </SheetScrollable>
       </Sheet>
@@ -151,7 +156,7 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   )
 }
 
-/** Title, category, viewers and uptime, set apart from the actions below like a user card's info. */
+/** Title, category, viewers and uptime. */
 function StreamInfo({ stream }: { stream: TwitchLiveStream }) {
   const now = useNow()
   const viewers = `${formatViewers(stream.viewerCount)} ${stream.viewerCount === 1 ? 'viewer' : 'viewers'}`
@@ -235,6 +240,10 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     paddingBottom: Spacing.three,
   },
+  // The tray right below already brings its own spacing.
+  headerAlone: {
+    paddingBottom: 0,
+  },
   name: {
     fontSize: 16,
     fontFamily: Fonts.bold,
@@ -264,16 +273,13 @@ const styles = StyleSheet.create({
   scroll: {
     flexShrink: 1,
   },
-  sectionLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.medium,
-    marginLeft: Spacing.three - 4,
-    marginTop: Spacing.one,
-  },
   body: {
-    gap: Spacing.three - 6,
     paddingHorizontal: Spacing.three,
-    paddingBottom: Spacing.two,
+  },
+  // The tray already pads its sides; this keeps the old, tighter spacing.
+  actions: {
+    gap: Spacing.three - 6,
+    marginHorizontal: Spacing.three - (Spacing.four - 4),
   },
   tiles: {
     flexDirection: 'row',

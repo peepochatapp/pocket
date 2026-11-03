@@ -3,7 +3,12 @@ import * as Haptics from 'expo-haptics'
 import { useCallback, useState } from 'react'
 import { Alert, StyleSheet, Text, View } from 'react-native'
 
-import { CARD_PADDING, PageHeader, StatusNote, type CardStatus } from '@/components/cards/card-parts'
+import {
+  CARD_PADDING,
+  PageHeader,
+  StatusNote,
+  type CardStatus,
+} from '@/components/cards/card-parts'
 import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { ChatMetrics, Fonts, Spacing } from '@/constants/theme'
@@ -150,8 +155,10 @@ function MessageActionsBody({
       },
     })
   }
+  // Moderation goes in the footer tray, apart from the everyday actions.
+  const modItems: SheetMenuItem[] = []
   if (canDelete) {
-    items.push({
+    modItems.push({
       key: 'delete',
       label: 'Delete message',
       icon: 'delete',
@@ -164,14 +171,23 @@ function MessageActionsBody({
     })
   }
   if (quickActions.timeoutEnabled && canBan) {
-    items.push({ key: 'timeout', label: `Timeout ${name}`, icon: 'timer', onPress: () => setPage('timeout') })
+    modItems.push({ key: 'timeout', label: `Timeout ${name}`, icon: 'timer', onPress: () => setPage('timeout') })
   }
   if (quickActions.banEnabled && canBan) {
-    items.push({ key: 'ban', label: `Ban ${name}`, icon: 'ban', destructive: true, onPress: confirmBan })
+    modItems.push({ key: 'ban', label: `Ban ${name}`, icon: 'ban', destructive: true, onPress: confirmBan })
   }
+  const tray =
+    page === 'main' && modItems.length > 0 ? (
+      <>
+        {status ? <StatusNote status={status} /> : null}
+        <View style={styles.trayMenu}>
+          <SheetMenu items={modItems} />
+        </View>
+      </>
+    ) : null
 
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed}>
+    <Sheet visible={visible} onClose={onClose} onDismissed={onDismissed} footer={tray}>
       {page === 'main' ? (
         <>
           <View style={styles.preview}>
@@ -180,12 +196,7 @@ function MessageActionsBody({
               {message.text}
             </Text>
           </View>
-          {status ? (
-            <View style={styles.status}>
-              <StatusNote status={status} />
-            </View>
-          ) : null}
-          <SheetMenu items={items} />
+          {items.length > 0 ? <SheetMenu items={items} /> : null}
         </>
       ) : (
         <View>
@@ -205,6 +216,10 @@ function MessageActionsBody({
 }
 
 const styles = StyleSheet.create({
+  // Line the rows up with the menu above, which isn't inset by the tray.
+  trayMenu: {
+    marginHorizontal: -CARD_PADDING,
+  },
   preview: {
     paddingHorizontal: Spacing.four - 4,
     paddingBottom: Spacing.two,
@@ -218,9 +233,5 @@ const styles = StyleSheet.create({
     fontSize: ChatMetrics.fontSize,
     lineHeight: ChatMetrics.lineHeight,
     fontFamily: Fonts.regular,
-  },
-  status: {
-    paddingHorizontal: CARD_PADDING,
-    paddingBottom: Spacing.two,
   },
 })

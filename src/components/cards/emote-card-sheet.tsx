@@ -104,7 +104,15 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
     : []
 
   return (
-    <Sheet visible={emote !== null} onClose={onClose} maxHeight="85%">
+    <Sheet
+      visible={emote !== null}
+      onClose={onClose}
+      maxHeight="85%"
+      footer={
+        pageUrl ? (
+          <CardButton label={`View emote on ${provider.label}`} icon="open" onPress={() => open(pageUrl)} />
+        ) : null
+      }>
       <View style={styles.body}>
         <View style={styles.title}>
           <Image source={provider.icon} style={styles.providerIcon} tintColor={colors.textSecondary} contentFit="contain" />
@@ -140,14 +148,6 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
           <View style={styles.tiles}>{tiles}</View>
         ) : null}
 
-        {pageUrl ? (
-          <CardButton
-            label={`View emote on ${provider.label}`}
-            icon="open"
-            onPress={() => open(pageUrl)}
-            style={styles.action}
-          />
-        ) : null}
       </View>
     </Sheet>
   )
@@ -194,8 +194,5 @@ const styles = StyleSheet.create({
   tile: {
     flexGrow: 1,
     flexBasis: '40%',
-  },
-  action: {
-    marginTop: Spacing.three - 4,
   },
 })

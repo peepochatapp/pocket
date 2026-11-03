@@ -41,6 +41,8 @@ export const Colors = {
     overlay: 'rgba(20, 8, 22, 0.35)',
     card: '#FFFFFF',
     cardBorder: '#EDE1ED',
+    /** Footer tray that holds a sheet's actions, set apart from its info. */
+    tray: '#F4E8F4',
   },
   dark: {
     text: '#FAFAFA',
@@ -78,6 +80,7 @@ export const Colors = {
     overlay: 'rgba(0, 0, 0, 0.35)',
     card: '#1D181F',
     cardBorder: '#2A252C',
+    tray: '#151016',
   },
 } as const
 
