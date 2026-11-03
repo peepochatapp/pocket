@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated'
+import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
@@ -228,9 +229,23 @@ const RailItem = memo(function RailItem({
   )
 })
 
+/**
+ * Keeps the bottom of the rail above the keyboard, so every channel and the
+ * add button stay reachable while typing. The keyboard's height already
+ * covers the nav bar.
+ */
+function useBottomPadding() {
+  const insets = useSafeAreaInsets()
+  const { height } = useReanimatedKeyboardAnimation()
+  const rest = Math.max(insets.bottom, Spacing.two)
+  return useAnimatedStyle(() => ({
+    paddingBottom: Math.max(rest, -height.get()) + Spacing.two,
+  }))
+}
+
 export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }: Props) {
   const colors = useTheme()
-  const insets = useSafeAreaInsets()
+  const bottomPadding = useBottomPadding()
   const { config, channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
   const { highlights } = config
   const meta = useChatMeta()
@@ -265,10 +280,12 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   )
 
   return (
-    <View style={[styles.root, { backgroundColor: colors.sidebar, paddingBottom: Math.max(insets.bottom, Spacing.two) + Spacing.two }]}>
+    <Animated.View style={[styles.root, { backgroundColor: colors.sidebar }, bottomPadding]}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.list}
+        // Switching channels mid-message shouldn't put the keyboard away.
+        keyboardShouldPersistTaps="always"
         showsVerticalScrollIndicator={false}
         scrollEnabled={!dragging}>
         <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
@@ -310,7 +327,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
         ]}>
         <Icon name="add" size={24} color={colors.text} />
       </Pressable>
-    </View>
+    </Animated.View>
   )
 }
 

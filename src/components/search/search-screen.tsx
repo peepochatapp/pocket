@@ -2,12 +2,10 @@ import {
   memo,
   type ReactNode,
   useCallback,
-  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
 } from 'react'
 import {
   BackHandler,
@@ -79,38 +77,25 @@ export type SearchRequest = {
   channel: string | null
 }
 
-/** Each channel's rows, kept live while the screen is open. */
-function useSearchRows(logins: string[], enabled: boolean): ChannelRows[] {
-  const key = logins.join('\0')
-  const cache = useRef<{ key: string; value: ChannelRows[] } | null>(null)
+const EMPTY_ROWS: readonly ChatRow[] = []
 
-  const subscribe = useCallback(
-    (listener: () => void) => {
-      if (!enabled || !key) return () => {}
-      const unsubscribes = key.split('\0').map((login) => chatStore.subscribeRoom(login, listener))
-      return () => {
-        for (const unsubscribe of unsubscribes) unsubscribe()
-      }
-    },
-    [enabled, key]
-  )
+/**
+ * Each channel's rows as they were when the screen opened. Chat keeps moving
+ * underneath, but results hold still until search is closed and reopened.
+ */
+function useSearchRows(scope: string[], allLogins: string[], visible: boolean): ChannelRows[] {
+  const [snapshot, setSnapshot] = useState<ReadonlyMap<string, readonly ChatRow[]> | null>(null)
+  if (visible && !snapshot) {
+    setSnapshot(new Map(allLogins.map((login) => [login, chatStore.getRows(login)])))
+  } else if (!visible && snapshot) {
+    setSnapshot(null)
+  }
 
-  const getSnapshot = useCallback(() => {
-    if (!enabled || !key) return EMPTY_CHANNEL_ROWS
-    const next = key.split('\0').map((channel) => ({ channel, rows: chatStore.getRows(channel) }))
-    const previous = cache.current
-    if (
-      previous &&
-      previous.key === key &&
-      previous.value.every((entry, index) => entry.rows === next[index]!.rows)
-    ) {
-      return previous.value
-    }
-    cache.current = { key, value: next }
-    return next
-  }, [enabled, key])
-
-  return useSyncExternalStore(subscribe, getSnapshot)
+  const key = scope.join('\0')
+  return useMemo(() => {
+    if (!snapshot || !key) return EMPTY_CHANNEL_ROWS
+    return key.split('\0').map((channel) => ({ channel, rows: snapshot.get(channel) ?? EMPTY_ROWS }))
+  }, [key, snapshot])
 }
 
 function useKeyboardInset(bottomInset: number) {
@@ -188,8 +173,8 @@ export function SearchScreen({
   const parsed = useMemo(() => parseChatSearchQuery(query), [query])
   const hasQuery = isChatSearchQueryActive(parsed)
   const scopeLogins = useMemo(() => resolveSearchChannelLogins(parsed, knownChannels), [knownChannels, parsed])
-  // Chat pumps often; let typing and scrolling win over re-running the search.
-  const channelRows = useDeferredValue(useSearchRows(scopeLogins, visible))
+  const allLogins = useMemo(() => knownChannels.map((channel) => channel.login), [knownChannels])
+  const channelRows = useSearchRows(scopeLogins, allLogins, visible)
 
   const token = useMemo(
     () => getChatSearchTokenAtCursor(remainder, Math.min(cursor, remainder.length)),
