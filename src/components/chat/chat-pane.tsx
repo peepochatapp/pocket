@@ -2,7 +2,6 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   Pressable,
   StyleSheet,
   Text,
@@ -239,7 +238,7 @@ function ChatMessages({
         indicatorStyle="white"
       />
 
-      {rows.length === 0 ? <EmptyChat colors={colors} /> : null}
+      {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} colors={colors} /> : null}
 
       {frozenRows ? (
         <Animated.View
@@ -271,17 +270,19 @@ function ChatMessages({
   )
 }
 
-function EmptyChat({ colors }: { colors: ThemeColors }) {
+function EmptyChat({ channelLogin, colors }: { channelLogin: string; colors: ThemeColors }) {
   const meta = useChatMeta()
   return (
     <View style={styles.empty} pointerEvents="none">
-      {meta.connected ? (
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-          Waiting for messages…
-        </Text>
-      ) : (
-        <ActivityIndicator color={colors.textSecondary} />
-      )}
+      <View style={[styles.emptyIcon, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+        <Icon name="chat" size={20} color={colors.textSecondary} />
+      </View>
+      <Text style={[styles.emptyTitle, { color: colors.text }]}>No messages yet</Text>
+      <Text style={[styles.emptyText, styles.emptyDescription, { color: colors.textSecondary }]}>
+        {meta.connected
+          ? 'Messages will appear here once chat activity starts.'
+          : `Connecting to #${channelLogin}…`}
+      </Text>
     </View>
   )
 }
@@ -483,6 +484,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     padding: Spacing.four,
+  },
+  emptyIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.two,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: Fonts.medium,
+  },
+  emptyDescription: {
+    maxWidth: 280,
   },
   emptyText: {
     fontSize: 14,
