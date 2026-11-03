@@ -15,6 +15,10 @@ export type EmoteEntry = {
   listed?: boolean
   /** BTTV only: who uploaded the emote, from the channel's emote list. */
   uploader?: { name: string; login: string | null }
+  /** Twitch only: the channel the emote belongs to ('0' or empty for Twitch's own). */
+  ownerId?: string
+  /** Twitch only: Helix `emote_type`, e.g. subscriptions, follower, globals. */
+  emoteType?: string
 }
 
 export type EmoteCatalog = Map<string, EmoteEntry>

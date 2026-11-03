@@ -360,6 +360,49 @@ export type TwitchUserEmote = {
   animated: boolean
 }
 
+/**
+ * A channel's follower emotes, if the user can use them there: they follow
+ * the channel, or it's their own. Follower emotes only work in their own
+ * channel, so Get User Emotes leaves them out unless the user is also
+ * subscribed (then they come with the sub emotes).
+ */
+export async function fetchChannelFollowerEmotes(
+  broadcasterId: string,
+  userId: string,
+  accessToken: string,
+  clientId: string
+): Promise<TwitchUserEmote[]> {
+  const payload = await helixGet<{
+    data?: { id: string; name: string; emote_type: string; format: string[] }[]
+  }>(
+    `chat/emotes?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
+    accessToken,
+    clientId,
+    'Could not load channel emotes.'
+  )
+  const followerEmotes = (payload.data ?? []).filter((emote) => emote.emote_type === 'follower')
+  if (followerEmotes.length === 0) return []
+
+  if (broadcasterId !== userId) {
+    const params = new URLSearchParams({ user_id: userId, broadcaster_id: broadcasterId })
+    const follows = await helixGet<{ data?: unknown[] }>(
+      `channels/followed?${params.toString()}`,
+      accessToken,
+      clientId,
+      'Could not check whether you follow this channel.'
+    )
+    if ((follows.data ?? []).length === 0) return []
+  }
+
+  return followerEmotes.map((emote) => ({
+    id: emote.id,
+    name: emote.name,
+    emoteType: 'follower',
+    ownerId: broadcasterId,
+    animated: emote.format.includes('animated'),
+  }))
+}
+
 /** All emotes the signed-in user can use (needs `user:read:emotes`). */
 export async function fetchUserEmotes(
   userId: string,

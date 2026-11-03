@@ -462,6 +462,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         channelLogin={channelLogin}
         onClose={() => setPickerOpen(false)}
         onPick={(code) => composerRef.current?.insert(code)}
+        onInspect={setEmoteCard}
       />
     </Animated.View>
   )
