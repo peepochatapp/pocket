@@ -104,14 +104,10 @@ async function loadSevenTv(emote: EmoteEntry): Promise<EmoteDetails> {
   }
 }
 
-async function loadBttv(emote: EmoteEntry): Promise<EmoteDetails> {
-  const payload = await fetchJson<{
-    code?: string
-    user?: { name?: string; displayName?: string }
-  }>(`https://api.betterttv.net/3/emotes/${encodeURIComponent(emote.id)}`)
+function bttvDetails(emote: EmoteEntry): EmoteDetails {
   return {
-    name: payload.code?.trim() || emote.code,
-    uploader: person(payload.user?.displayName, payload.user?.name),
+    name: emote.code,
+    uploader: person(emote.uploader?.name, emote.uploader?.login),
     artist: null,
     owner: null,
     kind: null,
@@ -135,6 +131,7 @@ const cache = new Map<string, Promise<EmoteDetails>>()
 
 /** Uploader, artist and alias info for the emote card. Cached per emote. */
 export function loadEmoteDetails(emote: EmoteEntry): Promise<EmoteDetails> {
+  if (emote.provider === 'bttv') return Promise.resolve(bttvDetails(emote))
   const key = `${emote.provider}:${emote.id}`
   let pending = cache.get(key)
   if (!pending) {
@@ -143,9 +140,7 @@ export function loadEmoteDetails(emote: EmoteEntry): Promise<EmoteDetails> {
         ? loadTwitch
         : emote.provider === '7tv'
           ? loadSevenTv
-          : emote.provider === 'bttv'
-            ? loadBttv
-            : loadFfz
+          : loadFfz
     pending = loader(emote)
     // Let a failed lookup be retried next time the card opens.
     pending.catch(() => cache.delete(key))
