@@ -2,9 +2,19 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
-import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import {
+  Alert,
+  Linking,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+  type LayoutChangeEvent,
+} from 'react-native'
 import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
   CARD_PADDING,
@@ -15,15 +25,22 @@ import {
   StatusNote,
   type CardStatus,
 } from '@/components/cards/card-parts'
-import { renderInline } from '@/components/chat/chat-message-row'
 import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
-import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
-import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
+import { type IconName } from '@/components/ui/icon'
+import {
+  POPOVER_MENU_WIDTH,
+  PopoverMenu,
+  PopoverMenuDivider,
+  PopoverMenuRow,
+  type MenuAnchor,
+} from '@/components/ui/popover-menu'
+import { SheetMenu } from '@/components/ui/sheet-menu'
+import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useUserCard, type UserCardData } from '@/hooks/chat/use-user-card'
 import { useTheme } from '@/hooks/use-theme'
-import { chatStore, type ChatMessageRow } from '@/lib/chat/chat-store'
+import { chatStore } from '@/lib/chat/chat-store'
 import {
   chatlogsUserUrl,
   moderationAccess,
@@ -31,6 +48,7 @@ import {
   twitchChannelUrl,
 } from '@/lib/chat/moderation'
 import type { UserCardTarget } from '@/lib/chat/user-card'
+import { requestUserSearch } from '@/lib/search/user-search'
 import { blockedUsers, canManageBlockedUsers } from '@/lib/twitch/blocked-users'
 import {
   banTwitchUser,
@@ -40,7 +58,7 @@ import {
   unbanTwitchUser,
 } from '@/lib/twitch/twitch-api'
 
-type Page = 'main' | 'timeout' | 'more' | 'messages'
+type Page = 'main' | 'timeout'
 
 type Props = {
   /** The user to show; null hides the card. */
@@ -81,11 +99,6 @@ function formatDate(iso: string) {
   return Number.isNaN(date.getTime()) ? null : dateFormat.format(date)
 }
 
-function formatTime(iso: string) {
-  const date = new Date(iso)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
-
 function plural(count: number, word: string) {
   return `${count} ${word}${count === 1 ? '' : 's'}`
 }
@@ -119,6 +132,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const [page, setPage] = useState<Page>('main')
   const [status, setStatus] = useState<CardStatus | null>(null)
   const [pending, setPending] = useState<string | null>(null)
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
 
   // Keep the last user on screen while the sheet animates out.
@@ -126,6 +140,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     setShown(target)
     setPage('main')
     setStatus(null)
+    setMenuAnchor(null)
   }
 
   const card = useUserCard(shown, channelLogin)
@@ -225,7 +240,6 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const copy = (value: string, what: string) => {
     void Clipboard.setStringAsync(value)
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-    setPage('main')
     setStatus({ tone: 'info', text: `Copied ${what}.` })
   }
 
@@ -247,75 +261,86 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       ]
     )
 
-  const moreItems: SheetMenuItem[] = []
-  if (onMention) {
-    moreItems.push({
-      key: 'mention',
-      label: `Mention @${displayName}`,
-      icon: 'mention',
-      onPress: () => {
-        onClose()
-        onMention(displayName)
-      },
-    })
-  }
-  moreItems.push(
-    { key: 'twitch', label: 'Open channel on Twitch', icon: 'open', onPress: () => openUrl(twitchChannelUrl(login)) },
-    {
-      key: 'logs',
-      label: 'View chatlogs',
-      icon: 'logs',
-      onPress: () => openUrl(chatlogsUserUrl(channelLogin, login), true),
+  const closeMenu = () => setMenuAnchor(null)
+  /** Closes the menu, then runs the item's action. */
+  const item = (key: string, label: string, icon: IconName, action: () => void, destructive = false): MenuItem => ({
+    key,
+    label,
+    icon,
+    destructive,
+    onPress: () => {
+      closeMenu()
+      action()
     },
-    { key: 'copy-name', label: 'Copy username', icon: 'copy', onPress: () => copy(login, 'username') }
-  )
-  if (userId) {
-    moreItems.push({ key: 'copy-id', label: 'Copy user ID', icon: 'id', onPress: () => copy(userId, 'user ID') })
-  }
-  if (!isSelf && userId && canManageBlockedUsers(account)) {
-    moreItems.push({
-      key: 'block',
-      label: isBlocked ? 'Unblock user' : 'Block user',
-      icon: isBlocked ? 'unblockUser' : 'blockUser',
-      destructive: !isBlocked,
-      onPress: () => {
-        setPage('main')
-        if (isBlocked) setBlocked(false)
-        else confirmBlock()
-      },
-    })
-  }
-  if (access.canManageMods) {
-    moreItems.push({
-      key: 'mod',
-      label: isModerator ? 'Remove moderator' : 'Make moderator',
-      icon: isModerator ? 'removeMod' : 'addMod',
-      destructive: isModerator,
-      onPress: () => {
-        setPage('main')
-        void run(
-          'mod',
-          () => setTwitchModerator({ ...auth(), moderator: !isModerator }),
-          isModerator ? `${displayName} is no longer a moderator.` : `${displayName} is now a moderator.`
-        )
-      },
-    })
-  }
-  if (access.canManageVips) {
-    moreItems.push({
-      key: 'vip',
-      label: isVip ? 'Remove VIP' : 'Make VIP',
-      icon: 'vip',
-      destructive: isVip,
-      onPress: () => {
-        setPage('main')
-        void run(
-          'vip',
-          () => setTwitchVip({ ...auth(), vip: !isVip }),
-          isVip ? `${displayName} is no longer a VIP.` : `${displayName} is now a VIP.`
-        )
-      },
-    })
+  })
+
+  const menuGroups: MenuItem[][] = [
+    onMention
+      ? [
+          item('mention', `Mention @${displayName}`, 'mention', () => {
+            onClose()
+            onMention(displayName)
+          }),
+        ]
+      : [],
+    [
+      item('twitch', 'Open channel on Twitch', 'open', () => openUrl(twitchChannelUrl(login))),
+      item('logs', 'View chatlogs', 'logs', () => openUrl(chatlogsUserUrl(channelLogin, login), true)),
+    ],
+    [
+      item('copy-name', 'Copy username', 'copy', () => copy(login, 'username')),
+      ...(userId ? [item('copy-id', 'Copy user ID', 'id', () => copy(userId, 'user ID'))] : []),
+    ],
+    [
+      ...(!isSelf && userId && canManageBlockedUsers(account)
+        ? [
+            item(
+              'block',
+              isBlocked ? 'Unblock user' : 'Block user',
+              isBlocked ? 'unblockUser' : 'blockUser',
+              () => (isBlocked ? setBlocked(false) : confirmBlock()),
+              !isBlocked
+            ),
+          ]
+        : []),
+      ...(access.canManageMods
+        ? [
+            item(
+              'mod',
+              isModerator ? 'Remove moderator' : 'Make moderator',
+              isModerator ? 'removeMod' : 'addMod',
+              () =>
+                void run(
+                  'mod',
+                  () => setTwitchModerator({ ...auth(), moderator: !isModerator }),
+                  isModerator ? `${displayName} is no longer a moderator.` : `${displayName} is now a moderator.`
+                ),
+              isModerator
+            ),
+          ]
+        : []),
+      ...(access.canManageVips
+        ? [
+            item(
+              'vip',
+              isVip ? 'Remove VIP' : 'Make VIP',
+              'vip',
+              () =>
+                void run(
+                  'vip',
+                  () => setTwitchVip({ ...auth(), vip: !isVip }),
+                  isVip ? `${displayName} is no longer a VIP.` : `${displayName} is now a VIP.`
+                ),
+              isVip
+            ),
+          ]
+        : []),
+    ],
+  ]
+
+  const searchMessages = () => {
+    onClose()
+    requestUserSearch(channelLogin, login)
   }
 
   const banner = page === 'main' ? <UserCardBanner url={card.bannerUrl} /> : null
@@ -378,8 +403,8 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
             <UserCardHeader
               displayName={displayName}
               avatarUrl={profile?.profileImageUrl}
-              onSearch={() => setPage('messages')}
-              onMore={() => setPage('more')}
+              onSearch={searchMessages}
+              onMore={setMenuAnchor}
             />
 
             {card.profileError && !profile ? (
@@ -416,21 +441,8 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
         </View>
       ) : null}
 
-      {page === 'more' ? (
-        <View>
-          <PageHeader title={displayName} onBack={() => setPage('main')} />
-          <SheetMenu items={moreItems} />
-        </View>
-      ) : null}
-
-      {page === 'messages' ? (
-        <UserMessages
-          channelLogin={channelLogin}
-          login={login}
-          displayName={displayName}
-          onBack={() => setPage('main')}
-        />
-      ) : null}
+      {/* Rendered inside the sheet so it stacks on top of it (iOS can't show sibling modals). */}
+      {menuAnchor ? <UserCardMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} /> : null}
     </Sheet>
   )
 }
@@ -485,10 +497,11 @@ function UserCardHeader({
   displayName: string
   avatarUrl: string | undefined
   onSearch: () => void
-  onMore: () => void
+  onMore: (anchor: MenuAnchor) => void
 }) {
   const colors = useTheme()
   const progress = useSheetExpansion()
+  const moreRef = useRef<View>(null)
   const width = useSharedValue(0)
   const nameWidth = useSharedValue(0)
 
@@ -557,8 +570,16 @@ function UserCardHeader({
         </Animated.Text>
       </View>
       <Animated.View style={[styles.headerActions, buttonsStyle]}>
-        <CircleButton icon="search" label="Messages from this user" onPress={onSearch} />
-        <CircleButton icon="more" label="More options" onPress={onMore} />
+        <CircleButton icon="search" label="Search messages from this user" onPress={onSearch} />
+        <View ref={moreRef} collapsable={false}>
+          <CircleButton
+            icon="more"
+            label="More options"
+            onPress={() =>
+              moreRef.current?.measureInWindow((x, y, width, height) => onMore({ x, y, width, height }))
+            }
+          />
+        </View>
       </Animated.View>
     </Animated.View>
   )
@@ -617,94 +638,65 @@ function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
   )
 }
 
-/** The user's messages still in this channel's chat buffer, with a filter. */
-function UserMessages({
-  channelLogin,
-  login,
-  displayName,
-  onBack,
+type MenuItem = {
+  key: string
+  label: string
+  icon: IconName
+  destructive: boolean
+  onPress: () => void
+}
+
+const MENU_GAP = 6
+const MENU_EDGE = Spacing.two
+
+/** The card's extra actions, in a popover under the ellipsis button. */
+function UserCardMenu({
+  anchor,
+  groups,
+  onClose,
 }: {
-  channelLogin: string
-  login: string
-  displayName: string
-  onBack: () => void
+  anchor: MenuAnchor
+  groups: MenuItem[][]
+  onClose: () => void
 }) {
-  const colors = useTheme()
-  const [query, setQuery] = useState('')
-  // A snapshot is enough; the page is only open briefly.
-  const [rows] = useState<ChatMessageRow[]>(() => chatStore.getUserRows(channelLogin, login))
-  const filtered = useMemo(() => {
-    const needle = query.trim().toLowerCase()
-    return needle ? rows.filter((row) => row.message.text.toLowerCase().includes(needle)) : rows
-  }, [query, rows])
+  const insets = useSafeAreaInsets()
+  const window = useWindowDimensions()
+  const [menuHeight, setMenuHeight] = useState(0)
+
+  // Right-aligned under the button; flipped above it when there's no room below.
+  const below = anchor.y + anchor.height + MENU_GAP
+  const above = anchor.y - MENU_GAP - menuHeight
+  const fitsBelow = below + menuHeight <= window.height - insets.bottom - MENU_EDGE
+  const top = fitsBelow ? below : Math.max(insets.top + MENU_EDGE, above)
+  const left = Math.max(
+    MENU_EDGE,
+    Math.min(window.width - MENU_EDGE - POPOVER_MENU_WIDTH, anchor.x + anchor.width - POPOVER_MENU_WIDTH)
+  )
+
+  const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
+  const visibleGroups = groups.filter((group) => group.length > 0)
 
   return (
-    <View style={styles.messagesPage}>
-      <PageHeader
-        title={`Messages from ${displayName}`}
-        onBack={onBack}
-        trailing={
-          <Text style={[styles.count, { color: colors.textSecondary }]}>{rows.length}</Text>
-        }
-      />
-      {rows.length > 0 ? (
-        <View
-          style={[
-            styles.search,
-            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          ]}>
-          <TextInput
-            value={query}
-            onChangeText={setQuery}
-            placeholder="Search messages"
-            placeholderTextColor={colors.textSecondary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            cursorColor={colors.chatLink}
-            style={[styles.searchInput, { color: colors.text }]}
-          />
+    <PopoverMenu position={{ top, left }} measured={menuHeight > 0} onLayout={handleLayout} onClose={onClose}>
+      {visibleGroups.map((group, index) => (
+        <View key={group[0]!.key}>
+          {index > 0 ? <PopoverMenuDivider /> : null}
+          {group.map((entry) => (
+            <PopoverMenuRow
+              key={entry.key}
+              icon={entry.icon}
+              label={entry.label}
+              destructive={entry.destructive}
+              onPress={entry.onPress}
+            />
+          ))}
         </View>
-      ) : null}
-      <SheetScrollable>
-        <ScrollView
-          style={styles.scroll}
-          contentContainerStyle={styles.messageList}
-          keyboardShouldPersistTaps="handled"
-          keyboardDismissMode="on-drag">
-          {filtered.length === 0 ? (
-            <Text style={[styles.empty, { color: colors.textSecondary }]}>
-              {rows.length === 0
-                ? `${displayName} hasn't said anything in the loaded chat history.`
-                : 'No messages match that search.'}
-            </Text>
-          ) : (
-            filtered.map((row) => (
-              <View
-                key={row.id}
-                style={[
-                  styles.message,
-                  { backgroundColor: colors.backgroundElement },
-                  row.deleted && styles.deleted,
-                ]}>
-                <Text style={[styles.messageText, { color: colors.chatMessage }]}>
-                  <Text style={[styles.messageTime, { color: colors.chatTimestamp }]}>
-                    {formatTime(row.message.receivedAt)}{' '}
-                  </Text>
-                  {renderInline(row.tokens, colors)}
-                </Text>
-              </View>
-            ))
-          )}
-        </ScrollView>
-      </SheetScrollable>
-    </View>
+      ))}
+    </PopoverMenu>
   )
 }
 
 const styles = StyleSheet.create({
-  scroll: {
-    flexShrink: 1,
-  },
   mainScroll: {
     flexShrink: 1,
     flexGrow: 1,
@@ -784,56 +776,5 @@ const styles = StyleSheet.create({
   },
   errorBlock: {
     gap: Spacing.three - 4,
-  },
-  messagesPage: {
-    flexShrink: 1,
-    minHeight: 280,
-  },
-  count: {
-    fontSize: 14,
-    fontFamily: Fonts.medium,
-    marginRight: Spacing.two,
-  },
-  search: {
-    height: 42,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    paddingHorizontal: Spacing.three - 4,
-    marginHorizontal: CARD_PADDING,
-    marginBottom: Spacing.two,
-    justifyContent: 'center',
-  },
-  searchInput: {
-    fontSize: 15,
-    fontFamily: Fonts.regular,
-    paddingVertical: 0,
-  },
-  messageList: {
-    paddingHorizontal: CARD_PADDING,
-    paddingBottom: Spacing.two,
-    gap: Spacing.two,
-  },
-  message: {
-    borderRadius: Radius.md,
-    paddingHorizontal: Spacing.three - 4,
-    paddingVertical: Spacing.two,
-  },
-  messageText: {
-    fontSize: ChatMetrics.fontSize,
-    fontFamily: Fonts.regular,
-  },
-  messageTime: {
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
-  deleted: {
-    opacity: 0.45,
-  },
-  empty: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: Fonts.regular,
-    textAlign: 'center',
-    paddingVertical: Spacing.four,
   },
 })

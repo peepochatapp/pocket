@@ -75,6 +75,8 @@ export type SearchRequest = {
   id: number
   /** Opened from a channel's menu: search just that channel. Null for the global search. */
   channel: string | null
+  /** Opened from a user card: that user's messages in `channel`. */
+  user?: string | null
 }
 
 const EMPTY_ROWS: readonly ChatRow[] = []
@@ -150,10 +152,18 @@ export function SearchScreen({
   )
 
   // Opened from a channel: search that channel. Reopening on the same one keeps the search.
+  // Opened from a user card: always start a fresh search for that user.
   if (request && request.id !== appliedRequest) {
     setAppliedRequest(request.id)
     const channel = request.channel ? normalizeChannelLogin(request.channel) : null
-    if (channel) {
+    if (channel && request.user) {
+      setFilters([
+        { key: 'in', value: channel },
+        { key: 'from', value: request.user },
+      ])
+      setRemainder('')
+      setCursor(0)
+    } else if (channel) {
       const scoped = filters.filter((filter) => filter.key === 'in')
       const sameScope =
         scoped.length === 1 &&
