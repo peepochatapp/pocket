@@ -4,10 +4,16 @@ import { StyleSheet, Text, View } from 'react-native'
 
 import { CARD_PADDING, CardButton, InfoTile, StatusNote, type CardStatus } from '@/components/cards/card-parts'
 import { formatTimestamp, useChatDisplay } from '@/components/chat/chat-display'
-import { automodReasonLabel, renderInline } from '@/components/chat/chat-message-row'
+import {
+  automodReasonLabel,
+  badgeList,
+  renderInline,
+  textSize,
+  Timestamp,
+} from '@/components/chat/chat-message-row'
 import { Icon } from '@/components/ui/icon'
 import { Sheet } from '@/components/ui/sheet'
-import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
@@ -109,37 +115,35 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
           <View style={styles.headerText}>
             <Text style={[styles.title, { color: colors.text }]}>Held by AutoMod</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-              {message.displayName} ·{' '}
-              {formatTimestamp(message.receivedAt, display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat)}
+              {reason ? (level !== null ? `${reason} · level ${level}` : reason) : 'Waiting for review'}
             </Text>
           </View>
         </View>
 
-        <View style={[styles.preview, { backgroundColor: colors.backgroundElement, borderLeftColor: colors.chatAutomod }]}>
-          <Text style={[styles.previewText, { color: colors.chatMessage }]}>
-            <Text style={[styles.previewName, { color: nameColor }]}>{name}</Text>
+        <View style={[styles.preview, { backgroundColor: colors.backgroundElement }]}>
+          <Text
+            style={[display.fonts.regular, textSize(display, shown.tokens), { color: colors.chatMessage }]}>
+            <Timestamp
+              value={formatTimestamp(
+                message.receivedAt,
+                display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat
+              )}
+              fontSize={display.fontSize}
+              colors={colors}
+            />
+            {badgeList(shown, display, colors)}
+            <Text style={[display.fonts.semiBold, { color: nameColor }]}>{name}</Text>
             <Text style={{ color: colors.chatColon }}>: </Text>
-            {renderInline(shown.tokens, colors)}
+            {renderInline(shown.tokens, colors, { fonts: display.fonts })}
           </Text>
         </View>
 
-        {reason || flagged.length > 0 ? (
-          <View style={styles.pair}>
-            {reason ? (
-              <InfoTile
-                label="Reason"
-                value={level !== null ? `${reason} · level ${level}` : reason}
-                style={styles.half}
-              />
-            ) : null}
-            {flagged.length > 0 ? <InfoTile label="Flagged" value={flagged.join(', ')} style={styles.half} /> : null}
-          </View>
-        ) : null}
+        {flagged.length > 0 ? <InfoTile label="Flagged" value={flagged.join(', ')} /> : null}
 
         {statusNote ? <StatusNote status={statusNote} /> : null}
 
         {!handledElsewhere && message.status === 'pending' ? (
-          <View style={styles.pair}>
+          <View style={[styles.pair, styles.actions]}>
             <CardButton
               label="Approve"
               icon="check"
@@ -197,21 +201,15 @@ const styles = StyleSheet.create({
   },
   preview: {
     borderRadius: Radius.lg,
-    borderLeftWidth: 3,
     paddingHorizontal: Spacing.three - 2,
     paddingVertical: Spacing.three - 4,
-  },
-  previewText: {
-    fontSize: ChatMetrics.fontSize + 1,
-    lineHeight: 22,
-    fontFamily: Fonts.regular,
-  },
-  previewName: {
-    fontFamily: Fonts.semiBold,
   },
   pair: {
     flexDirection: 'row',
     gap: Spacing.three - 4,
+  },
+  actions: {
+    marginTop: Spacing.two,
   },
   half: {
     flex: 1,
