@@ -2,8 +2,9 @@ import * as Clipboard from 'expo-clipboard'
 import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
-import { useMemo, useState, useSyncExternalStore } from 'react'
-import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { Alert, Linking, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View } from 'react-native'
+import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
 
 import {
   CARD_PADDING,
@@ -15,7 +16,7 @@ import {
   type CardStatus,
 } from '@/components/cards/card-parts'
 import { renderInline } from '@/components/chat/chat-message-row'
-import { Sheet, SheetScrollable } from '@/components/ui/sheet'
+import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -52,6 +53,26 @@ type Props = {
 
 const BANNER_HEIGHT = 168
 const AVATAR_SIZE = 72
+
+// Dragging the card taller moves the header from the resting layout (avatar
+// and name on the left, buttons beside the name) to the expanded one (taller
+// banner, buttons in the top corner, bigger avatar and name centered).
+// Positions are from the top of the scroll content.
+const EXPANDED_BANNER_HEIGHT = 212
+const EXPANDED_AVATAR_SIZE = 84
+const NAME_LINE_HEIGHT = 28
+const NAME_SCALE = 26 / 22
+const AVATAR_TOP = BANNER_HEIGHT - AVATAR_SIZE - Spacing.five
+const EXPANDED_AVATAR_TOP = 150
+const NAME_TOP = AVATAR_TOP + AVATAR_SIZE + Spacing.one
+const EXPANDED_NAME_TOP = 246
+/** Buttons sit level with the bottom of the name at rest. */
+const BUTTONS_TOP = NAME_TOP + NAME_LINE_HEIGHT - 48 - 2
+const HEADER_HEIGHT = NAME_TOP + NAME_LINE_HEIGHT + Spacing.one
+const EXPANDED_HEADER_HEIGHT = 290
+/** Room kept clear of the buttons for the name at rest. */
+const NAME_INSET = 48 * 2 + (Spacing.three - 4) * 2
+const TILE_GAP = Spacing.three - 4
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
 
@@ -298,67 +319,19 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     })
   }
 
-  const banner =
-    page === 'main' ? (
-      <View style={styles.banner}>
-        {card.bannerUrl ? (
-          <Image
-            source={card.bannerUrl}
-            style={StyleSheet.absoluteFill}
-            contentFit="cover"
-            blurRadius={2}
-            cachePolicy="memory-disk"
-            transition={150}
-          />
-        ) : (
-          <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.shineBase, opacity: 0.45 }]} />
-        )}
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            {
-              experimental_backgroundImage: `linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, ${colors.background} 100%)`,
-            },
-          ]}
-        />
-      </View>
-    ) : null
+  const banner = page === 'main' ? <UserCardBanner url={card.bannerUrl} /> : null
 
   return (
-    <Sheet visible={target !== null} onClose={onClose} maxHeight="90%" background={banner}>
+    <Sheet visible={target !== null} onClose={onClose} maxHeight="90%" expandable background={banner}>
       {page === 'main' ? (
         <SheetScrollable>
-          <ScrollView style={styles.scroll} contentContainerStyle={styles.main} bounces={false}>
-            <View style={styles.header}>
-              <View style={styles.identity}>
-                {profile?.profileImageUrl ? (
-                  <Image
-                    source={profile.profileImageUrl}
-                    style={[styles.avatar, { borderColor: colors.background }]}
-                    cachePolicy="memory-disk"
-                    transition={120}
-                  />
-                ) : (
-                  <View
-                    style={[
-                      styles.avatar,
-                      styles.avatarFallback,
-                      { borderColor: colors.background, backgroundColor: colors.backgroundSelected },
-                    ]}>
-                    <Text style={[styles.avatarInitials, { color: colors.text }]}>
-                      {displayName.slice(0, 2).toUpperCase()}
-                    </Text>
-                  </View>
-                )}
-                <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-                  {displayName}
-                </Text>
-              </View>
-              <View style={styles.headerActions}>
-                <CircleButton icon="search" label="Messages from this user" onPress={() => setPage('messages')} />
-                <CircleButton icon="more" label="More options" onPress={() => setPage('more')} />
-              </View>
-            </View>
+          <ScrollView style={styles.mainScroll} contentContainerStyle={styles.main} bounces={false}>
+            <UserCardHeader
+              displayName={displayName}
+              avatarUrl={profile?.profileImageUrl}
+              onSearch={() => setPage('messages')}
+              onMore={() => setPage('more')}
+            />
 
             {card.profileError && !profile ? (
               <View style={styles.errorBlock}>
@@ -368,17 +341,17 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
             ) : (
               <>
                 {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
-                <View style={styles.pair}>
-                  <InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} style={styles.half} />
-                  <InfoTile label="Subscription" value={subscriptionLabel(card)} style={styles.half} />
-                </View>
+                <InfoPair
+                  first={<InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} />}
+                  second={<InfoTile label="Subscription" value={subscriptionLabel(card)} />}
+                />
               </>
             )}
 
             {status ? <StatusNote status={status} /> : null}
 
             {access.canBan ? (
-              <View style={styles.section}>
+              <View style={styles.actions}>
                 <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Moderation actions</Text>
                 <CardButton
                   label="Timeout user"
@@ -447,6 +420,188 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
         />
       ) : null}
     </Sheet>
+  )
+}
+
+/**
+ * The banner never changes size, since resizing the blurred image and the
+ * gradient every frame makes them flicker. Instead the fade into the sheet
+ * and the solid cover below it slide down together as one piece, so the
+ * edge between them can never open up.
+ */
+function UserCardBanner({ url }: { url: string | null | undefined }) {
+  const colors = useTheme()
+  const progress = useSheetExpansion()
+  const fadeStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: progress.get() * (EXPANDED_BANNER_HEIGHT - BANNER_HEIGHT) }],
+  }))
+  return (
+    <View style={styles.banner}>
+      {url ? (
+        <Image
+          source={url}
+          style={StyleSheet.absoluteFill}
+          contentFit="cover"
+          blurRadius={2}
+          cachePolicy="memory-disk"
+          transition={150}
+        />
+      ) : (
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.shineBase, opacity: 0.45 }]} />
+      )}
+      <View style={[StyleSheet.absoluteFill, styles.bannerShade]} />
+      <Animated.View style={[styles.bannerFade, fadeStyle]}>
+        <View
+          style={[
+            styles.bannerFadeGradient,
+            { experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${colors.background} 100%)` },
+          ]}
+        />
+        <View style={[styles.bannerCover, { backgroundColor: colors.background }]} />
+      </Animated.View>
+    </View>
+  )
+}
+
+/** Avatar, name and header buttons, moving between the resting and expanded layouts. */
+function UserCardHeader({
+  displayName,
+  avatarUrl,
+  onSearch,
+  onMore,
+}: {
+  displayName: string
+  avatarUrl: string | undefined
+  onSearch: () => void
+  onMore: () => void
+}) {
+  const colors = useTheme()
+  const progress = useSheetExpansion()
+  const width = useSharedValue(0)
+  const nameWidth = useSharedValue(0)
+
+  const headerStyle = useAnimatedStyle(() => ({
+    height: interpolate(progress.get(), [0, 1], [HEADER_HEIGHT, EXPANDED_HEADER_HEIGHT]),
+  }))
+
+  // The avatar is drawn at its expanded size and scaled down at rest, so it
+  // stays sharp. Scaling is about its center, hence the offsets.
+  const avatarStyle = useAnimatedStyle(() => {
+    const p = progress.get()
+    const shrink = (EXPANDED_AVATAR_SIZE - AVATAR_SIZE) / 2
+    return {
+      transform: [
+        { translateX: interpolate(p, [0, 1], [-shrink, (width.get() - EXPANDED_AVATAR_SIZE) / 2]) },
+        { translateY: interpolate(p, [0, 1], [AVATAR_TOP - shrink, EXPANDED_AVATAR_TOP]) },
+        { scale: interpolate(p, [0, 1], [AVATAR_SIZE / EXPANDED_AVATAR_SIZE, 1]) },
+      ],
+    }
+  })
+
+  const nameStyle = useAnimatedStyle(() => {
+    const p = progress.get()
+    return {
+      transform: [
+        { translateX: p * ((width.get() - nameWidth.get()) / 2) },
+        { translateY: p * (EXPANDED_NAME_TOP - NAME_TOP) },
+        { scale: interpolate(p, [0, 1], [1, NAME_SCALE]) },
+      ],
+    }
+  })
+
+  const buttonsStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: interpolate(progress.get(), [0, 1], [BUTTONS_TOP, 0]) }],
+  }))
+
+  return (
+    <Animated.View style={headerStyle} onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
+      <Animated.View style={[styles.avatarSlot, avatarStyle]}>
+        {avatarUrl ? (
+          <Image
+            source={avatarUrl}
+            style={[styles.avatar, { borderColor: colors.background }]}
+            cachePolicy="memory-disk"
+            transition={120}
+          />
+        ) : (
+          <View
+            style={[
+              styles.avatar,
+              styles.avatarFallback,
+              { borderColor: colors.background, backgroundColor: colors.backgroundSelected },
+            ]}>
+            <Text style={[styles.avatarInitials, { color: colors.text }]}>
+              {displayName.slice(0, 2).toUpperCase()}
+            </Text>
+          </View>
+        )}
+      </Animated.View>
+      <View style={styles.nameSlot} pointerEvents="none">
+        <Animated.Text
+          style={[styles.name, { color: colors.text }, nameStyle]}
+          numberOfLines={1}
+          onLayout={(event) => nameWidth.set(event.nativeEvent.layout.width)}>
+          {displayName}
+        </Animated.Text>
+      </View>
+      <Animated.View style={[styles.headerActions, buttonsStyle]}>
+        <CircleButton icon="search" label="Messages from this user" onPress={onSearch} />
+        <CircleButton icon="more" label="More options" onPress={onMore} />
+      </Animated.View>
+    </Animated.View>
+  )
+}
+
+/**
+ * Two info tiles side by side, which become full-width rows as the card is
+ * dragged open: over the first half of the drag the second tile drops below
+ * the first, and over the second half both widen. They never overlap.
+ */
+function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
+  const progress = useSheetExpansion()
+  const window = useWindowDimensions()
+  // A close guess until the row is measured.
+  const width = useSharedValue(window.width - CARD_PADDING * 2)
+  const firstHeight = useSharedValue(0)
+  const secondHeight = useSharedValue(0)
+
+  const firstStyle = useAnimatedStyle(() => {
+    const full = width.get()
+    const half = (full - TILE_GAP) / 2
+    return {
+      width: interpolate(progress.get(), [0.5, 1], [half, full], Extrapolation.CLAMP),
+    }
+  })
+
+  const secondStyle = useAnimatedStyle(() => {
+    const p = progress.get()
+    const full = width.get()
+    const half = (full - TILE_GAP) / 2
+    const above = firstHeight.get()
+    const own = secondHeight.get()
+    // Side by side, the second tile is pulled up into the first one's row.
+    // Pulling it up by the shorter height keeps the row as tall as the taller
+    // tile; the translate lines its top up with the first tile's.
+    const overlap = Math.min(above, own)
+    return {
+      width: interpolate(p, [0.5, 1], [half, full], Extrapolation.CLAMP),
+      marginTop: interpolate(p, [0, 0.5], [-overlap, TILE_GAP], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(p, [0.5, 1], [half + TILE_GAP, 0], Extrapolation.CLAMP) },
+        { translateY: interpolate(p, [0, 0.5], [overlap - above, 0], Extrapolation.CLAMP) },
+      ],
+    }
+  })
+
+  return (
+    <View onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
+      <Animated.View style={firstStyle} onLayout={(event) => firstHeight.set(event.nativeEvent.layout.height)}>
+        {first}
+      </Animated.View>
+      <Animated.View style={secondStyle} onLayout={(event) => secondHeight.set(event.nativeEvent.layout.height)}>
+        {second}
+      </Animated.View>
+    </View>
   )
 }
 
@@ -538,29 +693,44 @@ const styles = StyleSheet.create({
   scroll: {
     flexShrink: 1,
   },
+  mainScroll: {
+    flexShrink: 1,
+    flexGrow: 1,
+  },
   main: {
+    flexGrow: 1,
     paddingHorizontal: CARD_PADDING,
     paddingBottom: Spacing.two,
     gap: Spacing.three - 4,
   },
   banner: {
+    height: EXPANDED_BANNER_HEIGHT,
+  },
+  bannerShade: {
+    experimental_backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, transparent 100%)',
+  },
+  bannerFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+  },
+  bannerFadeGradient: {
     height: BANNER_HEIGHT,
   },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    gap: Spacing.three - 4,
-    paddingTop: BANNER_HEIGHT - AVATAR_SIZE - Spacing.five,
-    marginBottom: Spacing.one,
+  // Tall enough to hide the rest of the banner below the fade.
+  bannerCover: {
+    height: EXPANDED_BANNER_HEIGHT,
   },
-  identity: {
-    flex: 1,
-    gap: Spacing.one,
+  avatarSlot: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
   },
   avatar: {
-    width: AVATAR_SIZE,
-    height: AVATAR_SIZE,
-    borderRadius: AVATAR_SIZE / 2,
+    width: EXPANDED_AVATAR_SIZE,
+    height: EXPANDED_AVATAR_SIZE,
+    borderRadius: EXPANDED_AVATAR_SIZE / 2,
     borderWidth: 3,
   },
   avatarFallback: {
@@ -568,17 +738,27 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarInitials: {
-    fontSize: 22,
+    fontSize: 26,
     fontFamily: Fonts.semiBold,
+  },
+  nameSlot: {
+    position: 'absolute',
+    top: NAME_TOP,
+    left: 0,
+    right: NAME_INSET,
+    alignItems: 'flex-start',
   },
   name: {
     fontSize: 22,
+    lineHeight: NAME_LINE_HEIGHT,
     fontFamily: Fonts.bold,
   },
   headerActions: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
     flexDirection: 'row',
     gap: Spacing.three - 4,
-    paddingBottom: 2,
   },
   pair: {
     flexDirection: 'row',
@@ -590,9 +770,11 @@ const styles = StyleSheet.create({
   errorBlock: {
     gap: Spacing.three - 4,
   },
-  section: {
+  // Pinned to the bottom when the card is dragged taller.
+  actions: {
     gap: Spacing.three - 4,
-    marginTop: Spacing.one,
+    marginTop: 'auto',
+    paddingTop: Spacing.one,
   },
   sectionLabel: {
     fontSize: 15,
