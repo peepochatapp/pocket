@@ -172,7 +172,13 @@ export function ChatComposer({
   // Twitch emotes the user can send, for :completion. They fill in page by page.
   const accountId = account?.id ?? null
   const loadedEmotes = useSyncExternalStore(subscribeUserEmotes, getUserEmotes)
-  const userEmotes = (accountId && loadedEmotes) || NO_EMOTES
+  // This channel's follower emotes only work here, so they're kept apart from the user's own list.
+  const followerEmotes = useSyncExternalStore(subscribeUserEmotes, () => chatStore.getFollowerEmotes(channelLogin))
+  const baseEmotes = (accountId && loadedEmotes) || NO_EMOTES
+  const userEmotes = useMemo(
+    () => (followerEmotes.length > 0 ? [...baseEmotes, ...followerEmotes] : baseEmotes),
+    [baseEmotes, followerEmotes]
+  )
 
   // The channel on screen now, for callbacks that finish after a switch.
   const liveRef = useRef({ channelLogin, onRestoreReply })
@@ -241,6 +247,10 @@ export function ChatComposer({
   useEffect(() => {
     if (needsUserEmotes) void chatStore.loadUserEmotes()
   }, [accountId, colonActive, needsUserEmotes])
+  // Needs the room id, which arrives with the channel's emotes.
+  useEffect(() => {
+    if (accountId) void chatStore.loadFollowerEmotes(channelLogin)
+  }, [accountId, catalog, channelLogin, colonActive])
 
   // `:query` opens the full list; the send key picks its first row.
   const colonEmotes = useMemo(

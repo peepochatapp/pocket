@@ -60,6 +60,7 @@ import {
   fetchLiveStreams,
   fetchSharedChatSession,
   fetchTwitchUsersById,
+  fetchChannelFollowerEmotes,
   fetchUserEmotes,
   type TwitchBadgeImage,
   type TwitchBadgeMap,
@@ -256,6 +257,8 @@ type Room = {
 }
 
 /** Settings the store applies while building rows. */
+const NO_FOLLOWER_EMOTES: readonly EmoteEntry[] = []
+
 export type ChatStoreOptions = {
   recentMessages: boolean
   clearChat: boolean
@@ -483,6 +486,9 @@ class ChatStore {
   /** Bumped on reset so an older fetch can't publish. */
   private userEmotesGen = 0
   private userEmoteListeners = new Set<() => void>()
+  /** Per room id: follower emotes the user can use in that channel only. */
+  private followerEmotes = new Map<string, EmoteEntry[]>()
+  private followerEmoteLoads = new Map<string, Promise<void>>()
   private userEmotesFailures = 0
   private userEmotesRetry: ReturnType<typeof setTimeout> | null = null
 
@@ -943,6 +949,54 @@ class ChatStore {
   /** Twitch emotes the signed-in user can send, as loaded so far; null before anything has loaded. */
   getUserEmotes = (): readonly EmoteEntry[] | null => this.userEmotes
 
+  /**
+   * The channel's follower emotes the user can use there (they follow it).
+   * Not in `getUserEmotes()` unless the user is also subscribed. Changes are
+   * announced to `subscribeUserEmotes` listeners.
+   */
+  getFollowerEmotes = (login: string): readonly EmoteEntry[] => {
+    const roomId = this.getRoomId(login)
+    return (roomId && this.followerEmotes.get(roomId)) || NO_FOLLOWER_EMOTES
+  }
+
+  /** Loads `getFollowerEmotes(login)` once per channel and account; failures try again next call. */
+  loadFollowerEmotes(login: string): Promise<void> {
+    const account = this.account
+    const roomId = this.getRoomId(login)
+    if (!account || !roomId) return Promise.resolve()
+    if (this.userEmotesFor !== account.id) this.resetUserEmotes(account.id)
+    if (this.followerEmotes.has(roomId)) return Promise.resolve()
+    const pending = this.followerEmoteLoads.get(roomId)
+    if (pending) return pending
+
+    const generation = this.userEmotesGen
+    const load = fetchChannelFollowerEmotes(roomId, account.id, account.accessToken, account.clientId)
+      .then((emotes) => {
+        if (generation !== this.userEmotesGen) return
+        this.followerEmotes.set(
+          roomId,
+          emotes.map((emote) => ({
+            id: emote.id,
+            code: emote.name,
+            provider: 'twitch' as const,
+            url: twitchEmoteUrl(emote.id, emote.animated),
+            aspect: 1,
+            ownerId: emote.ownerId,
+            emoteType: emote.emoteType,
+          }))
+        )
+        for (const listener of this.userEmoteListeners) listener()
+      })
+      .catch(() => {
+        // Leave it unset so the next open tries again.
+      })
+      .finally(() => {
+        if (this.followerEmoteLoads.get(roomId) === load) this.followerEmoteLoads.delete(roomId)
+      })
+    this.followerEmoteLoads.set(roomId, load)
+    return load
+  }
+
   getComposerState = (login: string): ComposerState =>
     this.rooms.get(normalizeChannelLogin(login))?.composer ?? EMPTY_COMPOSER
 
@@ -1036,6 +1090,11 @@ class ChatStore {
     return this.filterProviders(this.rooms.get(normalizeChannelLogin(login))?.roomEmotes ?? null)
   }
 
+  /** Third-party emote providers turned on in settings. */
+  getEnabledProviders(): Readonly<ChatStoreOptions['providers']> {
+    return this.options.providers
+  }
+
   getGlobalEmotes(): ProviderEmotes | null {
     return this.filterProviders(this.globalEmotes)
   }
@@ -1068,6 +1127,8 @@ class ChatStore {
             provider: 'twitch' as const,
             url: twitchEmoteUrl(emote.id, emote.animated),
             aspect: 1,
+            ownerId: emote.ownerId,
+            emoteType: emote.emoteType,
           }
           known.set(emote.id, entry)
         }
@@ -1115,7 +1176,11 @@ class ChatStore {
     this.userEmotesFailures = 0
     if (this.userEmotesRetry) clearTimeout(this.userEmotesRetry)
     this.userEmotesRetry = null
+    this.followerEmoteLoads.clear()
+    const hadFollowerEmotes = this.followerEmotes.size > 0
+    this.followerEmotes.clear()
     if (this.userEmotes !== null) this.setUserEmotes(null)
+    else if (hadFollowerEmotes) for (const listener of this.userEmoteListeners) listener()
   }
 
   // ---------- sending ----------

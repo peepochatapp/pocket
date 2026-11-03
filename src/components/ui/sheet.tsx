@@ -26,6 +26,7 @@ import {
   GestureDetector,
   GestureHandlerRootView,
   type NativeGesture,
+  type PanGesture,
 } from 'react-native-gesture-handler'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
@@ -75,9 +76,15 @@ const DISMISS_FRACTION = 0.3
 const DISMISS_VELOCITY = 900
 /** A fast flick only dismisses once the sheet has visibly moved this far. */
 const FLICK_MIN_PULL = 48
+/** Vertical travel before the sheet decides whether a drag is its own. */
+const DRAG_START = 8
+/** Sideways travel that hands the touch to whatever is under it. */
+const SIDEWAYS_FAIL = 16
 
 type ScrollBinding = {
   gesture: NativeGesture
+  /** The sheet's drag; scroll views that shouldn't move the sheet block it. */
+  pan: PanGesture
   ref: AnimatedRef<any>
   scrollY: SharedValue<number>
   mounted: SharedValue<boolean>
@@ -152,10 +159,13 @@ export function Sheet({
   const rootHeight = useSharedValue(window.height)
   const lastY = useSharedValue(0)
   const lockY = useSharedValue(0)
-  /** The current drag is scrolling the list, so the sheet stays put until release. */
-  const listOwns = useSharedValue(false)
   /** The current touch landed on the scroll view. */
   const touchInScroll = useSharedValue(false)
+  /** Where the current touch started, in screen coordinates. */
+  const startX = useSharedValue(0)
+  const startY = useSharedValue(0)
+  /** The current touch has already been claimed by the sheet or let go. */
+  const decided = useSharedValue(false)
   /** Drag-to-dismiss exit: 0 none, 1 animating, 2 finished. */
   const dragPhase = useSharedValue(0)
 
@@ -294,38 +304,68 @@ export function Sheet({
       return Math.max(0, available - rest)
     }
 
+    // Activation is decided by hand so the sheet only takes a drag the list
+    // can't use. If it activated on distance alone, it could win the race with
+    // the list's own touch slop, and Android would cancel the list's scroll.
     return Gesture.Pan()
       .enabled(visible)
-      .activeOffsetY([-8, 8])
-      .failOffsetX([-16, 16])
+      .manualActivation(true)
       .simultaneousWithExternalGesture(scrollGesture)
       // measure() runs on the UI thread at touch-down, not during render.
       // eslint-disable-next-line react-hooks/refs
-      .onBegin((event) => {
-        // Decide at touch-down, before this drag has scrolled anything.
+      .onTouchesDown((event) => {
+        const touch = event.allTouches[0]
+        if (!touch) return
+        if (event.numberOfTouches > 1) return
+        decided.set(false)
+        startX.set(touch.absoluteX)
+        startY.set(touch.absoluteY)
         let inList = false
         if (scrollMounted.get()) {
-          // event.y is relative to the panel, so compare against the list's
+          // touch.y is relative to the panel, so compare against the list's
           // offset within the panel.
           const list = measure(scrollRef)
           const panel = measure(panelRef)
           if (list && panel) {
             const top = list.pageY - panel.pageY
-            inList = event.y >= top && event.y <= top + list.height
+            inList = touch.y >= top && touch.y <= top + list.height
           }
         }
         touchInScroll.set(inList)
-        // A drag that starts on a scrolled list belongs to the list until release.
-        listOwns.set(inList && scrollY.get() > 1)
       })
-      .onStart(() => {
-        lastY.set(0)
+      .onTouchesMove((event, manager) => {
+        const touch = event.allTouches[0]
+        if (!touch || decided.get()) return
+        const claim = (take: boolean) => {
+          decided.set(true)
+          if (take) manager.activate()
+          else manager.fail()
+        }
+        const dx = touch.absoluteX - startX.get()
+        const dy = touch.absoluteY - startY.get()
+        // Sideways swipes belong to whatever is under the finger (pagers, carousels).
+        if (Math.abs(dx) > SIDEWAYS_FAIL && Math.abs(dx) > Math.abs(dy)) {
+          claim(false)
+          return
+        }
+        if (Math.abs(dy) < DRAG_START) return
+        if (!touchInScroll.get()) {
+          claim(true)
+          return
+        }
+        const canGrow = expansion.get() < maxExpansion() - 0.5 || offset.get() > 0
+        const atTop = scrollY.get() <= 1
+        // On the list: pull the sheet down only from the top of the list, and
+        // grow it before the list scrolls. Anything else is the list's.
+        claim((dy > 0 && atTop) || (dy < 0 && canGrow))
+      })
+      .onStart((event) => {
+        lastY.set(event.translationY)
         lockY.set(scrollY.get())
       })
       .onUpdate((event) => {
         const delta = event.translationY - lastY.get()
         lastY.set(event.translationY)
-        if (listOwns.get()) return
         const inScroll = touchInScroll.get()
         let moved = false
 
@@ -364,9 +404,6 @@ export function Sheet({
             scrollTo(scrollRef, 0, lockY.get(), false)
           } else {
             lockY.set(scrollY.get())
-            // The list took over (e.g. the sheet hit full height). Keep it the
-            // list's so scrolling back to the top doesn't pull the sheet down.
-            if (scrollY.get() > 1) listOwns.set(true)
           }
         }
       })
@@ -374,7 +411,6 @@ export function Sheet({
         touchInScroll.set(false)
       })
       .onEnd((event) => {
-        if (listOwns.get()) return
         const velocity = event.velocityY
         const pulled = offset.get()
         if (pulled > 0) {
@@ -412,7 +448,9 @@ export function Sheet({
     expandable,
     expansion,
     lastY,
-    listOwns,
+    startX,
+    startY,
+    decided,
     lockY,
     markDragDone,
     offset,
@@ -431,8 +469,8 @@ export function Sheet({
   ])
 
   const scrollBinding = useMemo<ScrollBinding>(
-    () => ({ gesture: scrollGesture, ref: scrollRef, scrollY, mounted: scrollMounted }),
-    [scrollGesture, scrollMounted, scrollRef, scrollY]
+    () => ({ gesture: scrollGesture, pan, ref: scrollRef, scrollY, mounted: scrollMounted }),
+    [pan, scrollGesture, scrollMounted, scrollRef, scrollY]
   )
 
   // Tell the sheet below how far this one has come in, so it shrinks while
@@ -542,36 +580,65 @@ type ScrollableProps = {
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void
 }
 
+type SheetScrollableProps = {
+  children: ReactElement<ScrollableProps>
+  /**
+   * For sheets with several scroll views (swipeable pages, a sidebar): only
+   * the active one hands drags back and forth with the sheet. Inactive ones
+   * just scroll, and dragging on them never moves the sheet. Defaults to true.
+   */
+  active?: boolean
+  /** Where this scroll view is scrolled to, read when it becomes active. */
+  offsetRef?: { readonly current: number }
+}
+
 /**
  * Wraps the scroll view (ScrollView, FlatList, SectionList) inside a Sheet so
- * dragging hands off between the list and the sheet. Only one may be mounted
- * per sheet at a time.
+ * dragging hands off between the list and the sheet. Only one may be active
+ * per sheet at a time. A `ref` on the child is kept.
  */
-export function SheetScrollable({ children }: { children: ReactElement<ScrollableProps> }) {
+export function SheetScrollable({ children, active = true, offsetRef }: SheetScrollableProps) {
   const binding = useContext(SheetScrollContext)
+  const bound = binding && active ? binding : null
   // Tracked on the UI thread; a busy JS thread (heavy chat) would report it late.
-  useScrollOffset(binding?.ref ?? null, binding?.scrollY)
+  useScrollOffset(bound?.ref ?? null, bound?.scrollY)
+  // Inactive lists still need a detector so switching pages doesn't remount
+  // them, and it keeps the sheet from stealing their scroll.
+  const sheetPan = binding?.pan
+  const idleGesture = useMemo(() => {
+    const gesture = Gesture.Native()
+    return sheetPan ? gesture.blocksExternalGesture(sheetPan) : gesture
+  }, [sheetPan])
 
   useEffect(() => {
-    if (!binding) return
-    binding.mounted.set(true)
-    binding.scrollY.set(0)
+    if (!bound) return
+    bound.mounted.set(true)
+    bound.scrollY.set(offsetRef?.current ?? 0)
     return () => {
-      binding.mounted.set(false)
-      binding.scrollY.set(0)
+      bound.mounted.set(false)
+      bound.scrollY.set(0)
     }
-  }, [binding])
+  }, [bound, offsetRef])
+
+  const childRef = (children.props as { ref?: unknown }).ref
+  const boundRef = bound?.ref
+  const ref = useMemo(() => mergeRefs(boundRef, childRef), [boundRef, childRef])
 
   if (!binding) return children
 
   const childOnScroll = children.props.onScroll
-  // Always pass an onScroll so native scroll events are emitted.
-  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => childOnScroll?.(event)
+  // Always pass an onScroll so native scroll events are emitted. Also report
+  // the offset from here, in case the UI-thread tracking misses an update.
+  const scrollY = bound?.scrollY
+  const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollY?.set(event.nativeEvent.contentOffset.y)
+    childOnScroll?.(event)
+  }
 
   return (
-    <GestureDetector gesture={binding.gesture}>
+    <GestureDetector gesture={bound ? bound.gesture : idleGesture}>
       {cloneElement(children as ReactElement<Record<string, unknown>>, {
-        ref: binding.ref,
+        ref,
         onScroll,
         scrollEventThrottle: 16,
         bounces: false,
@@ -579,6 +646,17 @@ export function SheetScrollable({ children }: { children: ReactElement<Scrollabl
       })}
     </GestureDetector>
   )
+}
+
+function mergeRefs(...refs: unknown[]) {
+  const live = refs.filter(Boolean)
+  if (live.length <= 1) return live[0]
+  return (node: unknown) => {
+    for (const ref of live) {
+      if (typeof ref === 'function') ref(node)
+      else (ref as { current: unknown }).current = node
+    }
+  }
 }
 
 const styles = StyleSheet.create({
