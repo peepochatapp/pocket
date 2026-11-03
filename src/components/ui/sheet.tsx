@@ -35,6 +35,7 @@ import Animated, {
   measure,
   scrollTo,
   useAnimatedReaction,
+  useDerivedValue,
   useAnimatedRef,
   useAnimatedStyle,
   useScrollOffset,
@@ -58,7 +59,11 @@ type Props = {
   maxHeight?: `${number}%`
   /** Fill maxHeight instead of sizing to content. */
   fill?: boolean
-  /** Let the sheet be dragged up to full height. Defaults to `fill`. */
+  /**
+   * Let the sheet be dragged up to full height. Defaults to `fill`. A sheet
+   * sized to its content grows from that size; give the content `flexGrow: 1`
+   * to fill the extra room.
+   */
   expandable?: boolean
   /** Runs once the sheet has finished animating in. */
   onOpened?: () => void
@@ -91,6 +96,16 @@ type ScrollBinding = {
 }
 
 const SheetScrollContext = createContext<ScrollBinding | null>(null)
+const SheetExpansionContext = createContext<SharedValue<number> | null>(null)
+
+/**
+ * How far an expandable sheet has been dragged open, from 0 at rest to 1 at
+ * full height. Always 0 outside a sheet.
+ */
+export function useSheetExpansion(): SharedValue<number> {
+  const fallback = useSharedValue(0)
+  return useContext(SheetExpansionContext) ?? fallback
+}
 
 /** How far a covered sheet shrinks, and how much of its top edge stays visible. */
 const STACK_SCALE = 0.06
@@ -156,6 +171,8 @@ export function Sheet({
   /** Pixels the panel has grown above its resting height. */
   const expansion = useSharedValue(0)
   const panelHeight = useSharedValue(0)
+  /** The panel's height before any expansion. */
+  const restHeight = useSharedValue(0)
   const rootHeight = useSharedValue(window.height)
   const lastY = useSharedValue(0)
   const lockY = useSharedValue(0)
@@ -211,13 +228,14 @@ export function Sheet({
     // Forget the old height so the next open waits for its own layout, and
     // park the panel below the screen until then.
     panelHeight.set(0)
+    restHeight.set(0)
     offset.set(rootHeight.get() + 24)
     leaveStack(depth)
     if (shownRef.current) {
       shownRef.current = false
       onDismissedRef.current?.()
     }
-  }, [depth, dragPhase, expansion, offset, panelHeight, rootHeight])
+  }, [depth, dragPhase, expansion, offset, panelHeight, restHeight, rootHeight])
 
   // Bumped when a drag-dismiss exit lands. If the parent already hid the sheet,
   // finish now; otherwise the visibility effect will.
@@ -277,6 +295,7 @@ export function Sheet({
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height
       panelHeight.set(height)
+      if (expansion.get() === 0) restHeight.set(height)
       const open = pendingOpen.current
       if (open) {
         pendingOpen.current = null
@@ -284,7 +303,7 @@ export function Sheet({
         open()
       }
     },
-    [offset, panelHeight]
+    [expansion, offset, panelHeight, restHeight]
   )
 
   const handleRootLayout = useCallback(
@@ -296,13 +315,20 @@ export function Sheet({
   const scrollGesture = useMemo(() => Gesture.Native(), [])
 
   const keyboardHeight = keyboard.height
+  const maxExpansion = useCallback(() => {
+    'worklet'
+    if (!expandable) return 0
+    const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
+    const base = fill ? rest : Math.min(rest, restHeight.get() || rest)
+    return Math.max(0, available - base)
+  }, [expandable, fill, restFraction, restHeight, rootHeight, topGap])
+
+  const expandProgress = useDerivedValue(() => {
+    const limit = maxExpansion()
+    return limit > 0 ? Math.min(1, Math.max(0, expansion.get() / limit)) : 0
+  })
+
   const pan = useMemo(() => {
-    const maxExpansion = () => {
-      'worklet'
-      if (!expandable) return 0
-      const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
-      return Math.max(0, available - rest)
-    }
 
     // Activation is decided by hand so the sheet only takes a drag the list
     // can't use. If it activated on distance alone, it could win the race with
@@ -445,7 +471,6 @@ export function Sheet({
       })
   }, [
     dragPhase,
-    expandable,
     expansion,
     lastY,
     startX,
@@ -453,17 +478,15 @@ export function Sheet({
     decided,
     lockY,
     markDragDone,
+    maxExpansion,
     offset,
     panelHeight,
     panelRef,
     requestClose,
-    restFraction,
-    rootHeight,
     scrollGesture,
     scrollMounted,
     scrollRef,
     scrollY,
-    topGap,
     touchInScroll,
     visible,
   ])
@@ -519,9 +542,11 @@ export function Sheet({
       lift = Math.max(highest, Math.min(0, wanted)) * covered
     }
     const transform = [{ translateY: offset.get() + lift }, { scale }]
-    return fill
-      ? { height: cap, maxHeight: cap, paddingBottom, transform }
-      : { maxHeight: cap, paddingBottom, transform }
+    if (fill) return { height: cap, maxHeight: cap, paddingBottom, transform }
+    // A content-sized sheet grows from its resting height while expanded.
+    const grown = expansion.get()
+    const minHeight = grown > 0 ? Math.min(available, restHeight.get() + grown) : undefined
+    return { minHeight, maxHeight: cap, paddingBottom, transform }
   })
 
   if (!visible && !closing) return null
@@ -555,13 +580,15 @@ export function Sheet({
               },
               panelStyle,
             ]}>
-            {background ? (
-              <View style={styles.background} pointerEvents="none">
-                {background}
-              </View>
-            ) : null}
-            <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
-            <SheetScrollContext.Provider value={scrollBinding}>{children}</SheetScrollContext.Provider>
+            <SheetExpansionContext.Provider value={expandProgress}>
+              {background ? (
+                <View style={styles.background} pointerEvents="none">
+                  {background}
+                </View>
+              ) : null}
+              <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
+              <SheetScrollContext.Provider value={scrollBinding}>{children}</SheetScrollContext.Provider>
+            </SheetExpansionContext.Provider>
           </Animated.View>
         </GestureDetector>
       </GestureHandlerRootView>
