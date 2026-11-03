@@ -1,0 +1,182 @@
+import { type ReactNode } from 'react'
+import { Modal, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native'
+
+import { Icon, type IconName } from '@/components/ui/icon'
+import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { usePerformance } from '@/context/performance-context'
+import { useTheme } from '@/hooks/use-theme'
+
+/** Window coordinates of the view a popover menu opens from. */
+export type MenuAnchor = { x: number; y: number; width: number; height: number }
+
+export const POPOVER_MENU_WIDTH = 216
+
+/**
+ * A small floating menu over everything else. Callers place it with `position`
+ * and can measure it through `onLayout`; it stays invisible until measured.
+ */
+export function PopoverMenu({
+  position,
+  measured,
+  width = POPOVER_MENU_WIDTH,
+  onLayout,
+  onClose,
+  children,
+}: {
+  position: Pick<ViewStyle, 'top' | 'left'>
+  measured: boolean
+  width?: number
+  onLayout: (event: LayoutChangeEvent) => void
+  onClose: () => void
+  children: ReactNode
+}) {
+  const colors = useTheme()
+  const { reduceMotion } = usePerformance()
+  return (
+    <Modal
+      visible
+      transparent
+      animationType={reduceMotion ? 'none' : 'fade'}
+      statusBarTranslucent
+      navigationBarTranslucent
+      onRequestClose={onClose}>
+      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
+      <View
+        onLayout={onLayout}
+        accessibilityRole="menu"
+        style={[
+          styles.menu,
+          position,
+          {
+            width,
+            backgroundColor: colors.background,
+            borderColor: colors.chromeButtonBorder,
+            opacity: measured ? 1 : 0,
+          },
+        ]}>
+        {children}
+      </View>
+    </Modal>
+  )
+}
+
+export function PopoverMenuRow({
+  icon,
+  label,
+  destructive = false,
+  disabled = false,
+  onPress,
+}: {
+  icon: IconName
+  label: string
+  destructive?: boolean
+  disabled?: boolean
+  onPress: () => void
+}) {
+  const colors = useTheme()
+  const color = destructive ? colors.destructive : colors.text
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="menuitem"
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.row,
+        pressed && { backgroundColor: colors.backgroundElement },
+        disabled && styles.disabled,
+      ]}>
+      <Icon name={icon} size={20} color={color} />
+      <Text style={[styles.label, { color }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
+export function PopoverMenuCheckRow({
+  label,
+  checked,
+  disabled = false,
+  onPress,
+}: {
+  label: string
+  checked: boolean
+  disabled?: boolean
+  onPress?: () => void
+}) {
+  const colors = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked, disabled }}
+      style={({ pressed }) => [
+        styles.row,
+        pressed && { backgroundColor: colors.backgroundElement },
+        disabled && styles.disabled,
+      ]}>
+      <View
+        style={[
+          styles.box,
+          checked
+            ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
+            : { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
+        ]}>
+        {checked ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
+      </View>
+      <Text style={[styles.label, { color: colors.text }]} numberOfLines={1}>
+        {label}
+      </Text>
+    </Pressable>
+  )
+}
+
+export function PopoverMenuDivider() {
+  const colors = useTheme()
+  return <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+}
+
+const styles = StyleSheet.create({
+  menu: {
+    position: 'absolute',
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    paddingVertical: Spacing.one,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    shadowOffset: { width: 0, height: 6 },
+    elevation: 12,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two + 2,
+    minHeight: 38,
+    paddingHorizontal: Spacing.three - 4,
+    marginHorizontal: Spacing.one,
+    borderRadius: Radius.sm,
+  },
+  label: {
+    flexShrink: 1,
+    fontSize: 14,
+    fontFamily: Fonts.medium,
+  },
+  box: {
+    width: 20,
+    height: 20,
+    borderRadius: 5,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  divider: {
+    height: StyleSheet.hairlineWidth,
+    marginVertical: Spacing.one,
+  },
+  disabled: {
+    opacity: 0.4,
+  },
+})

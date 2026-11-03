@@ -1070,18 +1070,6 @@ class ChatStore {
     return this.rooms.get(normalizeChannelLogin(login))?.roomId ?? null
   }
 
-  /** A user's messages still held in a channel's buffer, newest first. */
-  getUserRows(channelLogin: string, userLogin: string): ChatMessageRow[] {
-    const room = this.rooms.get(normalizeChannelLogin(channelLogin))
-    if (!room) return []
-    if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
-    const target = userLogin.toLowerCase()
-    // Pending rows are oldest first and haven't been flushed yet.
-    return [...[...room.pending].reverse(), ...room.rows].filter(
-      (row): row is ChatMessageRow => row.kind === 'chat' && row.message.userName.toLowerCase() === target
-    )
-  }
-
   getEmoteCatalog(login: string): EmoteCatalog | null {
     return this.rooms.get(normalizeChannelLogin(login))?.catalog ?? this.globalCatalog
   }

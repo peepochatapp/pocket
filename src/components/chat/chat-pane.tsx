@@ -38,6 +38,7 @@ import { hasScope } from '@/lib/chat/moderation'
 import { replyTargetFromMessage, replyTargetFromReply, type ReplyTarget } from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
+import { onUserSearchRequest } from '@/lib/search/user-search'
 
 // How far from the newest message the user can drift before chat pauses.
 const PAUSE_OFFSET = 48
@@ -343,6 +344,16 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     setSelected(null)
     setPickerOpen(false)
   }
+
+  // Search opens under modal sheets, so close the ones a user card can sit on.
+  useEffect(
+    () =>
+      onUserSearchRequest(() => {
+        setUserCard(null)
+        setThread(null)
+      }),
+    []
+  )
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 

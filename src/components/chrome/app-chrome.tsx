@@ -37,6 +37,7 @@ import { chatStore } from '@/lib/chat/chat-store'
 import { requestChatMessageJump } from '@/lib/chat/message-jump'
 import { useNotificationUnreadCount } from '@/lib/notifications/notification-center'
 import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
+import { onUserSearchRequest } from '@/lib/search/user-search'
 import type { ChatSearchResult } from '@/lib/search/chat-search'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 
@@ -236,6 +237,21 @@ export function AppChrome({ children }: PropsWithChildren) {
     setSearchOpen(true)
   }, [])
   const openGlobalSearch = useCallback(() => openSearch(null), [openSearch])
+
+  // From a user card: covers whatever the card was opened from.
+  useEffect(
+    () =>
+      onUserSearchRequest(({ channel, login }) => {
+        setSheetLogin(null)
+        setNotificationsOpen(false)
+        setSettingsOpen(false)
+        setMenu(null)
+        closeSidebar()
+        setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel, user: login }))
+        setSearchOpen(true)
+      }),
+    [closeSidebar]
+  )
   const closeSearch = useCallback(() => setSearchOpen(false), [])
 
   // From the notification center or a tapped notification: straight to the
