@@ -71,6 +71,11 @@ type Props = {
   onDismissed?: () => void
   /** Drawn behind the grabber and content, clipped to the sheet's corners. */
   background?: ReactNode
+  /**
+   * Pinned below the content on a tinted tray that runs to the bottom edge.
+   * For actions, so they never read as part of the information above.
+   */
+  footer?: ReactNode
 }
 
 const OPEN_MS = 260
@@ -151,6 +156,7 @@ export function Sheet({
   onOpened,
   onDismissed,
   background,
+  footer,
 }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
@@ -588,6 +594,22 @@ export function Sheet({
               ) : null}
               <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
               <SheetScrollContext.Provider value={scrollBinding}>{children}</SheetScrollContext.Provider>
+              {footer ? (
+                <View
+                  style={[
+                    styles.footer,
+                    {
+                      backgroundColor: colors.tray,
+                      borderTopColor: colors.inputBorder,
+                      // Run the tray through the safe-area padding below it, with
+                      // extra room so the buttons sit clear of the gesture bar.
+                      marginBottom: -bottomPad,
+                      paddingBottom: bottomPad + Spacing.two,
+                    },
+                  ]}>
+                  {footer}
+                </View>
+              ) : null}
             </SheetExpansionContext.Provider>
           </Animated.View>
         </GestureDetector>
@@ -708,6 +730,13 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  footer: {
+    marginTop: Spacing.three,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.four - 4,
+    paddingTop: Spacing.three,
+    gap: Spacing.three - 4,
   },
   grabber: {
     alignSelf: 'center',

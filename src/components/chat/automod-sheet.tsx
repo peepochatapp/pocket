@@ -2,7 +2,13 @@ import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 
-import { CARD_PADDING, CardButton, InfoTile, StatusNote, type CardStatus } from '@/components/cards/card-parts'
+import {
+  CARD_PADDING,
+  CardButton,
+  InfoTile,
+  StatusNote,
+  type CardStatus,
+} from '@/components/cards/card-parts'
 import { formatTimestamp, useChatDisplay } from '@/components/chat/chat-display'
 import {
   automodReasonLabel,
@@ -105,8 +111,35 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
         ? { tone: 'info', text: 'Another moderator already handled this message.' }
         : null
 
+  const canAct = !handledElsewhere && message.status === 'pending'
+  // A failed action is reported next to the buttons; other notes are info.
+  const tray = canAct ? (
+    <>
+      {statusNote ? <StatusNote status={statusNote} /> : null}
+      <View style={styles.pair}>
+        <CardButton
+          label="Approve"
+          icon="check"
+          pending={pending === 'ALLOW'}
+          disabled={pending !== null}
+          onPress={() => void act('ALLOW')}
+          style={styles.half}
+        />
+        <CardButton
+          label="Deny"
+          icon="ban"
+          destructive
+          pending={pending === 'DENY'}
+          disabled={pending !== null}
+          onPress={() => void act('DENY')}
+          style={styles.half}
+        />
+      </View>
+    </>
+  ) : null
+
   return (
-    <Sheet visible={rowId !== null} onClose={onClose} onDismissed={onDismissed}>
+    <Sheet visible={rowId !== null} onClose={onClose} onDismissed={onDismissed} footer={tray}>
       <View style={styles.body}>
         <View style={styles.header}>
           <View style={[styles.headerIcon, { backgroundColor: colors.backgroundElement }]}>
@@ -140,29 +173,7 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
 
         {flagged.length > 0 ? <InfoTile label="Flagged" value={flagged.join(', ')} /> : null}
 
-        {statusNote ? <StatusNote status={statusNote} /> : null}
-
-        {!handledElsewhere && message.status === 'pending' ? (
-          <View style={[styles.pair, styles.actions]}>
-            <CardButton
-              label="Approve"
-              icon="check"
-              pending={pending === 'ALLOW'}
-              disabled={pending !== null}
-              onPress={() => void act('ALLOW')}
-              style={styles.half}
-            />
-            <CardButton
-              label="Deny"
-              icon="ban"
-              destructive
-              pending={pending === 'DENY'}
-              disabled={pending !== null}
-              onPress={() => void act('DENY')}
-              style={styles.half}
-            />
-          </View>
-        ) : null}
+        {statusNote && !canAct ? <StatusNote status={statusNote} /> : null}
       </View>
     </Sheet>
   )
@@ -207,9 +218,6 @@ const styles = StyleSheet.create({
   pair: {
     flexDirection: 'row',
     gap: Spacing.three - 4,
-  },
-  actions: {
-    marginTop: Spacing.two,
   },
   half: {
     flex: 1,

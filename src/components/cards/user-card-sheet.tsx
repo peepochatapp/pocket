@@ -113,7 +113,6 @@ function errorText(error: unknown, fallback: string) {
 
 /** Profile, sub status and moderation tools for one chatter. */
 export function UserCardSheet({ target, channelLogin, onClose, onMention }: Props) {
-  const colors = useTheme()
   const { account } = usePeepochat()
   const meta = useChatMeta()
   const [shown, setShown] = useState(target)
@@ -321,8 +320,58 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
 
   const banner = page === 'main' ? <UserCardBanner url={card.bannerUrl} /> : null
 
+  // Moderation sits in the footer tray, apart from the profile info.
+  const hasTray = access.canBan || access.needsReauth
+  const tray =
+    page === 'main' && hasTray ? (
+      <>
+        {status ? <StatusNote status={status} /> : null}
+        {access.canBan ? (
+          <>
+            <CardButton
+              label="Timeout user"
+              icon="timer"
+              trailing="chevronRight"
+              pending={pending === 'timeout'}
+              onPress={() => setPage('timeout')}
+            />
+            <View style={styles.pair}>
+              <CardButton
+                label="Ban user"
+                icon="ban"
+                destructive
+                pending={pending === 'ban'}
+                onPress={confirmBan}
+                style={styles.half}
+              />
+              <CardButton
+                label="Pardon user"
+                icon="pardon"
+                pending={pending === 'pardon'}
+                onPress={pardon}
+                style={styles.half}
+              />
+            </View>
+          </>
+        ) : (
+          <StatusNote
+            status={{
+              tone: 'info',
+              text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
+            }}
+          />
+        )}
+      </>
+    ) : null
+
   return (
-    <Sheet visible={target !== null} onClose={onClose} maxHeight="90%" expandable background={banner}>
+    <Sheet
+      visible={target !== null}
+      onClose={onClose}
+      maxHeight="90%"
+      expandable
+      background={banner}
+      footer={tray}>
       {page === 'main' ? (
         <SheetScrollable>
           <ScrollView style={styles.mainScroll} contentContainerStyle={styles.main} bounces={false}>
@@ -348,44 +397,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
               </>
             )}
 
-            {status ? <StatusNote status={status} /> : null}
-
-            {access.canBan ? (
-              <View style={styles.actions}>
-                <Text style={[styles.sectionLabel, { color: colors.textSecondary }]}>Moderation actions</Text>
-                <CardButton
-                  label="Timeout user"
-                  icon="timer"
-                  trailing="chevronRight"
-                  pending={pending === 'timeout'}
-                  onPress={() => setPage('timeout')}
-                />
-                <View style={styles.pair}>
-                  <CardButton
-                    label="Ban user"
-                    icon="ban"
-                    destructive
-                    pending={pending === 'ban'}
-                    onPress={confirmBan}
-                    style={styles.half}
-                  />
-                  <CardButton
-                    label="Pardon user"
-                    icon="pardon"
-                    pending={pending === 'pardon'}
-                    onPress={pardon}
-                    style={styles.half}
-                  />
-                </View>
-              </View>
-            ) : access.needsReauth ? (
-              <StatusNote
-                status={{
-                  tone: 'info',
-                  text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
-                }}
-              />
-            ) : null}
+            {status && !hasTray ? <StatusNote status={status} /> : null}
           </ScrollView>
         </SheetScrollable>
       ) : null}
@@ -718,9 +730,12 @@ const styles = StyleSheet.create({
   bannerFadeGradient: {
     height: BANNER_HEIGHT,
   },
-  // Tall enough to hide the rest of the banner below the fade.
+  // Tall enough to hide the rest of the banner below the fade. It tucks up
+  // under the fade's solid end so the two layers can't round apart into a
+  // thin unfaded line.
   bannerCover: {
     height: EXPANDED_BANNER_HEIGHT,
+    marginTop: -2,
   },
   avatarSlot: {
     position: 'absolute',
@@ -769,17 +784,6 @@ const styles = StyleSheet.create({
   },
   errorBlock: {
     gap: Spacing.three - 4,
-  },
-  // Pinned to the bottom when the card is dragged taller.
-  actions: {
-    gap: Spacing.three - 4,
-    marginTop: 'auto',
-    paddingTop: Spacing.one,
-  },
-  sectionLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.medium,
-    marginLeft: Spacing.three - 4,
   },
   messagesPage: {
     flexShrink: 1,
