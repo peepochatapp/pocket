@@ -993,7 +993,7 @@ class ChatStore {
     this.resetUserEmotes(this.account?.id ?? null)
     if (this.userEmoteListeners.size > 0) void this.loadUserEmotes()
     try {
-      const { emotes, failed } = await reloadRoomEmotes(room.roomId, room.roomEmotes)
+      const { emotes, failed } = await reloadRoomEmotes(room.roomId, room.login, room.roomEmotes)
       if (this.rooms.get(room.login) !== room) return
       room.roomEmotes = emotes
       this.setCatalog(room, this.buildCatalog(emotes))
@@ -1392,7 +1392,7 @@ class ChatStore {
   private setRoomId(room: Room, roomId: string) {
     if (room.roomId === roomId) return
     room.roomId = roomId
-    void loadRoomEmotes(roomId).then((emotes) => {
+    void loadRoomEmotes(roomId, room.login).then((emotes) => {
       if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
       room.roomEmotes = emotes
       this.setCatalog(room, this.buildCatalog(emotes))

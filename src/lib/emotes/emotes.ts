@@ -1,4 +1,6 @@
 import { getJson, HttpError } from '@/lib/net/http'
+import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
+
 export type EmoteProvider = 'twitch' | 'bttv' | 'ffz' | '7tv'
 
 export type EmoteEntry = {
@@ -11,6 +13,8 @@ export type EmoteEntry = {
   zeroWidth?: boolean
   /** 7TV only: false while the emote isn't approved for listing on 7tv.app. */
   listed?: boolean
+  /** BTTV only: who uploaded the emote, from the channel's emote list. */
+  uploader?: { name: string; login: string | null }
 }
 
 export type EmoteCatalog = Map<string, EmoteEntry>
@@ -48,32 +52,56 @@ export function fetchJson<T>(
 
 // ---------- BTTV ----------
 
-type BttvEmote = { id: string; code: string; imageType?: string }
+type BttvEmote = {
+  id: string
+  code: string
+  imageType?: string
+  userId?: string
+  user?: { name?: string; displayName?: string }
+}
 
-function mapBttv(emote: BttvEmote): EmoteEntry {
-  return {
+type BttvChannelOwner = { bttvUserId: string; login: string }
+
+function bttvUploader(emote: BttvEmote, channelOwner: BttvChannelOwner | null): EmoteEntry['uploader'] {
+  const login = emote.user?.name?.trim().toLowerCase() || null
+  const name = emote.user?.displayName?.trim() || login
+  if (name) return { name, login }
+  if (channelOwner && emote.userId === channelOwner.bttvUserId) {
+    return { name: channelOwner.login, login: channelOwner.login }
+  }
+  return undefined
+}
+
+function mapBttv(emote: BttvEmote, channelOwner: BttvChannelOwner | null = null): EmoteEntry {
+  const entry: EmoteEntry = {
     id: emote.id,
     code: emote.code,
     provider: 'bttv',
     url: `https://cdn.betterttv.net/emote/${encodeURIComponent(emote.id)}/2x.${emote.imageType ?? 'webp'}`,
     zeroWidth: BTTV_ZERO_WIDTH.has(emote.code),
   }
+  const uploader = bttvUploader(emote, channelOwner)
+  if (uploader) entry.uploader = uploader
+  return entry
 }
 
 async function fetchBttvGlobal() {
   const emotes = await fetchJson<BttvEmote[]>(
     'https://api.betterttv.net/3/cached/emotes/global'
   )
-  return emotes.map(mapBttv)
+  return emotes.map((emote) => mapBttv(emote))
 }
 
-async function fetchBttvRoom(roomId: string) {
+async function fetchBttvRoom(roomId: string, channelLogin: string) {
   const payload = await fetchJson<{
+    id?: string
     channelEmotes?: BttvEmote[]
     sharedEmotes?: BttvEmote[]
   }>(`https://api.betterttv.net/3/cached/users/twitch/${encodeURIComponent(roomId)}`)
-  return [...(payload.channelEmotes ?? []), ...(payload.sharedEmotes ?? [])].map(
-    mapBttv
+  const login = normalizeChannelLogin(channelLogin)
+  const channelOwner = payload.id && login ? { bttvUserId: payload.id, login } : null
+  return [...(payload.channelEmotes ?? []), ...(payload.sharedEmotes ?? [])].map((emote) =>
+    mapBttv(emote, channelOwner)
   )
 }
 
@@ -294,12 +322,12 @@ export function loadGlobalEmotes(): Promise<ProviderEmotes> {
   return pending
 }
 
-export function loadRoomEmotes(roomId: string): Promise<ProviderEmotes> {
+export function loadRoomEmotes(roomId: string, channelLogin: string): Promise<ProviderEmotes> {
   const cached = roomEmotes.get(roomId)
   if (cached) return cached
   const pending: Promise<ProviderEmotes> = Promise.all([
     settle(() => fetchSevenTvRoom(roomId)),
-    settle(() => fetchBttvRoom(roomId)),
+    settle(() => fetchBttvRoom(roomId, channelLogin)),
     settle(() => fetchFfzRoom(roomId)),
   ]).then((results) => {
     const { emotes, ok } = combine(results)
@@ -324,11 +352,12 @@ export type EmoteReloadResult = {
 /** Fetch a channel's emotes again, bypassing the cache. */
 export async function reloadRoomEmotes(
   roomId: string,
+  channelLogin: string,
   previous: ProviderEmotes | null
 ): Promise<EmoteReloadResult> {
   const pending = Promise.all([
     attempt(() => fetchSevenTvRoom(roomId), previous?.['7tv']),
-    attempt(() => fetchBttvRoom(roomId), previous?.bttv),
+    attempt(() => fetchBttvRoom(roomId, channelLogin), previous?.bttv),
     attempt(() => fetchFfzRoom(roomId), previous?.ffz),
   ])
   const emotesPromise = pending.then(([seventv, bttv, ffz]) => ({
