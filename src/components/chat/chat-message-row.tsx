@@ -194,7 +194,7 @@ export function renderInline(
  * a margin, so an en space (wider than a normal one) separates it from the
  * badges and name.
  */
-function Timestamp({ value, fontSize, colors }: { value: string | null; fontSize: number; colors: ThemeColors }) {
+export function Timestamp({ value, fontSize, colors }: { value: string | null; fontSize: number; colors: ThemeColors }) {
   if (!value) return null
   return (
     <Text style={[styles.timestamp, { fontSize: Math.max(9, fontSize - 3), color: colors.chatTimestamp }]}>
@@ -539,7 +539,7 @@ function MessageRow({
 }
 
 /** Font size and line height for a row's text. Lines get taller for emotes only when they're scaled up a lot. */
-function textSize(display: ChatDisplay, tokens?: MessageToken[]): TextStyle {
+export function textSize(display: ChatDisplay, tokens?: MessageToken[]): TextStyle {
   const emotes = tokens?.some((token) => token.kind === 'emote' || token.kind === 'cheer')
   return { fontSize: display.fontSize, lineHeight: emotes ? display.emoteLineHeight : display.lineHeight }
 }
