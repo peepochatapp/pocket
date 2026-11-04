@@ -7,12 +7,15 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { Slider } from '@/components/ui/slider'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
+import { SlidingIndicator } from '@/components/ui/sliding-indicator'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export const PAGE_PADDING = Spacing.three
 const ROW_PADDING_X = 18
 const ROW_MIN_HEIGHT = 56
+/** Padding around, and gap between, a segmented picker's options. */
+const SEGMENT_INSET = 4
 
 /** Scrollable page body that keeps focused inputs above the keyboard. */
 export function SettingsPage({ children }: { children: ReactNode }) {
@@ -286,6 +289,14 @@ export function SettingsSegmented<T extends string>({
         { backgroundColor: colors.card, borderColor: colors.cardBorder },
         disabled && styles.disabled,
       ]}>
+      <SlidingIndicator
+        count={options.length}
+        index={options.findIndex((option) => option.value === value)}
+        padding={SEGMENT_INSET}
+        gap={SEGMENT_INSET}
+        radius={Radius.md}
+        color={colors.primary}
+      />
       {options.map((option) => {
         const selected = option.value === value
         const color = selected ? colors.primaryForeground : colors.textSecondary
@@ -299,7 +310,7 @@ export function SettingsSegmented<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled }}
             accessibilityLabel={option.label}
-            style={[styles.segment, selected && { backgroundColor: colors.primary }]}>
+            style={styles.segment}>
             {option.icon ? <Icon name={option.icon} size={20} color={color} /> : null}
             <Text style={[styles.segmentLabel, { color }]} numberOfLines={1}>
               {option.label}
@@ -554,8 +565,8 @@ const styles = StyleSheet.create({
   },
   segmented: {
     flexDirection: 'row',
-    padding: 4,
-    gap: 4,
+    padding: SEGMENT_INSET,
+    gap: SEGMENT_INSET,
     borderRadius: Radius.lg,
     borderWidth: 1,
   },

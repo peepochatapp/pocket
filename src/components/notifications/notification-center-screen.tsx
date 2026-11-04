@@ -15,6 +15,7 @@ import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constant
 import { AVATAR_SIZE, SwipeableNotificationRow } from '@/components/notifications/swipeable-notification-row'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { SlidingIndicator } from '@/components/ui/sliding-indicator'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
@@ -40,6 +41,8 @@ const ROW_LAYOUT = LinearTransition.duration(200)
 /** Room under the last row so the floating buttons don't cover it. */
 const FLOATING_CLEARANCE = 80
 const FLOATING_BUTTON_HEIGHT = 48
+/** Padding around, and gap between, the header tabs. */
+const TAB_INSET = 3
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -105,6 +108,14 @@ function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Ta
     <View
       accessibilityRole="tablist"
       style={[styles.tabs, { backgroundColor: colors.chromeButton, borderColor: colors.chromeButtonBorder }]}>
+      <SlidingIndicator
+        count={TABS.length}
+        index={TABS.findIndex((tab) => tab.value === value)}
+        padding={TAB_INSET}
+        gap={TAB_INSET}
+        radius={Radius.md - 1}
+        color={colors.primary}
+      />
       {TABS.map((tab) => {
         const selected = tab.value === value
         const color = selected ? colors.primaryForeground : colors.textSecondary
@@ -117,7 +128,7 @@ function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Ta
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={`${tab.label}${countLabel(counts[tab.value])}`}
-            style={[styles.tab, selected && { backgroundColor: colors.primary }]}>
+            style={styles.tab}>
             <Icon name={tab.icon} size={16} color={color} />
             <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
               {tab.label}
@@ -664,8 +675,8 @@ const styles = StyleSheet.create({
   },
   tabs: {
     flexDirection: 'row',
-    padding: 3,
-    gap: 3,
+    padding: TAB_INSET,
+    gap: TAB_INSET,
     borderRadius: Radius.md + 2,
     borderWidth: 1,
   },
