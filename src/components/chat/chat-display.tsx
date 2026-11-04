@@ -53,6 +53,13 @@ export type ChatDisplay = {
 // Peepochat: 140px GIFs next to 28px emotes.
 const GIF_HEIGHT_PER_EMOTE = 5
 
+// A little roomier than Peepochat's 1.25, which is about Outfit's natural height.
+const LINE_HEIGHT_EM = 1.35
+// Peepochat's line height. Emotes spill past it by up to this much (28px
+// emotes on 14px text) before lines start to grow.
+const PEEPOCHAT_LINE_HEIGHT_EM = 1.25
+const NOMINAL_EMOTE_OVERFLOW = ChatMetrics.emoteSize - ChatMetrics.fontSize * PEEPOCHAT_LINE_HEIGHT_EM
+
 const DEFAULT_DISPLAY: ChatDisplay = {
   timestampFormat: '24-hour',
   alternatingRows: false,
@@ -147,13 +154,6 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
 
   return <ChatDisplayContext.Provider value={value}>{children}</ChatDisplayContext.Provider>
 }
-
-// A little roomier than Peepochat's 1.25, which is about Outfit's natural height.
-const LINE_HEIGHT_EM = 1.35
-// Peepochat's line height. Emotes spill past it by up to this much (28px
-// emotes on 14px text) before lines start to grow.
-const PEEPOCHAT_LINE_HEIGHT_EM = 1.25
-const NOMINAL_EMOTE_OVERFLOW = ChatMetrics.emoteSize - ChatMetrics.fontSize * PEEPOCHAT_LINE_HEIGHT_EM
 
 function chatLineHeight(fontSize: number) {
   return Math.round(fontSize * LINE_HEIGHT_EM)

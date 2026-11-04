@@ -37,10 +37,15 @@ const ACCESS_TOKEN_KEY = 'twitch_access_token'
 // Left over from the device code login, which could refresh tokens.
 const LEGACY_REFRESH_TOKEN_KEY = 'twitch_refresh_token'
 const SAVE_DEBOUNCE_MS = 250
+/** Set once onboarding finishes, so signing in partway through doesn't skip the rest. */
+const SETUP_COMPLETE_KEY = 'peepochat-pocket::setup-complete'
 
 type PeepochatContextValue = {
   config: AppConfig
   isHydrating: boolean
+  /** Onboarding is done. Stays true after signing out, so signing back in goes straight to chat. */
+  setupComplete: boolean
+  completeSetup: () => void
   account: TwitchAccount | null
   channels: TwitchChannel[]
   activeChannelLogin: string
@@ -75,15 +80,17 @@ function withTwitch(
 export function PeepochatProvider({ children }: PropsWithChildren) {
   const [config, setConfig] = useState<AppConfig>(createDefaultConfig)
   const [isHydrating, setIsHydrating] = useState(true)
+  const [setupComplete, setSetupComplete] = useState(false)
   const hydrated = useRef(false)
 
   useEffect(() => {
     let cancelled = false
 
     void (async () => {
-      const [stored, token] = await Promise.all([
+      const [stored, token, storedSetupComplete] = await Promise.all([
         getJsonItem<unknown>(PEEPOCHAT_POCKET_STORAGE_KEY),
         getSecureItem(ACCESS_TOKEN_KEY),
+        getJsonItem<boolean>(SETUP_COMPLETE_KEY),
         setSecureItem(LEGACY_REFRESH_TOKEN_KEY, null),
       ])
       if (cancelled) return
@@ -99,6 +106,10 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       if (cancelled) return
 
       hydrated.current = true
+      // Installs from before onboarding existed count as set up if they were ever used.
+      setSetupComplete(
+        storedSetupComplete ?? Boolean(parsed.twitch.account || parsed.twitch.channels.length > 0)
+      )
       setConfig(normalizeConfig(parsed))
       setIsHydrating(false)
     })()
@@ -128,7 +139,8 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
   // Pins the app's light/dark mode; "system" hands it back to the OS.
   const theme = config.appearance.theme
   useEffect(() => {
-    Appearance.setColorScheme(theme === 'system' ? 'unspecified' : theme)
+    // Missing on web.
+    Appearance.setColorScheme?.(theme === 'system' ? 'unspecified' : theme)
   }, [theme])
 
   const dynamicColors = config.appearance.dynamicColors
@@ -155,8 +167,18 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
+  const completeSetup = useCallback(() => {
+    setSetupComplete(true)
+    void setJsonItem(SETUP_COMPLETE_KEY, true)
+  }, [])
+
   const deleteAllData = useCallback(async () => {
-    await Promise.all([removeItem(PEEPOCHAT_POCKET_STORAGE_KEY), setSecureItem(ACCESS_TOKEN_KEY, null)])
+    await Promise.all([
+      removeItem(PEEPOCHAT_POCKET_STORAGE_KEY),
+      removeItem(SETUP_COMPLETE_KEY),
+      setSecureItem(ACCESS_TOKEN_KEY, null),
+    ])
+    setSetupComplete(false)
     // The save effect writes this empty config back, which is what we want.
     setConfig(createDefaultConfig())
   }, [])
@@ -237,6 +259,8 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     () => ({
       config,
       isHydrating,
+      setupComplete,
+      completeSetup,
       account: config.twitch.account,
       channels: config.twitch.channels,
       activeChannelLogin: config.twitch.activeChannelLogin,
@@ -254,6 +278,8 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     [
       config,
       isHydrating,
+      setupComplete,
+      completeSetup,
       setAccount,
       addChannel,
       updateChannel,

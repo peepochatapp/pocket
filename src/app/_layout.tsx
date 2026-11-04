@@ -59,8 +59,8 @@ function ChatSession() {
 }
 
 function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
-  const { account, isHydrating } = usePeepochat()
-  const signedIn = Boolean(account?.accessToken)
+  const { account, isHydrating, setupComplete } = usePeepochat()
+  const ready = Boolean(account?.accessToken) && setupComplete
 
   if (!fontsReady || isHydrating) {
     return null
@@ -70,11 +70,11 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
     <>
       <ChatSession />
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Protected guard={signedIn}>
+        <Stack.Protected guard={ready}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>
-        <Stack.Protected guard={!signedIn}>
-          <Stack.Screen name="sign-in" />
+        <Stack.Protected guard={!ready}>
+          <Stack.Screen name="onboarding" />
         </Stack.Protected>
       </Stack>
     </>
