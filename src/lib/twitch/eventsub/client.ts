@@ -135,6 +135,7 @@ export class EventSubClient {
   disconnect() {
     this.connectGeneration += 1
     this.syncGeneration += 1
+    this.syncInFlight = null
     this.syncQueued = false
     this.clearReconnect()
     this.sessionId = null
@@ -288,6 +289,10 @@ export class EventSubClient {
       return
     }
     this.active.clear()
+    // A sync still running is for an old session; don't let it hold up this one,
+    // since Twitch closes a socket that has no subscriptions after 10 seconds.
+    this.syncInFlight = null
+    this.syncQueued = false
     this.queueSync()
   }
 
@@ -338,13 +343,15 @@ export class EventSubClient {
       this.syncQueued = true
       return
     }
-    this.syncInFlight = this.sync().finally(() => {
+    const run: Promise<void> = this.sync().finally(() => {
+      if (this.syncInFlight !== run) return
       this.syncInFlight = null
       if (this.syncQueued) {
         this.syncQueued = false
         this.queueSync()
       }
     })
+    this.syncInFlight = run
   }
 
   /** Deletes subscriptions no longer wanted and creates missing ones. */
@@ -438,6 +445,7 @@ export class EventSubClient {
         const rateLimited = error instanceof TwitchApiError && error.status === 429
         if (stale() || !rateLimited || attempt >= CREATE_RETRY_MAX) throw error
         await this.wait(error.retryAfterMs || CREATE_RETRY_FALLBACK_MS * 2 ** attempt)
+        if (stale()) throw error
       }
     }
   }

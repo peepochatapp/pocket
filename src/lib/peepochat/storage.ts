@@ -31,7 +31,11 @@ export async function getSecureItem(key: string): Promise<string | null> {
       return null
     }
   }
-  return SecureStore.getItemAsync(storageKey)
+  try {
+    return await SecureStore.getItemAsync(storageKey)
+  } catch {
+    return null
+  }
 }
 
 export async function setSecureItem(

@@ -9,7 +9,7 @@ import {
   type PropsWithChildren,
 } from 'react'
 
-import { Appearance } from 'react-native'
+import { Appearance, AppState } from 'react-native'
 
 import { chatStore } from '@/lib/chat/chat-store'
 import { applyBackup, type ParsedBackup } from '@/lib/peepochat/backup'
@@ -82,6 +82,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
   const [isHydrating, setIsHydrating] = useState(true)
   const [setupComplete, setSetupComplete] = useState(false)
   const hydrated = useRef(false)
+  const pendingSave = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -91,7 +92,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
         getJsonItem<unknown>(PEEPOCHAT_POCKET_STORAGE_KEY),
         getSecureItem(ACCESS_TOKEN_KEY),
         getJsonItem<boolean>(SETUP_COMPLETE_KEY),
-        setSecureItem(LEGACY_REFRESH_TOKEN_KEY, null),
+        setSecureItem(LEGACY_REFRESH_TOKEN_KEY, null).catch(() => {}),
       ])
       if (cancelled) return
 
@@ -122,19 +123,33 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
   // Persist after changes settle. Tokens live in secure storage, not here.
   useEffect(() => {
     if (!hydrated.current) return
-    const timer = setTimeout(() => {
+    const save = () => {
+      pendingSave.current = null
       const account = config.twitch.account
-      void setJsonItem(PEEPOCHAT_POCKET_STORAGE_KEY, {
+      setJsonItem(PEEPOCHAT_POCKET_STORAGE_KEY, {
         ...config,
         updatedAt: new Date().toISOString(),
         twitch: {
           ...config.twitch,
           account: account ? { ...account, accessToken: '' } : null,
         },
-      } satisfies AppConfig)
-    }, SAVE_DEBOUNCE_MS)
-    return () => clearTimeout(timer)
+      } satisfies AppConfig).catch(() => {})
+    }
+    pendingSave.current = save
+    const timer = setTimeout(save, SAVE_DEBOUNCE_MS)
+    return () => {
+      clearTimeout(timer)
+      if (pendingSave.current === save) pendingSave.current = null
+    }
   }, [config])
+
+  // JS timers stop in the background, so save now in case Android closes Pocket there.
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') pendingSave.current?.()
+    })
+    return () => subscription.remove()
+  }, [])
 
   // Pins the app's light/dark mode; "system" hands it back to the OS.
   const theme = config.appearance.theme

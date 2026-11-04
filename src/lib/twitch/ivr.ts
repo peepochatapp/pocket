@@ -63,7 +63,9 @@ export function fetchIvrModVip(channelLogin: string, fresh = false): Promise<Ivr
   const request = ivrGet<IvrModVip>(`modvip/${encodeURIComponent(channel)}`).then(
     (payload) => ({ mods: payload?.mods ?? [], vips: payload?.vips ?? [] })
   )
-  request.catch(() => modVipCache.delete(channel))
+  request.catch(() => {
+    if (modVipCache.get(channel)?.request === request) modVipCache.delete(channel)
+  })
   modVipCache.set(channel, { at: Date.now(), request })
   return request
 }

@@ -120,7 +120,9 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
 
   const submit = () => {
     if (!needle) return
-    const first = sections[0]?.data[0]
+    const items = sections.flatMap((section) => section.data)
+    // An exact login wins over earlier partial matches (a live one sorts first).
+    const first = items.find((item) => item.kind === 'channel' && item.channel.login === needle) ?? items[0]
     if (first?.kind === 'channel') {
       open(first.channel.login, first.channel.displayName, first.channel.profileImageUrl)
     } else {

@@ -11,7 +11,7 @@ import {
 export function useNotificationAccess() {
   const [access, setAccess] = useState<NotificationAccess | null>(null)
   const refresh = useCallback(() => {
-    void getNotificationAccess().then(setAccess)
+    void getNotificationAccess().then(setAccess, () => {})
   }, [])
   useEffect(() => {
     refresh()
