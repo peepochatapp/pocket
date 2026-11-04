@@ -37,7 +37,7 @@ import {
 import { SheetMenu } from '@/components/ui/sheet-menu'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta } from '@/hooks/chat/use-chat'
+import { useChatRole } from '@/hooks/chat/use-chat'
 import { useUserCard, type UserCardData } from '@/hooks/chat/use-user-card'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
@@ -127,7 +127,7 @@ function errorText(error: unknown, fallback: string) {
 /** Profile, sub status and moderation tools for one chatter. */
 export function UserCardSheet({ target, channelLogin, onClose, onMention }: Props) {
   const { account } = usePeepochat()
-  const meta = useChatMeta()
+  const selfRole = useChatRole(channelLogin)
   const [shown, setShown] = useState(target)
   const [page, setPage] = useState<Page>('main')
   const [status, setStatus] = useState<CardStatus | null>(null)
@@ -156,7 +156,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const access = moderationAccess({
     account,
     channelLogin,
-    self: meta.roles[channelLogin] ?? null,
+    self: selfRole,
     target: { userId, login, isModerator },
   })
   const createdAt = profile ? formatDate(profile.createdAt) : null

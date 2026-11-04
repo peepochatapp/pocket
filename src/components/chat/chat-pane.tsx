@@ -1,6 +1,6 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import * as Haptics from 'expo-haptics'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   Pressable,
   StyleSheet,
@@ -30,7 +30,7 @@ import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta, useChatRows } from '@/hooks/chat/use-chat'
+import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatAutomodRow, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
 import { subscribeToChatMessageJumps, takeChatMessageJump } from '@/lib/chat/message-jump'
@@ -44,6 +44,11 @@ import { onUserSearchRequest } from '@/lib/search/user-search'
 const PAUSE_OFFSET = 48
 // The list keeps its own scroll position when rows arrive; chat pauses instead.
 const NO_ANCHORING = { disabled: true } as const
+// The list remounts per channel. FlashList's default first draw adds two rows
+// per pass, each pass blocking before the first frame; fill the screen in one.
+const LIST_OVERRIDES = { initialDrawBatchSize: 64 }
+/** Recently viewed channels keep their list mounted (hidden) so switching back is instant. */
+const KEPT_LISTS = 3
 
 type Props = {
   channelLogin: string
@@ -55,8 +60,11 @@ function rowKey(row: ChatRow) {
 }
 
 // Rows are recycled between items of the same type, which share a layout.
+// Messages in a callout (first message, suspicious user) nest differently.
 function rowType(row: ChatRow) {
-  return row.kind === 'notice' ? `notice:${row.message.event}` : row.kind
+  if (row.kind === 'notice') return `notice:${row.message.event}`
+  if (row.kind === 'chat' && (row.suspicious || (row.message.flags.isFirst && !row.historical))) return 'chat:callout'
+  return row.kind
 }
 
 function ChatMessages({
@@ -138,6 +146,7 @@ function ChatMessages({
   // new messages; while paused, the list then doesn't re-render at all.
   const liveRowsRef = useRef(liveRows)
   const pausedRef = useRef(false)
+  const jumpingRef = useRef(false)
   useLayoutEffect(() => {
     liveRowsRef.current = liveRows
     pausedRef.current = frozenRows !== null
@@ -145,6 +154,12 @@ function ChatMessages({
 
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = event.nativeEvent.contentOffset.y
+    // Events from a fling can still arrive after jumping to the latest
+    // messages; don't let them pause chat again.
+    if (jumpingRef.current) {
+      if (offset <= 4) jumpingRef.current = false
+      return
+    }
     if (offset > PAUSE_OFFSET && !pausedRef.current) {
       pausedRef.current = true
       setFrozenRows(liveRowsRef.current)
@@ -154,11 +169,28 @@ function ChatMessages({
     }
   }, [])
 
+  const clearJump = useCallback(() => {
+    jumpingRef.current = false
+  }, [])
+
   const jumpToLatest = useCallback(() => {
+    jumpingRef.current = true
     pausedRef.current = false
     setFrozenRows(null)
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [])
+
+  // Hidden for another channel: come back at the latest messages, as a fresh list would.
+  useLayoutEffect(
+    () => () => {
+      jumpingRef.current = false
+      if (!pausedRef.current) return
+      pausedRef.current = false
+      setFrozenRows(null)
+      listRef.current?.scrollToOffset({ offset: 0, animated: false })
+    },
+    []
+  )
 
   // Jumps from search: freeze chat on the message, centre it and flash it.
   const [jumpHighlight, setJumpHighlight] = useState<{ rowId: string; requestId: number } | null>(null)
@@ -231,8 +263,12 @@ function ChatMessages({
         renderItem={renderItem}
         extraData={jumpRowId}
         onScroll={handleScroll}
-        scrollEventThrottle={32}
+        onScrollBeginDrag={clearJump}
+        // Throttled events can drop the one for jumping to the latest
+        // messages mid-fling, leaving the list drawn for the old position.
+        scrollEventThrottle={16}
         maintainVisibleContentPosition={NO_ANCHORING}
+        overrideProps={LIST_OVERRIDES}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
         contentContainerStyle={styles.listContent}
@@ -272,7 +308,7 @@ function ChatMessages({
 }
 
 function EmptyChat({ channelLogin, colors }: { channelLogin: string; colors: ThemeColors }) {
-  const meta = useChatMeta()
+  const connected = useChatConnected()
   return (
     <View style={styles.empty} pointerEvents="none">
       <View style={[styles.emptyIcon, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
@@ -280,7 +316,7 @@ function EmptyChat({ channelLogin, colors }: { channelLogin: string; colors: The
       </View>
       <Text style={[styles.emptyTitle, { color: colors.text }]}>No messages yet</Text>
       <Text style={[styles.emptyText, styles.emptyDescription, { color: colors.textSecondary }]}>
-        {meta.connected
+        {connected
           ? 'Messages will appear here once chat activity starts.'
           : `Connecting to #${channelLogin}…`}
       </Text>
@@ -289,8 +325,8 @@ function EmptyChat({ channelLogin, colors }: { channelLogin: string; colors: The
 }
 
 function ConnectionBanner({ colors }: { colors: ThemeColors }) {
-  const meta = useChatMeta()
-  if (meta.connected || !meta.hasConnected) return null
+  const reconnecting = useChatReconnecting()
+  if (!reconnecting) return null
   return (
     <Animated.View
       entering={FadeIn.duration(200)}
@@ -318,7 +354,19 @@ function useKeyboardPadding() {
 
 export function ChatPane({ channelLogin, canSend }: Props) {
   const colors = useTheme()
-  const { account, config } = usePeepochat()
+  const { account, config, channels } = usePeepochat()
+  const [recentLogins, setRecentLogins] = useState<string[]>(() => (channelLogin ? [channelLogin] : []))
+  if (channelLogin && recentLogins[0] !== channelLogin) {
+    setRecentLogins([channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(0, KEPT_LISTS))
+  }
+  // Stable order, so switching only hides and shows lists instead of moving them.
+  const keptLogins = useMemo(
+    () =>
+      [...recentLogins]
+        .sort()
+        .filter((login) => login === channelLogin || channels.some((channel) => channel.login === login)),
+    [channelLogin, channels, recentLogins]
+  )
   const canReply = canSend && config.chat.messageQuickActions.replyEnabled
   const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
   const keyboardPadding = useKeyboardPadding()
@@ -416,16 +464,19 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     <Animated.View style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}>
       <ConnectionBanner colors={colors} />
       <View style={styles.messages}>
-        <ChatMessages
-          key={channelLogin}
-          channelLogin={channelLogin}
-          colors={colors}
-          onLongPress={handleLongPress}
-          onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
-          onUserPress={setUserCard}
-          onEmotePress={setEmoteCard}
-          onReplyPress={handleReplyPress}
-        />
+        {keptLogins.map((login) => (
+          <Activity key={login} mode={login === channelLogin ? 'visible' : 'hidden'}>
+            <ChatMessages
+              channelLogin={login}
+              colors={colors}
+              onLongPress={handleLongPress}
+              onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
+              onUserPress={setUserCard}
+              onEmotePress={setEmoteCard}
+              onReplyPress={handleReplyPress}
+            />
+          </Activity>
+        ))}
         <ComposerOverlaySlot overlayRef={overlayRef} />
       </View>
       <ChatComposer

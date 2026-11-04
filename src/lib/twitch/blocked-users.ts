@@ -28,6 +28,7 @@ function normalizeLogin(login: string | null | undefined) {
 
 export function isBlockedIn(snapshot: BlockedUsersSnapshot, userId?: string | null, login?: string | null) {
   if (userId && snapshot.ids.has(userId)) return true
+  if (snapshot.logins.size === 0) return false
   const normalized = normalizeLogin(login)
   return Boolean(normalized && snapshot.logins.has(normalized))
 }

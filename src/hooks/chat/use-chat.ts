@@ -4,6 +4,7 @@ import { AppState } from 'react-native'
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
 import { chatStore, type ChatMeta, type ChatRow, type ChatStoreOptions } from '@/lib/chat/chat-store'
+import type { SelfChannelRole } from '@/lib/chat/moderation'
 import { CHAT_UPDATE_INTERVAL_MS, sevenTvPauseMs } from '@/lib/performance/performance'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
@@ -94,6 +95,28 @@ export function useChatRows(login: string): ChatRow[] {
 
 export function useChatMeta(): ChatMeta {
   return useSyncExternalStore(chatStore.subscribeMeta, chatStore.getMeta)
+}
+
+const getConnected = () => chatStore.getMeta().connected
+const getReconnecting = () => {
+  const meta = chatStore.getMeta()
+  return meta.hasConnected && !meta.connected
+}
+
+/** Whether the chat reader is connected. Only re-renders when that changes. */
+export function useChatConnected(): boolean {
+  return useSyncExternalStore(chatStore.subscribeMeta, getConnected)
+}
+
+/** True while a connection that worked before is being re-established. */
+export function useChatReconnecting(): boolean {
+  return useSyncExternalStore(chatStore.subscribeMeta, getReconnecting)
+}
+
+/** The signed-in user's role in the channel, once known. Only re-renders when it changes. */
+export function useChatRole(login: string): SelfChannelRole | null {
+  const getSnapshot = useCallback(() => chatStore.getMeta().roles[login] ?? null, [login])
+  return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }
 
 /** The channel's stream while it's live, else null. Only re-renders when that changes. */

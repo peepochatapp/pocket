@@ -25,7 +25,7 @@ import {
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta } from '@/hooks/chat/use-chat'
+import { useChatRole } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { findCommandCompletion, type ChatCommand } from '@/lib/chat/commands/definitions'
@@ -125,7 +125,6 @@ export function ChatComposer({
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const { account, config } = usePeepochat()
-  const meta = useChatMeta()
   const inputRef = useRef<TextInput>(null)
   const [draft, setDraftState] = useState(() => drafts.get(channelLogin) ?? '')
   const [selection, setSelection] = useState<Selection>(() => endOf(drafts.get(channelLogin) ?? ''))
@@ -302,7 +301,7 @@ export function ChatComposer({
   const banned = composer.block?.kind === 'ban'
   const hasText = draft.trim().length > 0
   const sendable = enabled && !banned && !commandBusy && hasText
-  const role = meta.roles[channelLogin] ?? null
+  const role = useChatRole(channelLogin)
   const canManageModes = canModerateChannel(account, {
     channelLogin,
     broadcasterId: chatStore.getRoomId(channelLogin),

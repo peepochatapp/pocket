@@ -2,6 +2,7 @@ import {
   memo,
   type ReactNode,
   useCallback,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -138,8 +139,6 @@ export function SearchScreen({
   const [userCard, setUserCard] = useState<{ target: UserCardTarget; channel: string } | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
   const inputRef = useRef<TextInput>(null)
-  const keyboardInset = useKeyboardInset(insets.bottom)
-  const keyboardVisible = useKeyboardState((state) => state.isVisible)
 
   const knownChannels = useMemo<ChatSearchChannel[]>(
     () =>
@@ -200,17 +199,20 @@ export function SearchScreen({
     [knownChannels, token, users]
   )
 
+  // Typing stays responsive while long histories are searched.
+  const searchedQuery = useDeferredValue(parsed)
+  const searchedHasQuery = isChatSearchQueryActive(searchedQuery)
   const results = useMemo(
     () =>
-      searchChatRows(channelRows, parsed, {
+      searchChatRows(channelRows, searchedQuery, {
         includeDeleted: display.deletedMessages !== 'remove',
         nicknames: display.nicknames,
         isHiddenUser: display.blocked,
       }),
-    [channelRows, display.blocked, display.deletedMessages, display.nicknames, parsed]
+    [channelRows, display.blocked, display.deletedMessages, display.nicknames, searchedQuery]
   )
 
-  const highlightPattern = useMemo(() => keywordHighlightPattern(parsed), [parsed])
+  const highlightPattern = useMemo(() => keywordHighlightPattern(searchedQuery), [searchedQuery])
   const highlight = useMemo<TextHighlight | null>(
     () =>
       highlightPattern
@@ -321,8 +323,7 @@ export function SearchScreen({
   if (!visible) return null
 
   // Only while typing; the intro already lists the filters when there's no query.
-  const showSuggestions =
-    keyboardVisible && focused && suggestions.length > 0 && (hasQuery || remainder.length > 0)
+  const showSuggestions = focused && suggestions.length > 0 && (hasQuery || remainder.length > 0)
 
   return (
     <Animated.View entering={OPEN} exiting={CLOSE} style={[styles.overlay, { backgroundColor: colors.chatBackground }]}>
@@ -334,7 +335,7 @@ export function SearchScreen({
             <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
               Search
             </Text>
-            {hasQuery ? (
+            {searchedHasQuery ? (
               <Text style={[styles.count, { color: colors.textSecondary }]} accessibilityLiveRegion="polite">
                 {results.length.toLocaleString()} {results.length === 1 ? 'result' : 'results'}
               </Text>
@@ -346,7 +347,7 @@ export function SearchScreen({
         </View>
       </View>
 
-      <Animated.View style={[styles.body, keyboardInset]}>
+      <KeyboardInsetView bottomInset={insets.bottom}>
         <View style={styles.body}>
           {results.length > 0 ? (
             <FlatList
@@ -363,7 +364,7 @@ export function SearchScreen({
             />
           ) : (
             <EmptyState
-              hasQuery={hasQuery}
+              hasQuery={searchedHasQuery}
               noChannel={scopeLogins.length === 0}
               colors={colors}
               onInsert={insertFilter}
@@ -382,7 +383,7 @@ export function SearchScreen({
             },
           ]}>
           {showSuggestions ? (
-            <SuggestionList suggestions={suggestions} colors={colors} onPick={applySuggestion} />
+            <KeyboardSuggestionList suggestions={suggestions} colors={colors} onPick={applySuggestion} />
           ) : null}
           <Pressable
             onPress={() => inputRef.current?.focus()}
@@ -439,7 +440,7 @@ export function SearchScreen({
             ) : null}
           </Pressable>
         </View>
-      </Animated.View>
+      </KeyboardInsetView>
 
       <UserCardSheet
         target={userCard?.target ?? null}
@@ -507,6 +508,18 @@ function FilterChip({
       <Icon name="close" size={13} color={colors.textSecondary} />
     </Pressable>
   )
+}
+
+// Keyboard hooks live below the screen so the hidden screen doesn't follow the keyboard.
+function KeyboardInsetView({ bottomInset, children }: { bottomInset: number; children: ReactNode }) {
+  const keyboardInset = useKeyboardInset(bottomInset)
+  return <Animated.View style={[styles.body, keyboardInset]}>{children}</Animated.View>
+}
+
+/** Only while the keyboard is up. */
+function KeyboardSuggestionList(props: Parameters<typeof SuggestionList>[0]) {
+  const keyboardVisible = useKeyboardState((state) => state.isVisible)
+  return keyboardVisible ? <SuggestionList {...props} /> : null
 }
 
 /** Floats above the keyboard, styled like the composer's command and emote lists. */

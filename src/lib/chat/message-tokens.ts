@@ -59,6 +59,8 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
   const { twitchEmotes, gifs = [], catalog, cheermotes = null, selfLogin, zeroWidth = true } = options
   const tokens: MessageToken[] = []
   const self = selfLogin?.toLowerCase() ?? null
+  // A word can only spell the login if the whole text contains it.
+  const selfInText = self ? text.toLowerCase().includes(self) : false
   let mentionsSelf = false
 
   const pushEmote = (emote: EmoteEntry) => {
@@ -99,7 +101,7 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
         continue
       }
 
-      if (self && word.replace(TRAILING_PUNCTUATION, '').toLowerCase() === self) {
+      if (selfInText && word.replace(TRAILING_PUNCTUATION, '').toLowerCase() === self) {
         mentionsSelf = true
       }
 
@@ -110,6 +112,11 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
 
       tokens.push({ kind: 'text', text: word })
     }
+  }
+
+  if (gifs.length === 0 && twitchEmotes.length === 0) {
+    pushWords(text)
+    return { tokens, mentionsSelf }
   }
 
   const spans: Span[] = [

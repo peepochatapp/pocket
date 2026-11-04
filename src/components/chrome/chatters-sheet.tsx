@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState, useSyncExternalStore } from 'react'
 import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
@@ -94,7 +94,9 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
     [allChatters, blocked]
   )
 
-  const rows = useMemo(() => buildRows(chatters, query, sort), [chatters, query, sort])
+  // Typing stays responsive while big channels filter and sort.
+  const listQuery = useDeferredValue(query)
+  const rows = useMemo(() => buildRows(chatters, listQuery, sort), [chatters, listQuery, sort])
 
   const layout = useMemo(() => {
     const offsets: number[] = []
@@ -142,7 +144,7 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
     [colors]
   )
 
-  const empty = query.trim() ? 'No chatters match that name.' : 'Chatters appear here as they talk.'
+  const empty = listQuery.trim() ? 'No chatters match that name.' : 'Chatters appear here as they talk.'
 
   return (
     <Sheet visible={login !== null} onClose={onClose} maxHeight="85%" fill>

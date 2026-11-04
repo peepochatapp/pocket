@@ -17,7 +17,7 @@ import {
 } from "@/lib/twitch/irc-line";
 import { normalizeChannelLogin } from "@/lib/twitch/twitch-channel";
 import { buildTwitchEmoteCdnUrl } from "@/lib/twitch/twitch-api";
-import { codePointRangeToUtf16Indices } from "@/lib/twitch/twitch-emote-positions";
+import { codePointRangeResolver } from "@/lib/twitch/twitch-emote-positions";
 export type TwitchChatModesPatch = Partial<{
   emoteOnly: boolean;
   subscribersOnly: boolean;
@@ -815,6 +815,19 @@ export class TwitchChatClient {
     }
     const tagged = raw.startsWith("@") ? splitTaggedLine(raw) : null;
     const rest = tagged?.rest ?? raw;
+    // Nearly every line is chat, and no other command below matches one.
+    if (isIrcPrivmsgLine(rest)) {
+      if (ircLogging) {
+        devChatLogger.debug("irc:kind", "privmsg");
+      }
+      const message = tagged ? parsePrivmsg(tagged) : null;
+      if (message) {
+        this.emit({ type: "message", message });
+      } else {
+        devChatLogger.warn("irc:parse-failed", "PRIVMSG", raw);
+      }
+      return;
+    }
     const authFailure = rest.match(AUTH_FAILED_NOTICE);
     if (authFailure) {
       this.handleAuthFailed(authFailure[1]);
@@ -880,18 +893,6 @@ export class TwitchChatClient {
         }
       } else {
         devChatLogger.warn("irc:parse-failed", "USERSTATE", raw);
-      }
-      return;
-    }
-    if (isIrcPrivmsgLine(rest)) {
-      if (ircLogging) {
-        devChatLogger.debug("irc:kind", "privmsg");
-      }
-      const message = tagged ? parsePrivmsg(tagged) : null;
-      if (message) {
-        this.emit({ type: "message", message });
-      } else {
-        devChatLogger.warn("irc:parse-failed", "PRIVMSG", raw);
       }
       return;
     }
@@ -1104,6 +1105,7 @@ function decodeGifsTagValue(raw: string): string {
 export function parseGifsTag(raw: string, text: string): TwitchChatGif[] {
   if (!raw) return [];
   const gifs: TwitchChatGif[] = [];
+  const toUtf16 = codePointRangeResolver(text);
   const pattern = /(\d+)-(\d+)\|([^|,]+)\|(https?:\/\/[^,]*)/g;
   for (const match of decodeGifsTagValue(raw).matchAll(pattern)) {
     const parsedStart = Number.parseInt(match[1]!, 10);
@@ -1113,7 +1115,7 @@ export function parseGifsTag(raw: string, text: string): TwitchChatGif[] {
     if (!id || !url || !Number.isFinite(parsedStart) || !Number.isFinite(parsedEnd)) {
       continue;
     }
-    const range = codePointRangeToUtf16Indices(text, parsedStart, parsedEnd);
+    const range = toUtf16(parsedStart, parsedEnd);
     if (!range) continue;
     gifs.push({ id, url, start: range.start, end: range.end });
   }
@@ -1468,9 +1470,11 @@ function parseBadgesTag(raw: string): TwitchBadge[] {
 function parseEmotesTag(raw: string, text: string): TwitchEmote[] {
   if (!raw) return [];
   const emotes: TwitchEmote[] = [];
+  const toUtf16 = codePointRangeResolver(text);
   for (const group of raw.split("/")) {
     const [id, positions] = group.split(":");
     if (!id || !positions) continue;
+    const imageUrl = buildTwitchEmoteCdnUrl(id);
     for (const pos of positions.split(",")) {
       const [start, end] = pos.split("-");
       const parsedStart = parseInt(start, 10);
@@ -1478,7 +1482,7 @@ function parseEmotesTag(raw: string, text: string): TwitchEmote[] {
       if (!Number.isFinite(parsedStart) || !Number.isFinite(parsedEnd)) {
         continue;
       }
-      const range = codePointRangeToUtf16Indices(text, parsedStart, parsedEnd);
+      const range = toUtf16(parsedStart, parsedEnd);
       if (!range) {
         continue;
       }
@@ -1487,7 +1491,7 @@ function parseEmotesTag(raw: string, text: string): TwitchEmote[] {
         id,
         code,
         provider: "twitch",
-        imageUrl: buildTwitchEmoteCdnUrl(id),
+        imageUrl,
         start: range.start,
         end: range.end,
       });
@@ -1512,6 +1516,7 @@ function epochMsToIso(value: string | undefined): string | null {
   return Number.isFinite(date.getTime()) ? date.toISOString() : null;
 }
 function decodeTagValue(value: string): string {
+  if (value.indexOf("\\") === -1) return value;
   return value
     .replace(/\\s/g, " ")
     .replace(/\\:/g, ";")

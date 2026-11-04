@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { Alert, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -13,7 +13,6 @@ import {
 } from '@/components/ui/popover-menu'
 import { Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import type { TwitchChannel } from '@/lib/peepochat/config'
@@ -39,15 +38,16 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const { config, updateChannel, removeChannel } = usePeepochat()
   const unreadByDefault = config.highlights.unreadIndicatorsEnabled
   const liveByDefault = config.highlights.livePushNotificationsEnabled
-  const meta = useChatMeta()
+  const hasUnread = useSyncExternalStore(chatStore.subscribeMeta, () => {
+    const activity = channel ? chatStore.getMeta().activity[channel.login] : undefined
+    return Boolean(activity?.unread || activity?.mentions)
+  })
   const [menuHeight, setMenuHeight] = useState(0)
 
   if (!channel || !anchor) return null
 
   const { login } = channel
   const name = channel.displayName || login
-  const activity = meta.activity[login]
-  const hasUnread = Boolean(activity?.unread || activity?.mentions)
   // A per-channel choice overrides the global setting until it matches it again.
   const unreadIndicators = channel.unreadIndicators ?? unreadByDefault
   const liveNotifications = channel.liveNotifications ?? liveByDefault
