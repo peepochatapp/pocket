@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useState, type ComponentType } from 'react'
-import { Alert, BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import Animated, {
-  Easing,
-  SlideInDown,
-  SlideInRight,
-  SlideOutDown,
-  SlideOutRight,
-} from 'react-native-reanimated'
+import { Alert, BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native'
+import Animated, { Easing, SlideInRight, SlideOutRight } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
-import { SIDEBAR_RAIL_WIDTH, TOP_BAR_BUTTON_SIZE, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
+import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
 import { AboutPage } from '@/components/settings/pages/about-page'
 import { AppearancePage } from '@/components/settings/pages/appearance-page'
 import { ChatPage } from '@/components/settings/pages/chat-page'
@@ -27,7 +21,9 @@ import {
   SettingsGroup,
   SettingsNavRow,
 } from '@/components/settings/settings-primitives'
-import { Icon, type IconName } from '@/components/ui/icon'
+import { ChromeButton } from '@/components/ui/chrome-button'
+import { SnackbarSlot } from '@/components/ui/snackbar'
+import { type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
@@ -56,30 +52,12 @@ const GROUPS: PageId[][] = [
   ['data', 'about'],
 ]
 
-const OPEN = SlideInDown.duration(280).easing(Easing.out(Easing.cubic))
-const CLOSE = SlideOutDown.duration(220).easing(Easing.in(Easing.cubic))
+// Same as notifications and search: their buttons sit on the right, so they come in from there.
+const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
+const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 const PUSH = SlideInRight.duration(240).easing(Easing.out(Easing.cubic))
 const POP = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 
-function HeaderButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const colors = useTheme()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.headerButton,
-        {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
-          borderColor: colors.chromeButtonBorder,
-        },
-      ]}>
-      <Icon name={icon} size={22} color={colors.text} />
-    </Pressable>
-  )
-}
 
 const AVATAR_SIZE = 96
 
@@ -188,7 +166,7 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
         <View style={styles.headerRow}>
           {current ? (
             <View style={styles.slot}>
-              <HeaderButton icon="back" label={stack.length > 1 ? 'Back' : 'Back to settings'} onPress={back} />
+              <ChromeButton icon="back" label={stack.length > 1 ? 'Back' : 'Back to settings'} onPress={back} />
             </View>
           ) : (
             <View style={styles.titleInset} />
@@ -197,7 +175,7 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
             {current ? (current.title ?? current.label) : 'Settings'}
           </Text>
           <View style={styles.slot}>
-            <HeaderButton icon="close" label="Close settings" onPress={onClose} />
+            <ChromeButton icon="close" label="Close settings" onPress={onClose} />
           </View>
         </View>
       </View>
@@ -215,6 +193,7 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
             </SettingsNavigationProvider>
           </Animated.View>
         ) : null}
+        <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
       </View>
     </Animated.View>
   )
@@ -246,14 +225,6 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 20,
     fontFamily: Fonts.bold,
-  },
-  headerButton: {
-    width: TOP_BAR_BUTTON_SIZE,
-    height: TOP_BAR_BUTTON_SIZE,
-    borderRadius: TOP_BAR_BUTTON_SIZE / 2,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   body: {
     flex: 1,

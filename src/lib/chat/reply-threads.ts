@@ -66,6 +66,19 @@ function isMember(message: TwitchChatMessage, threadId: string) {
   return reply.threadRootMessageId === threadId || reply.parentMessageId === threadId
 }
 
+/**
+ * Whether replying to `target` joins a thread that already has more in it:
+ * it's a reply itself, or something in the buffer already replied to it.
+ */
+export function hasReplyThread(rows: readonly ChatRow[], target: ReplyTarget): boolean {
+  if (target.threadId !== target.messageId) return true
+  for (const row of rows) {
+    if (row.kind !== 'chat' || row.message.id === target.messageId) continue
+    if (isMember(row.message, target.threadId)) return true
+  }
+  return false
+}
+
 /** Every buffered message in the thread. `rows` is newest first, as the store keeps it. */
 export function buildReplyThread(rows: readonly ChatRow[], seed: ReplyTarget): ReplyThread {
   const { threadId } = seed

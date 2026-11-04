@@ -1,28 +1,38 @@
+import { useCallback, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
-import type { ReplyTarget } from '@/lib/chat/reply-threads'
+import { chatStore } from '@/lib/chat/chat-store'
+import { hasReplyThread, type ReplyTarget } from '@/lib/chat/reply-threads'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 
 type Props = {
+  channelLogin: string
   reply: ReplyTarget
   onOpenThread: () => void
   onCancel: () => void
 }
 
-/** The message being replied to, above the composer. Tap it to see the thread. */
-export function ReplyCard({ reply, onOpenThread, onCancel }: Props) {
+/** The message being replied to, above the composer. If it's part of a thread, tap it to see the thread. */
+export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props) {
   const colors = useTheme()
   const nameColor = readableUsernameColor(reply.color, reply.userName, colors.chatBackground)
+  const subscribe = useCallback(
+    (listener: () => void) => chatStore.subscribeRoom(channelLogin, listener),
+    [channelLogin]
+  )
+  // A fresh reply to a lone message has no thread to show yet; one appears if someone else replies first.
+  const hasThread = useSyncExternalStore(subscribe, () => hasReplyThread(chatStore.getRows(channelLogin), reply))
 
   return (
     <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
       <Pressable
         onPress={onOpenThread}
-        accessibilityRole="button"
-        accessibilityLabel={`Replying to ${reply.displayName}. View thread`}
+        disabled={!hasThread}
+        accessibilityRole={hasThread ? 'button' : undefined}
+        accessibilityLabel={`Replying to ${reply.displayName}${hasThread ? '. View thread' : ''}`}
         style={({ pressed }) => [styles.target, pressed && { backgroundColor: colors.backgroundSelected }]}>
         <View style={styles.text}>
           <Text style={[styles.label, { color: colors.textSecondary }]} numberOfLines={1}>
@@ -31,9 +41,9 @@ export function ReplyCard({ reply, onOpenThread, onCancel }: Props) {
           <Text style={[styles.quote, { color: colors.text }]} numberOfLines={1}>
             {reply.text}
           </Text>
-          <Text style={[styles.link, { color: colors.chatLink }]}>
-            Tap to view full thread
-          </Text>
+          {hasThread ? (
+            <Text style={[styles.link, { color: colors.chatLink }]}>Tap to view full thread</Text>
+          ) : null}
         </View>
       </Pressable>
       <Pressable

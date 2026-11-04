@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   Easing,
@@ -20,8 +20,9 @@ import {
   TOP_BAR_BUTTON_SIZE,
   TOP_BAR_HEIGHT,
 } from '@/components/chrome/constants'
+import { ChromeButton } from '@/components/ui/chrome-button'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Spacing } from '@/constants/theme'
+import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { useCountBounce } from '@/hooks/use-count-bounce'
 import { useTheme } from '@/hooks/use-theme'
 import type { TwitchChannel } from '@/lib/peepochat/config'
@@ -58,33 +59,6 @@ export function formatViewers(count: number) {
   return String(count)
 }
 
-function ChromeButton({
-  label,
-  onPress,
-  children,
-}: {
-  label: string
-  onPress: () => void
-  children: ReactNode
-}) {
-  const colors = useTheme()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.iconButton,
-        {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
-          borderColor: colors.chromeButtonBorder,
-        },
-      ]}>
-      {children}
-    </Pressable>
-  )
-}
 
 /** Fades one icon out and the other in as the sidebar opens, with a quarter turn. */
 function useSwapStyles(progress: SharedValue<number>) {
@@ -269,14 +243,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconButton: {
-    width: TOP_BAR_BUTTON_SIZE,
-    height: TOP_BAR_BUTTON_SIZE,
-    borderRadius: TOP_BAR_BUTTON_SIZE / 2,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   iconLayer: {
     ...StyleSheet.absoluteFill,
     alignItems: 'center',
@@ -335,7 +301,7 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.one,
   },
   pressed: {
-    opacity: 0.6,
+    opacity: PressedOpacity.icon,
   },
   title: {
     flexShrink: 1,

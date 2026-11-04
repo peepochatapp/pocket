@@ -18,6 +18,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatMessageRow } from '@/lib/chat/chat-store'
 import { hasScope, moderationAccess, TIMEOUT_PRESETS } from '@/lib/chat/moderation'
 import { banTwitchUser, deleteTwitchChatMessage } from '@/lib/twitch/twitch-api'
+import { showSnackbar } from '@/lib/ui/snackbar'
 
 const DELETE_SCOPE = 'moderator:manage:chat_messages'
 
@@ -142,7 +143,7 @@ function MessageActionsBody({
     if (quickActions.replyEnabled) {
       items.push({ key: 'reply', label: 'Reply', icon: 'reply', onPress: () => onReply(shown) })
     }
-    items.push({ key: 'mention', label: `Mention @${name}`, icon: 'add', onPress: () => onMention(name) })
+    items.push({ key: 'mention', label: `Mention @${name}`, icon: 'mention', onPress: () => onMention(name) })
   }
   if (quickActions.copyEnabled) {
     items.push({
@@ -152,6 +153,7 @@ function MessageActionsBody({
       onPress: () => {
         onClose()
         void Clipboard.setStringAsync(message.text)
+        showSnackbar({ message: 'Message copied', icon: 'copy' })
       },
     })
   }

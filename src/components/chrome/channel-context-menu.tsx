@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/popover-menu'
 import { Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import type { TwitchChannel } from '@/lib/peepochat/config'
@@ -35,7 +36,8 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
-  const { config, updateChannel, removeChannel } = usePeepochat()
+  const { config, updateChannel } = usePeepochat()
+  const removeChannel = useRemoveChannel()
   const unreadByDefault = config.highlights.unreadIndicatorsEnabled
   const liveByDefault = config.highlights.livePushNotificationsEnabled
   const hasUnread = useSyncExternalStore(chatStore.subscribeMeta, () => {

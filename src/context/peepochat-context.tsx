@@ -53,6 +53,8 @@ type PeepochatContextValue = {
   addChannel: (channel: TwitchChannel) => void
   updateChannel: (login: string, patch: Partial<TwitchChannel>) => void
   removeChannel: (login: string) => void
+  /** Puts a removed channel back at `index`, for undo. */
+  restoreChannel: (channel: TwitchChannel, index: number, makeActive: boolean) => void
   setActiveChannel: (login: string) => void
   reorderChannels: (orderedLogins: string[]) => void
   /** Shallow-merge a patch into one settings section. */
@@ -64,6 +66,8 @@ type PeepochatContextValue = {
   restoreBackup: (backup: ParsedBackup) => void
   /** Put every setting back to its default. Channels and sign-in stay. */
   resetSettings: () => void
+  /** Puts back every setting from `previous` (sign-in and channels stay as they are), to undo a reset. */
+  restoreSettings: (previous: AppConfig) => void
   /** Forget everything on this device, including the sign-in. */
   deleteAllData: () => Promise<void>
 }
@@ -182,6 +186,10 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
+  const restoreSettings = useCallback((previous: AppConfig) => {
+    setConfig((prev) => normalizeConfig({ ...previous, twitch: prev.twitch }))
+  }, [])
+
   const completeSetup = useCallback(() => {
     setSetupComplete(true)
     void setJsonItem(SETUP_COMPLETE_KEY, true)
@@ -245,6 +253,18 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
+  const restoreChannel = useCallback((channel: TwitchChannel, index: number, makeActive: boolean) => {
+    setConfig((prev) => {
+      if (prev.twitch.channels.some((existing) => existing.login === channel.login)) return prev
+      const channels = [...prev.twitch.channels]
+      channels.splice(Math.min(Math.max(0, index), channels.length), 0, channel)
+      return withTwitch(prev, {
+        channels,
+        activeChannelLogin: makeActive || !prev.twitch.activeChannelLogin ? channel.login : prev.twitch.activeChannelLogin,
+      })
+    })
+  }, [])
+
   const setActiveChannel = useCallback((login: string) => {
     const normalized = normalizeChannelLogin(login)
     if (!normalized) return
@@ -283,11 +303,13 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       addChannel,
       updateChannel,
       removeChannel,
+      restoreChannel,
       setActiveChannel,
       reorderChannels,
       updateSettings,
       restoreBackup,
       resetSettings,
+      restoreSettings,
       deleteAllData,
     }),
     [
@@ -299,11 +321,13 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       addChannel,
       updateChannel,
       removeChannel,
+      restoreChannel,
       setActiveChannel,
       reorderChannels,
       updateSettings,
       restoreBackup,
       resetSettings,
+      restoreSettings,
       deleteAllData,
     ]
   )

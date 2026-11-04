@@ -26,7 +26,7 @@ import {
 } from '@/components/chat/composer-suggestions'
 import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatRole } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
@@ -447,6 +447,7 @@ export function ChatComposer({
       <Collapse open={reply !== null} spacing={Spacing.two}>
         {reply ? (
           <ReplyCard
+            channelLogin={channelLogin}
             reply={reply}
             onOpenThread={() => onOpenThread(reply)}
             onCancel={onCancelReply}
@@ -488,7 +489,7 @@ export function ChatComposer({
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Chat modes"
-              style={({ pressed }) => [styles.inputButton, styles.modesButton, pressed && { opacity: 0.6 }]}>
+              style={({ pressed }) => [styles.inputButton, styles.modesButton, pressed && { opacity: PressedOpacity.icon }]}>
               <Icon name="chatModes" size={20} color={colors.textSecondary} />
             </Pressable>
           ) : null}
@@ -498,7 +499,7 @@ export function ChatComposer({
             hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Emotes"
-            style={({ pressed }) => [styles.inputButton, pressed && { opacity: 0.6 }]}>
+            style={({ pressed }) => [styles.inputButton, pressed && { opacity: PressedOpacity.icon }]}>
             <Icon name="emoji" size={22} color={colors.textSecondary} />
           </Pressable>
         </View>
@@ -550,7 +551,7 @@ function SendButton({ sendable, busy, onPress }: { sendable: boolean; busy: bool
               borderColor: colors.shine,
               experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
               backgroundColor: colors.shineBase,
-              opacity: !sendable && !busy ? 0.55 : pressed ? 0.85 : 1,
+              opacity: !sendable && !busy ? 0.55 : pressed ? PressedOpacity.filled : 1,
             },
             scaleStyle,
           ]}>

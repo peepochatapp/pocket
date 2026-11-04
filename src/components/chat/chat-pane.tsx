@@ -24,6 +24,9 @@ import {
 import { useChatDisplay } from '@/components/chat/chat-display'
 import { AutomodSheet } from '@/components/chat/automod-sheet'
 import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
+import { useChromeActions } from '@/components/chrome/chrome-actions'
+import { EmptyState } from '@/components/ui/empty-state'
+import { SnackbarSlot } from '@/components/ui/snackbar'
 import { ChatRowView, JUMP_HIGHLIGHT_MS, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsSheet } from '@/components/chat/message-actions-sheet'
@@ -54,6 +57,8 @@ const KEPT_LISTS = 3
 const SMOOTH_JUMP_SCREENS = 1.5
 /** Give up on the smooth scroll and jump if it hasn't arrived by now. */
 const SMOOTH_JUMP_TIMEOUT_MS = 800
+const PAUSED_PILL_HEIGHT = 34
+const PAUSED_PILL_BOTTOM = Spacing.three - 4
 
 type Props = {
   channelLogin: string
@@ -344,7 +349,12 @@ function ChatMessages({
         indicatorStyle="white"
       />
 
-      {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} colors={colors} /> : null}
+      {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} /> : null}
+
+      {/* Above the composer, and above the paused pill while it shows. */}
+      <SnackbarSlot
+        bottom={frozenRows && !catchingUp ? PAUSED_PILL_BOTTOM + PAUSED_PILL_HEIGHT + Spacing.two : Spacing.two}
+      />
 
       {frozenRows && !catchingUp ? (
         <Animated.View
@@ -358,9 +368,8 @@ function ChatMessages({
             style={({ pressed }) => [
               styles.pausedPill,
               {
-                backgroundColor: colors.backgroundElement,
+                backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
                 borderColor: colors.chromeButtonBorder,
-                opacity: pressed ? 0.85 : 1,
               },
             ]}>
             <Icon name="down" size={15} color={colors.text} />
@@ -376,20 +385,28 @@ function ChatMessages({
   )
 }
 
-function EmptyChat({ channelLogin, colors }: { channelLogin: string; colors: ThemeColors }) {
+function EmptyChat({ channelLogin }: { channelLogin: string }) {
   const connected = useChatConnected()
   return (
-    <View style={styles.empty} pointerEvents="none">
-      <View style={[styles.emptyIcon, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
-        <Icon name="chat" size={20} color={colors.textSecondary} />
-      </View>
-      <Text style={[styles.emptyTitle, { color: colors.text }]}>No messages yet</Text>
-      <Text style={[styles.emptyText, styles.emptyDescription, { color: colors.textSecondary }]}>
-        {connected
-          ? 'Messages will appear here once chat activity starts.'
-          : `Connecting to #${channelLogin}…`}
-      </Text>
-    </View>
+    <EmptyState
+      icon="chat"
+      title="No messages yet"
+      message={connected ? 'Messages will appear here once chat activity starts.' : `Connecting to #${channelLogin}…`}
+      style={StyleSheet.absoluteFill}
+    />
+  )
+}
+
+/** Before any channel is added: say how, and offer to do it. */
+function NoChannels() {
+  const chrome = useChromeActions()
+  return (
+    <EmptyState
+      icon="chat"
+      title="No channels yet"
+      message="Add a Twitch channel to start chatting. You can add more from the sidebar later."
+      action={chrome ? { label: 'Add channel', icon: 'add', onPress: chrome.openAddChannel } : undefined}
+    />
   )
 }
 
@@ -439,6 +456,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const canReply = canSend && config.chat.messageQuickActions.replyEnabled
   const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
   const keyboardPadding = useKeyboardPadding()
+  const insets = useSafeAreaInsets()
   const composerRef = useRef<ChatComposerHandle>(null)
   const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
@@ -524,11 +542,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
 
   if (!channelLogin) {
     return (
-      <View style={[styles.root, styles.noChannel, { backgroundColor: colors.chatBackground }]}>
-        <Text style={[styles.noChannelTitle, { color: colors.text }]}>No channels yet</Text>
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-          Open the sidebar and tap + to add a Twitch channel.
-        </Text>
+      <View style={[styles.root, { backgroundColor: colors.chatBackground }]}>
+        <NoChannels />
+        <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
       </View>
     )
   }
@@ -615,50 +631,11 @@ const styles = StyleSheet.create({
   listContent: {
     paddingVertical: Spacing.two,
   },
-  empty: {
-    ...StyleSheet.absoluteFill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.four,
-  },
-  emptyIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.two,
-  },
-  emptyTitle: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontFamily: Fonts.medium,
-  },
-  emptyDescription: {
-    maxWidth: 280,
-  },
-  emptyText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: Fonts.regular,
-    textAlign: 'center',
-  },
-  noChannel: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    padding: Spacing.four,
-  },
-  noChannelTitle: {
-    fontSize: 18,
-    fontFamily: Fonts.bold,
-  },
   pausedWrap: {
     position: 'absolute',
     left: 0,
     right: 0,
-    bottom: Spacing.three - 4,
+    bottom: PAUSED_PILL_BOTTOM,
     alignItems: 'center',
   },
   pausedPill: {
@@ -666,8 +643,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: Spacing.three - 2,
-    height: 34,
-    borderRadius: 17,
+    height: PAUSED_PILL_HEIGHT,
+    borderRadius: PAUSED_PILL_HEIGHT / 2,
     borderWidth: 1,
     boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
   },

@@ -29,9 +29,12 @@ import { UserCardSheet } from '@/components/cards/user-card-sheet'
 import { formatTimestamp, useChatDisplay } from '@/components/chat/chat-display'
 import { badgeList, highlightText, renderInline, type TextHighlight } from '@/components/chat/chat-message-row'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
-import { SIDEBAR_RAIL_WIDTH, TOP_BAR_BUTTON_SIZE, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
-import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
+import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
+import { ChromeButton } from '@/components/ui/chrome-button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { SnackbarSlot } from '@/components/ui/snackbar'
+import { Icon } from '@/components/ui/icon'
+import { Fonts, PressedOpacity, Radius, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatRow } from '@/lib/chat/chat-store'
@@ -342,7 +345,7 @@ export function SearchScreen({
             ) : null}
           </View>
           <View style={styles.slot}>
-            <HeaderButton icon="close" label="Close search" onPress={onClose} />
+            <ChromeButton icon="close" label="Close search" onPress={onClose} />
           </View>
         </View>
       </View>
@@ -363,13 +366,14 @@ export function SearchScreen({
               indicatorStyle="white"
             />
           ) : (
-            <EmptyState
+            <SearchEmpty
               hasQuery={searchedHasQuery}
               noChannel={scopeLogins.length === 0}
               colors={colors}
               onInsert={insertFilter}
             />
           )}
+          <SnackbarSlot bottom={Spacing.two} />
         </View>
 
         {/* Laid out like the chat composer: suggestions stack above the field. */}
@@ -434,7 +438,7 @@ export function SearchScreen({
                 hitSlop={6}
                 accessibilityRole="button"
                 accessibilityLabel="Clear search"
-                style={({ pressed }) => [styles.clear, pressed && { opacity: 0.6 }]}>
+                style={({ pressed }) => [styles.clear, pressed && { opacity: PressedOpacity.icon }]}>
                 <Icon name="close" size={18} color={colors.textSecondary} />
               </Pressable>
             ) : null}
@@ -456,25 +460,6 @@ function resultKey(result: ChatSearchResult) {
   return `${result.channel}:${result.row.id}`
 }
 
-function HeaderButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const colors = useTheme()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.headerButton,
-        {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
-          borderColor: colors.chromeButtonBorder,
-        },
-      ]}>
-      <Icon name={icon} size={22} color={colors.text} />
-    </Pressable>
-  )
-}
 
 /** A committed filter inside the field. Tap to remove it. */
 function FilterChip({
@@ -705,7 +690,7 @@ const SearchResultRow = memo(function SearchResultRow({
   )
 })
 
-function EmptyState({
+function SearchEmpty({
   hasQuery,
   noChannel,
   colors,
@@ -717,16 +702,7 @@ function EmptyState({
   onInsert: (insert: string) => void
 }) {
   if (hasQuery) {
-    return (
-      <View style={styles.empty}>
-        <View style={[styles.emptyIcon, { backgroundColor: colors.backgroundElement }]}>
-          <Icon name="search" size={20} color={colors.textSecondary} />
-        </View>
-        <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-          {noChannel ? 'No channel matches that in: filter.' : 'No messages found.'}
-        </Text>
-      </View>
-    )
+    return <EmptyState icon="search" message={noChannel ? 'No channel matches that in: filter.' : 'No messages found.'} />
   }
 
   return (
@@ -778,14 +754,6 @@ const styles = StyleSheet.create({
   },
   slot: {
     width: SIDEBAR_RAIL_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerButton: {
-    width: TOP_BAR_BUTTON_SIZE,
-    height: TOP_BAR_BUTTON_SIZE,
-    borderRadius: TOP_BAR_BUTTON_SIZE / 2,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -918,20 +886,6 @@ const styles = StyleSheet.create({
   },
   struck: {
     textDecorationLine: 'line-through',
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.three - 4,
-    padding: Spacing.four,
-  },
-  emptyIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   emptyText: {
     fontSize: 14,
