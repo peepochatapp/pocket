@@ -1,6 +1,3 @@
-import { useCallback, useEffect, useState } from 'react'
-import { AppState } from 'react-native'
-
 import { BackgroundConnection } from '../../../../modules/background-connection'
 import {
   SettingsButtonRow,
@@ -11,32 +8,8 @@ import {
 } from '@/components/settings/settings-primitives'
 import { Icon } from '@/components/ui/icon'
 import { usePeepochat } from '@/context/peepochat-context'
-import {
-  getNotificationAccess,
-  requestNotificationAccess,
-  type NotificationAccess,
-} from '@/hooks/chat/use-background-connection'
+import { useNotificationAccess } from '@/hooks/chat/use-notification-access'
 import { useTheme } from '@/hooks/use-theme'
-
-/** Android's notification access, rechecked on coming back from system settings. */
-function useNotificationAccess() {
-  const [access, setAccess] = useState<NotificationAccess | null>(null)
-  const refresh = useCallback(() => {
-    void getNotificationAccess().then(setAccess)
-  }, [])
-  useEffect(() => {
-    refresh()
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') refresh()
-    })
-    return () => subscription.remove()
-  }, [refresh])
-  const request = useCallback(async () => {
-    const next = await requestNotificationAccess()
-    setAccess(next)
-  }, [])
-  return [access, request] as const
-}
 
 export function NotificationsPage() {
   const colors = useTheme()

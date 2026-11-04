@@ -68,8 +68,10 @@ export async function requestNotificationPermission(force = false): Promise<bool
  * time Pocket comes back to the foreground.
  */
 export function useBackgroundConnection() {
-  const { account, channels, config } = usePeepochat()
-  const enabled = config.performance.stayConnectedInBackground && Boolean(account?.accessToken)
+  const { account, channels, config, setupComplete } = usePeepochat()
+  // Waits for onboarding, which asks about notifications itself.
+  const enabled =
+    config.performance.stayConnectedInBackground && Boolean(account?.accessToken) && setupComplete
   const askForNotifications = config.highlights.systemNotificationsEnabled
   const channelCount = channels.length
   const [appState, setAppState] = useState<AppStateStatus>(AppState.currentState)
