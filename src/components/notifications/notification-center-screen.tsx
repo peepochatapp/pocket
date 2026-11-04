@@ -11,10 +11,13 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
-import { SIDEBAR_RAIL_WIDTH, TOP_BAR_BUTTON_SIZE, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
+import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
 import { AVATAR_SIZE, SwipeableNotificationRow } from '@/components/notifications/swipeable-notification-row'
+import { ChromeButton } from '@/components/ui/chrome-button'
+import { EmptyState } from '@/components/ui/empty-state'
+import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import { USERNAME_MENTION_RULE_ID } from '@/lib/chat/chat-events'
@@ -22,10 +25,12 @@ import {
   formatLiveNotificationText,
   notificationCenter,
   useNotificationCenter,
+  type NotificationTab,
   type LiveNotification,
   type PingNotification,
 } from '@/lib/notifications/notification-center'
 import { getUserAvatar, useUserAvatars } from '@/lib/twitch/user-avatars'
+import { showUndoSnackbar } from '@/lib/ui/snackbar'
 
 const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
 const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
@@ -34,6 +39,7 @@ const BUTTON_OUT = FadeOut.duration(120)
 const ROW_LAYOUT = LinearTransition.duration(200)
 /** Room under the last row so the floating buttons don't cover it. */
 const FLOATING_CLEARANCE = 80
+const FLOATING_BUTTON_HEIGHT = 48
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -84,25 +90,6 @@ function useNow(intervalMs: number) {
   return now
 }
 
-function HeaderButton({ icon, label, onPress }: { icon: IconName; label: string; onPress: () => void }) {
-  const colors = useTheme()
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      hitSlop={8}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.headerButton,
-        {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
-          borderColor: colors.chromeButtonBorder,
-        },
-      ]}>
-      <Icon name={icon} size={22} color={colors.text} />
-    </Pressable>
-  )
-}
 
 type Tab = 'pings' | 'live'
 
@@ -270,7 +257,7 @@ const PingRow = memo(function PingRow({
       onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
       onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
       onToggleRead={() => (unread ? notificationCenter.markRead('pings', id) : notificationCenter.markUnread('pings', id))}
-      onRemove={() => notificationCenter.dismiss('pings', id)}>
+      onRemove={() => removeWithUndo('pings', [id])}>
       <NotificationContent
         name={notification.displayName}
         time={formatRelativeTime(notification.receivedAt, now)}
@@ -324,7 +311,7 @@ const LiveRow = memo(function LiveRow({
       onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
       onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
       onToggleRead={() => (unread ? notificationCenter.markRead('live', id) : notificationCenter.markUnread('live', id))}
-      onRemove={() => notificationCenter.dismiss('live', id)}>
+      onRemove={() => removeWithUndo('live', [id])}>
       <NotificationContent
         name={channelLabel}
         time={formatRelativeTime(notification.wentLiveAt, now)}>
@@ -336,16 +323,12 @@ const LiveRow = memo(function LiveRow({
   )
 })
 
-function EmptyState({ message }: { message: string }) {
-  const colors = useTheme()
-  return (
-    <View style={styles.empty}>
-      <View style={[styles.emptyIcon, { backgroundColor: colors.backgroundElement }]}>
-        <Icon name="bell" size={20} color={colors.textSecondary} />
-      </View>
-      <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{message}</Text>
-    </View>
-  )
+/** Deletes notifications and offers to put them back. */
+function removeWithUndo(tab: NotificationTab, ids: string[]) {
+  const removed = notificationCenter.dismissMany(tab, ids)
+  if (removed.length === 0) return
+  const message = removed.length === 1 ? 'Notification deleted' : `${removed.length} notifications deleted`
+  showUndoSnackbar(message, () => notificationCenter.restore(tab, removed), 'delete')
 }
 
 function countLabel(count: number) {
@@ -425,7 +408,7 @@ export function NotificationCenterScreen({
           {selecting ? (
             <>
               <View style={styles.slot}>
-                <HeaderButton icon="close" label="Stop selecting" onPress={exitSelection} />
+                <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
               </View>
               <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityLiveRegion="polite">
                 {selected.size} selected
@@ -448,7 +431,7 @@ export function NotificationCenterScreen({
                 Notifications
               </Text>
               <View style={styles.slot}>
-                <HeaderButton icon="close" label="Close notifications" onPress={onClose} />
+                <ChromeButton icon="close" label="Close notifications" onPress={onClose} />
               </View>
             </>
           )}
@@ -561,7 +544,7 @@ function NotificationBody({
             peek={item.id === peekId}
           />
         )}
-        ListEmptyComponent={<EmptyState message="No live notifications yet." />}
+        ListEmptyComponent={<EmptyState icon="live" message="No live notifications yet." />}
         contentContainerStyle={liveNotifications.length === 0 ? styles.emptyContainer : listPadding}
         style={styles.list}
       />
@@ -583,7 +566,7 @@ function NotificationBody({
             peek={item.id === peekId}
           />
         )}
-        ListEmptyComponent={<EmptyState message="No ping notifications yet." />}
+        ListEmptyComponent={<EmptyState icon="bell" message="No ping notifications yet." />}
         contentContainerStyle={pingNotifications.length === 0 ? styles.emptyContainer : listPadding}
         style={styles.list}
       />
@@ -594,6 +577,9 @@ function NotificationBody({
   return (
     <View style={styles.body}>
       {list}
+
+      {/* Always above the floating buttons' row, so it doesn't jump when they come and go. */}
+      <SnackbarSlot bottom={bottomInset + Spacing.three + FLOATING_BUTTON_HEIGHT + Spacing.two} />
 
       <View pointerEvents="box-none" style={[styles.floating, { bottom: bottomInset + Spacing.three }]}>
         {selecting ? (
@@ -613,7 +599,7 @@ function NotificationBody({
               label="Delete"
               tone="destructive"
               onPress={() => {
-                notificationCenter.dismissMany(tab, ids)
+                removeWithUndo(tab, ids)
                 onSelectionChange(null)
               }}
             />
@@ -655,14 +641,6 @@ const styles = StyleSheet.create({
   },
   slot: {
     width: SIDEBAR_RAIL_WIDTH,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headerButton: {
-    width: TOP_BAR_BUTTON_SIZE,
-    height: TOP_BAR_BUTTON_SIZE,
-    borderRadius: TOP_BAR_BUTTON_SIZE / 2,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -716,7 +694,7 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   floatingButton: {
-    height: 48,
+    height: FLOATING_BUTTON_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
@@ -729,7 +707,7 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   pressed: {
-    opacity: 0.8,
+    opacity: PressedOpacity.filled,
   },
   floatingButtonText: {
     fontSize: 15,
@@ -740,25 +718,6 @@ const styles = StyleSheet.create({
   },
   emptyContainer: {
     flexGrow: 1,
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: Spacing.five,
-    gap: Spacing.three - 4,
-  },
-  emptyIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: Fonts.regular,
-    textAlign: 'center',
   },
   rowTitleLine: {
     flexDirection: 'row',

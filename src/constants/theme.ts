@@ -39,6 +39,8 @@ export const Colors = {
     live: '#EB0400',
     ping: '#F23F43',
     overlay: 'rgba(20, 8, 22, 0.35)',
+    /** Dims what's behind a sheet. Tinted to the palette, like `overlay`, but stronger. */
+    sheetBackdrop: 'rgba(20, 8, 22, 0.42)',
     card: '#FFFFFF',
     cardBorder: '#EDE1ED',
     /** Footer tray that holds a sheet's actions, set apart from its info. */
@@ -78,6 +80,7 @@ export const Colors = {
     live: '#EB0400',
     ping: '#F23F43',
     overlay: 'rgba(0, 0, 0, 0.35)',
+    sheetBackdrop: 'rgba(0, 0, 0, 0.55)',
     card: '#1D181F',
     cardBorder: '#2A252C',
     tray: '#151016',
@@ -104,6 +107,15 @@ export const Radius = {
   md: 10,
   lg: 14,
   xl: 22,
+} as const
+
+/**
+ * Press feedback. Neutral surfaces darken to `backgroundSelected` instead;
+ * these are for coloured buttons (`filled`) and bare icons with no surface (`icon`).
+ */
+export const PressedOpacity = {
+  filled: 0.85,
+  icon: 0.6,
 } as const
 
 export const ChatMetrics = {

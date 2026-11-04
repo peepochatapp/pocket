@@ -3,6 +3,7 @@ import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-na
 
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
 import { useChatDisplay } from '@/components/chat/chat-display'
+import { EmptyState } from '@/components/ui/empty-state'
 import { Icon } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
@@ -187,10 +188,7 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
       </View>
 
       {rows.length === 0 ? (
-        <View style={styles.empty}>
-          <Icon name="users" size={22} color={colors.textSecondary} />
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{empty}</Text>
-        </View>
+        <EmptyState icon="users" message={empty} />
       ) : (
         <SheetScrollable>
           <FlatList
@@ -287,17 +285,5 @@ const styles = StyleSheet.create({
     lineHeight: ROW_HEIGHT,
     fontSize: 15,
     fontFamily: Fonts.medium,
-  },
-  empty: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    padding: Spacing.four,
-  },
-  emptyText: {
-    fontSize: 14,
-    fontFamily: Fonts.regular,
-    textAlign: 'center',
   },
 })

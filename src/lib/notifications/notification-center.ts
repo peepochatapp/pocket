@@ -280,15 +280,36 @@ export function markChannelNotificationsRead(login: string) {
 
 // ---------- removing ----------
 
-function remove(tab: Tab, shouldRemove: (entry: { id: string }) => boolean) {
-  const items = state[tab] as { id: string }[]
+type Entry = PingNotification | LiveNotification
+
+/** Returns what was removed, so it can be put back. */
+function remove(tab: Tab, shouldRemove: (entry: { id: string }) => boolean): Entry[] {
+  const items = state[tab] as Entry[]
   const removed = items.filter(shouldRemove)
-  if (removed.length === 0) return
+  if (removed.length === 0) return removed
   // Removed pings are remembered, so chat history doesn't bring them back.
   const forgotten = tab === 'pings' ? removed.map((entry) => entry.id) : []
   commit({
     [tab]: items.filter((entry) => !shouldRemove(entry)),
     ...(forgotten.length > 0 ? { dismissedPingIds: rememberDismissed(state.dismissedPingIds, forgotten) } : null),
+  })
+  return removed
+}
+
+function entryTime(entry: Entry) {
+  return Date.parse('receivedAt' in entry ? entry.receivedAt : entry.wentLiveAt)
+}
+
+/** Puts removed notifications back where they were, for undo. */
+function restore(tab: Tab, entries: Entry[]) {
+  const items = state[tab] as Entry[]
+  const present = new Set(items.map((entry) => entry.id))
+  const back = entries.filter((entry) => !present.has(entry.id))
+  if (back.length === 0) return
+  const ids = new Set(back.map((entry) => entry.id))
+  commit({
+    [tab]: cap([...items, ...back].sort((left, right) => entryTime(right) - entryTime(left))),
+    ...(tab === 'pings' ? { dismissedPingIds: state.dismissedPingIds.filter((id) => !ids.has(id)) } : null),
   })
 }
 
@@ -296,7 +317,7 @@ const dismiss = (tab: Tab, id: string) => remove(tab, (entry) => entry.id === id
 const dismissAll = (tab: Tab) => remove(tab, () => true)
 const dismissMany = (tab: Tab, ids: Iterable<string>) => {
   const set = new Set(ids)
-  remove(tab, (entry) => set.has(entry.id))
+  return remove(tab, (entry) => set.has(entry.id))
 }
 const setManyRead = (tab: Tab, ids: Iterable<string>, read: boolean) => {
   const set = new Set(ids)
@@ -312,6 +333,7 @@ export const notificationCenter = {
   dismiss,
   dismissMany,
   dismissAll,
+  restore,
   markChannelRead: markChannelNotificationsRead,
 }
 

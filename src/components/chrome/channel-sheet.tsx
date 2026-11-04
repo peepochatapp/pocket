@@ -11,6 +11,7 @@ import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import type { TwitchChannel } from '@/lib/peepochat/config'
@@ -50,7 +51,8 @@ type Props = {
 /** Actions for a single channel: chatters, search, emotes, links and removal. */
 export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const colors = useTheme()
-  const { removeChannel, config } = usePeepochat()
+  const { config } = usePeepochat()
+  const removeChannel = useRemoveChannel()
   const [shown, setShown] = useState(channel)
   const liveStream = useLiveStream(shown?.login)
   const live = config.highlights.liveIndicatorsEnabled ? liveStream : null

@@ -117,6 +117,8 @@ const RailItem = memo(function RailItem({
   // Items are absolutely positioned; `top` is this icon's offset in the list.
   const top = useSharedValue(index * CHANNEL_STRIDE)
   const lifted = useSharedValue(0)
+  /** Finger down on the icon, before it's a tap or a drag. */
+  const pressed = useSharedValue(0)
   const startSlot = useSharedValue(index)
   // Set only when this tile won the drag. dragLogin is shared, so a second
   // long press must not take over (or skip) the first tile's cleanup.
@@ -190,16 +192,22 @@ const RailItem = memo(function RailItem({
 
     const tap = Gesture.Tap()
       .maxDuration(260)
+      .onBegin(() => {
+        pressed.set(withTiming(1, { duration: 90 }))
+      })
       .onEnd((_event, success) => {
         if (success) scheduleOnRN(onSelect, login)
       })
+      .onFinalize(() => {
+        pressed.set(withSpring(0, SPRING))
+      })
 
     return Gesture.Exclusive(pan, tap)
-  }, [count, dragLogin, dragging, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, slots, startSlot, top])
+  }, [count, dragLogin, dragging, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, pressed, slots, startSlot, top])
 
   const itemStyle = useAnimatedStyle(() => ({
     zIndex: dragLogin.get() === login ? 10 : 0,
-    transform: [{ translateY: top.get() }, { scale: 1 + lifted.get() * 0.1 }],
+    transform: [{ translateY: top.get() }, { scale: 1 + lifted.get() * 0.1 - pressed.get() * 0.06 }],
   }))
 
   // CSS transitions, not shared values: React owns the resting style, so a

@@ -9,7 +9,7 @@ import {
   settingsStyles,
 } from '@/components/settings/settings-primitives'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Spacing } from '@/constants/theme'
+import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import {
@@ -86,7 +86,7 @@ function NicknameRow({
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={`Remove nickname ${entry.nickname}`}
-          style={settingsStyles.iconButton}>
+          style={({ pressed }) => [settingsStyles.iconButton, pressed && { opacity: PressedOpacity.icon }]}>
           <Icon name="delete" size={18} color={colors.textSecondary} />
         </Pressable>
       </View>
@@ -169,7 +169,12 @@ export function NicknamesPage() {
                 onPress={add}
                 disabled={!canAdd}
                 accessibilityRole="button"
-                style={[settingsStyles.smallButton, { backgroundColor: colors.primary }, !canAdd && styles.muted]}>
+                style={({ pressed }) => [
+                  settingsStyles.smallButton,
+                  { backgroundColor: colors.primary },
+                  pressed && { opacity: PressedOpacity.filled },
+                  !canAdd && styles.muted,
+                ]}>
                 <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>Add</Text>
               </Pressable>
             </View>

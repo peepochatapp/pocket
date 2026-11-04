@@ -24,6 +24,7 @@ import { AddChannelModal } from '@/components/chrome/add-channel-modal'
 import { ChannelContextMenu, type MenuAnchor } from '@/components/chrome/channel-context-menu'
 import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
+import { ChromeActionsProvider, type ChromeActions } from '@/components/chrome/chrome-actions'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
 import { TopBar } from '@/components/chrome/top-bar'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
@@ -230,6 +231,8 @@ export function AppChrome({ children }: PropsWithChildren) {
   const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
+  const openAddChannel = useCallback(() => setAddOpen(true), [])
+  const chromeActions = useMemo<ChromeActions>(() => ({ openAddChannel }), [openAddChannel])
 
   // Global from the top bar; scoped to one channel from its menu.
   const openSearch = useCallback((channel: string | null) => {
@@ -310,7 +313,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         <Animated.View style={[styles.rail, railStyle]}>
           <ChannelRail
             onSelectChannel={closeSidebar}
-            onAddChannel={() => setAddOpen(true)}
+            onAddChannel={openAddChannel}
             onChannelOptions={handleOptions}
           />
         </Animated.View>
@@ -323,7 +326,7 @@ export function AppChrome({ children }: PropsWithChildren) {
               shellStyle,
             ]}>
             <BlurTargetView ref={blurTarget} style={styles.content}>
-              {children}
+              <ChromeActionsProvider value={chromeActions}>{children}</ChromeActionsProvider>
             </BlurTargetView>
 
             {overlayMounted ? (

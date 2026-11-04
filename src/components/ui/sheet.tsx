@@ -573,7 +573,8 @@ function SheetPanel({
       navigationBarTranslucent
       onRequestClose={onClose}>
       <GestureHandlerRootView style={styles.root} onLayout={handleRootLayout}>
-        <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]}>
+        <Animated.View
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetBackdrop }, backdropStyle]}>
           <Pressable
             style={StyleSheet.absoluteFill}
             onPress={onClose}
@@ -719,9 +720,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
     justifyContent: 'flex-end',
-  },
-  backdrop: {
-    backgroundColor: 'rgba(0,0,0,0.55)',
   },
   panel: {
     transformOrigin: 'bottom',

@@ -13,6 +13,7 @@ import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import { backupFileName, createBackup, parseBackup, type ParsedBackup } from '@/lib/peepochat/backup'
+import { showSnackbar, showUndoSnackbar } from '@/lib/ui/snackbar'
 
 const INCLUDED = [
   {
@@ -57,7 +58,7 @@ function describeBackup(backup: ParsedBackup) {
 
 export function DataPage() {
   const colors = useTheme()
-  const { config, account, restoreBackup, resetSettings, deleteAllData } = usePeepochat()
+  const { config, account, restoreBackup, resetSettings, restoreSettings, deleteAllData } = usePeepochat()
   const [busy, setBusy] = useState<Busy>(null)
 
   const run = async (kind: Exclude<Busy, null>, task: () => Promise<void>) => {
@@ -79,7 +80,7 @@ export function DataPage() {
       const directory = await Directory.pickDirectoryAsync()
       const file = directory.createFile(backupFileName(), 'application/json')
       file.write(createBackup(config))
-      Alert.alert('Backup saved', `Saved as ${file.name ?? backupFileName()}.`)
+      showSnackbar({ message: `Backup saved as ${file.name ?? backupFileName()}`, icon: 'save' })
     })
 
   const share = () =>
@@ -109,7 +110,14 @@ export function DataPage() {
         `${describeBackup(backup)}\n\nYour current channels and settings will be replaced.${differentAccount}`,
         [
           { text: 'Cancel', style: 'cancel' },
-          { text: 'Restore', style: 'destructive', onPress: () => restoreBackup(backup) },
+          {
+            text: 'Restore',
+            style: 'destructive',
+            onPress: () => {
+              restoreBackup(backup)
+              showSnackbar({ message: 'Backup restored', icon: 'restore' })
+            },
+          },
         ]
       )
     })
@@ -117,7 +125,15 @@ export function DataPage() {
   const confirmReset = () =>
     Alert.alert('Reset all settings?', 'Every setting goes back to its default. Your channels and sign-in stay.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Reset', style: 'destructive', onPress: resetSettings },
+      {
+        text: 'Reset',
+        style: 'destructive',
+        onPress: () => {
+          const before = config
+          resetSettings()
+          showUndoSnackbar('Settings reset to defaults', () => restoreSettings(before), 'reset')
+        },
+      },
     ])
 
   const confirmDelete = () =>

@@ -10,7 +10,7 @@ import {
   settingsStyles,
 } from '@/components/settings/settings-primitives'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Spacing } from '@/constants/theme'
+import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
 import { createPingRuleId, type PingRule } from '@/lib/peepochat/config'
@@ -71,7 +71,11 @@ function PingRuleRow({
           accessibilityRole="switch"
           accessibilityState={{ checked: rule.notify }}
           accessibilityLabel={`Notify when ${rule.pattern} matches`}
-          style={[settingsStyles.iconButton, rule.notify && { backgroundColor: colors.backgroundSelected }]}>
+          style={({ pressed }) => [
+            settingsStyles.iconButton,
+            rule.notify && { backgroundColor: colors.backgroundSelected },
+            pressed && { opacity: PressedOpacity.icon },
+          ]}>
           <Icon name={rule.notify ? 'bellBadge' : 'bell'} size={18} color={rule.notify ? colors.text : colors.textSecondary} />
         </Pressable>
         <Pressable
@@ -79,7 +83,7 @@ function PingRuleRow({
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={`Remove ping ${rule.pattern}`}
-          style={settingsStyles.iconButton}>
+          style={({ pressed }) => [settingsStyles.iconButton, pressed && { opacity: PressedOpacity.icon }]}>
           <Icon name="delete" size={18} color={colors.textSecondary} />
         </Pressable>
       </View>
@@ -153,9 +157,10 @@ export function PingsPage() {
               onPress={addRule}
               disabled={!newPattern.trim()}
               accessibilityRole="button"
-              style={[
+              style={({ pressed }) => [
                 settingsStyles.smallButton,
                 { backgroundColor: colors.primary },
+                pressed && { opacity: PressedOpacity.filled },
                 !newPattern.trim() && styles.muted,
               ]}>
               <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>Add</Text>
