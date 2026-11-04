@@ -1,7 +1,7 @@
 import { Image } from 'expo-image'
 import { memo, useEffect, useState, type ReactNode } from 'react'
 import { Linking, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native'
-import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 
 import {
   badgeSource,
@@ -890,9 +890,15 @@ export const ChatRowView = memo(function ChatRowView({
   onEmotePress,
   onReplyPress,
   jumpHighlighted = false,
+  selected,
 }: RowProps & {
   /** Flashes the row after a jump from search. */
   jumpHighlighted?: boolean
+  /**
+   * The row was long-pressed: true while its actions sheet is open, false
+   * once it's closing (the tint fades out), undefined for every other row.
+   */
+  selected?: boolean
 }) {
   // Same tree with or without the flash, so the row isn't remounted.
   return (
@@ -906,6 +912,7 @@ export const ChatRowView = memo(function ChatRowView({
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
       />
+      {selected !== undefined ? <SelectionTint active={selected} colors={colors} /> : null}
       {jumpHighlighted ? <JumpFlash colors={colors} /> : null}
     </View>
   )
@@ -973,6 +980,24 @@ function JumpFlash({ colors }: { colors: ThemeColors }) {
         { backgroundColor: `${colors.primary}38`, borderLeftColor: colors.primary },
         style,
       ]}
+    />
+  )
+}
+
+const TINT_IN = { duration: 120, easing: Easing.out(Easing.quad) }
+const TINT_OUT = { duration: 220, easing: Easing.in(Easing.quad) }
+
+/** Marks the message an actions sheet is open for, so it's clear which one was picked. */
+function SelectionTint({ active, colors }: { active: boolean; colors: ThemeColors }) {
+  const opacity = useSharedValue(0)
+  useEffect(() => {
+    opacity.set(withTiming(active ? 1 : 0, active ? TINT_IN : TINT_OUT))
+  }, [active, opacity])
+  const style = useAnimatedStyle(() => ({ opacity: opacity.get() }))
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.selectionTint, { backgroundColor: `${colors.primary}2E` }, style]}
     />
   )
 }
@@ -1046,6 +1071,9 @@ const styles = StyleSheet.create({
   jumpFlash: {
     ...StyleSheet.absoluteFill,
     borderLeftWidth: 3,
+  },
+  selectionTint: {
+    ...StyleSheet.absoluteFill,
   },
   deleted: {
     opacity: 0.4,

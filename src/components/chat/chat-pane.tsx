@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   View,
+  type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native'
@@ -49,6 +50,10 @@ const NO_ANCHORING = { disabled: true } as const
 const LIST_OVERRIDES = { initialDrawBatchSize: 64 }
 /** Recently viewed channels keep their list mounted (hidden) so switching back is instant. */
 const KEPT_LISTS = 3
+/** Jumping to the latest messages scrolls smoothly when they're within this many screens. */
+const SMOOTH_JUMP_SCREENS = 1.5
+/** Give up on the smooth scroll and jump if it hasn't arrived by now. */
+const SMOOTH_JUMP_TIMEOUT_MS = 800
 
 type Props = {
   channelLogin: string
@@ -67,9 +72,13 @@ function rowType(row: ChatRow) {
   return row.kind
 }
 
+/** The long-pressed message, and whether its actions sheet is still open. */
+type Selection = { id: string | null; active: boolean }
+
 function ChatMessages({
   channelLogin,
   colors,
+  selection,
   onLongPress,
   onAutomodPress,
   onUserPress,
@@ -78,6 +87,7 @@ function ChatMessages({
 }: ChatPressHandlers & {
   channelLogin: string
   colors: ThemeColors
+  selection: Selection
   onLongPress: (row: ChatMessageRow) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
@@ -147,13 +157,45 @@ function ChatMessages({
   const liveRowsRef = useRef(liveRows)
   const pausedRef = useRef(false)
   const jumpingRef = useRef(false)
+  const offsetRef = useRef(0)
+  const heightRef = useRef(0)
+  // Scrolling smoothly down to the latest messages; chat stays paused until it arrives.
+  const catchingUpRef = useRef(false)
+  const catchUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const [catchingUp, setCatchingUp] = useState(false)
   useLayoutEffect(() => {
     liveRowsRef.current = liveRows
     pausedRef.current = frozenRows !== null
   }, [liveRows, frozenRows])
 
+  const stopCatchingUp = useCallback(() => {
+    if (catchUpTimer.current) clearTimeout(catchUpTimer.current)
+    catchUpTimer.current = null
+    if (!catchingUpRef.current) return false
+    catchingUpRef.current = false
+    setCatchingUp(false)
+    return true
+  }, [])
+
+  // Unpause once the smooth scroll lands. The newest messages then come in
+  // at the bottom, as they do in live chat.
+  const finishCatchUp = useCallback(() => {
+    if (!stopCatchingUp()) return
+    pausedRef.current = false
+    setFrozenRows(null)
+    if (offsetRef.current > 4) {
+      jumpingRef.current = true
+      listRef.current?.scrollToOffset({ offset: 0, animated: false })
+    }
+  }, [stopCatchingUp])
+
   const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const offset = event.nativeEvent.contentOffset.y
+    offsetRef.current = offset
+    if (catchingUpRef.current) {
+      if (offset <= 4) finishCatchUp()
+      return
+    }
     // Events from a fling can still arrive after jumping to the latest
     // messages; don't let them pause chat again.
     if (jumpingRef.current) {
@@ -167,23 +209,43 @@ function ChatMessages({
       pausedRef.current = false
       setFrozenRows(null)
     }
-  }, [])
+  }, [finishCatchUp])
 
+  // Grabbing the list stops a smooth jump; chat stays paused where it is.
   const clearJump = useCallback(() => {
     jumpingRef.current = false
+    stopCatchingUp()
+  }, [stopCatchingUp])
+
+  const handleLayout = useCallback((event: LayoutChangeEvent) => {
+    heightRef.current = event.nativeEvent.layout.height
   }, [])
 
   const jumpToLatest = useCallback(() => {
+    if (catchingUpRef.current) return
+    const offset = offsetRef.current
+    // Already at the bottom (e.g. after a jump from search) there's nothing to scroll.
+    if (offset > 4 && offset <= heightRef.current * SMOOTH_JUMP_SCREENS) {
+      catchingUpRef.current = true
+      setCatchingUp(true)
+      listRef.current?.scrollToOffset({ offset: 0, animated: true })
+      catchUpTimer.current = setTimeout(finishCatchUp, SMOOTH_JUMP_TIMEOUT_MS)
+      return
+    }
     jumpingRef.current = true
     pausedRef.current = false
     setFrozenRows(null)
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
-  }, [])
+  }, [finishCatchUp])
 
   // Hidden for another channel: come back at the latest messages, as a fresh list would.
   useLayoutEffect(
     () => () => {
       jumpingRef.current = false
+      if (catchUpTimer.current) clearTimeout(catchUpTimer.current)
+      catchUpTimer.current = null
+      catchingUpRef.current = false
+      setCatchingUp(false)
       if (!pausedRef.current) return
       pausedRef.current = false
       setFrozenRows(null)
@@ -236,6 +298,12 @@ function ChatMessages({
   }, [jumpHighlight])
 
   const jumpRowId = jumpHighlight?.rowId ?? null
+  const selectedId = selection.id
+  const selectionActive = selection.active
+  const extraData = useMemo(
+    () => ({ jumpRowId, selectedId, selectionActive }),
+    [jumpRowId, selectedId, selectionActive]
+  )
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
       <ChatRowView
@@ -247,13 +315,14 @@ function ChatMessages({
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
         jumpHighlighted={item.id === jumpRowId}
+        selected={item.id === selectedId ? selectionActive : undefined}
       />
     ),
-    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress, jumpRowId]
+    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress, jumpRowId, selectedId, selectionActive]
   )
 
   return (
-    <View style={styles.messages}>
+    <View style={styles.messages} onLayout={handleLayout}>
       <FlashList
         ref={listRef}
         data={rows}
@@ -261,7 +330,7 @@ function ChatMessages({
         keyExtractor={rowKey}
         getItemType={rowType}
         renderItem={renderItem}
-        extraData={jumpRowId}
+        extraData={extraData}
         onScroll={handleScroll}
         onScrollBeginDrag={clearJump}
         // Throttled events can drop the one for jumping to the latest
@@ -277,7 +346,7 @@ function ChatMessages({
 
       {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} colors={colors} /> : null}
 
-      {frozenRows ? (
+      {frozenRows && !catchingUp ? (
         <Animated.View
           entering={FadeIn.duration(150)}
           exiting={FadeOut.duration(150)}
@@ -374,6 +443,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
   const [selected, setSelected] = useState<ChatMessageRow | null>(null)
+  // Stays on the last long-pressed message so its tint can fade out after the sheet closes.
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selection = useMemo<Selection>(() => ({ id: selectedId, active: selected !== null }), [selectedId, selected])
   const [pickerOpen, setPickerOpen] = useState(false)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
@@ -408,6 +480,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const handleLongPress = useCallback((row: ChatMessageRow) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
     setSelected(row)
+    setSelectedId(row.id)
   }, [])
 
   const handleMention = useCallback((displayName: string) => {
@@ -469,6 +542,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
             <ChatMessages
               channelLogin={login}
               colors={colors}
+              selection={selection}
               onLongPress={handleLongPress}
               onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
               onUserPress={setUserCard}

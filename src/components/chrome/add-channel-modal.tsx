@@ -12,6 +12,7 @@ import {
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
 import { Icon } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -167,7 +168,7 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
             onSubmitEditing={submit}
             style={[styles.searchInput, { color: colors.text }]}
           />
-          {adding || (followed.loading && followed.rows.length === 0) ? (
+          {adding ? (
             <ActivityIndicator size="small" color={colors.textSecondary} />
           ) : null}
         </View>
@@ -238,6 +239,8 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
           ListEmptyComponent={
             emptyMessage ? (
               <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
+            ) : followed.loading ? (
+              <SkeletonRows />
             ) : null
           }
           ListFooterComponent={
@@ -248,6 +251,24 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
         />
       </SheetScrollable>
     </Sheet>
+  )
+}
+
+/** Stand-in rows while the followed channels load. Widths vary so it reads as a list. */
+const SKELETON_WIDTHS = ['46%', '62%', '38%', '54%', '42%', '58%'] as const
+
+function SkeletonRows() {
+  return (
+    <View accessibilityLabel="Loading followed channels">
+      {SKELETON_WIDTHS.map((width, index) => (
+        <View key={index} style={styles.row}>
+          <Skeleton style={styles.skeletonAvatar} />
+          <View style={styles.rowText}>
+            <Skeleton style={[styles.skeletonLine, { width }]} />
+          </View>
+        </View>
+      ))}
+    </View>
   )
 }
 
@@ -308,6 +329,15 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flex: 1,
+  },
+  skeletonAvatar: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+  },
+  skeletonLine: {
+    height: 14,
+    borderRadius: 4,
   },
   rowName: {
     fontSize: 15,
