@@ -13,7 +13,7 @@ import { Sheet } from '@/components/ui/sheet'
 import { SheetMenu, type SheetMenuItem } from '@/components/ui/sheet-menu'
 import { ChatMetrics, Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta } from '@/hooks/chat/use-chat'
+import { useChatRole } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatMessageRow } from '@/lib/chat/chat-store'
 import { hasScope, moderationAccess, TIMEOUT_PRESETS } from '@/lib/chat/moderation'
@@ -66,7 +66,7 @@ function MessageActionsBody({
   const colors = useTheme()
   const { account, config } = usePeepochat()
   const quickActions = config.chat.messageQuickActions
-  const role = useChatMeta().roles[channelLogin] ?? null
+  const role = useChatRole(channelLogin)
   const [page, setPage] = useState<Page>('main')
   const [pending, setPending] = useState(false)
   const [status, setStatus] = useState<CardStatus | null>(null)

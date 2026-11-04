@@ -1,11 +1,10 @@
-import { useState } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 
 import { SettingsGroup, SettingsSelectRow, SettingsSwitchRow } from '@/components/settings/settings-primitives'
 import { Sheet } from '@/components/ui/sheet'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { COMMAND_SCOPES, missingScopeMessage } from '@/lib/chat/commands/run'
@@ -35,7 +34,7 @@ type Props = {
 export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Props) {
   const colors = useTheme()
   const { account } = usePeepochat()
-  const modes = useChatMeta().modes[channelLogin] ?? null
+  const modes = useSyncExternalStore(chatStore.subscribeMeta, () => chatStore.getMeta().modes[channelLogin] ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // Shown until Twitch's ROOMSTATE confirms the change, so switches don't flick back.

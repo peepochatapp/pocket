@@ -146,7 +146,24 @@ function leaveStack(depth: SharedValue<number>) {
  * Wrap a scroll view inside it in `SheetScrollable` so drags hand off between
  * the list and the sheet.
  */
-export function Sheet({
+export function Sheet(props: Props) {
+  const { visible } = props
+  const [closing, setClosing] = useState(false)
+  const [wasVisible, setWasVisible] = useState(visible)
+
+  // Track visibility edges during render so the modal stays up while the exit
+  // animation runs, and a sheet reopened mid-exit doesn't stay stuck "closing".
+  if (wasVisible !== visible) {
+    setWasVisible(visible)
+    setClosing(!visible)
+  }
+
+  // Closed sheets mount nothing, so their animations and gestures cost nothing.
+  if (!visible && !closing) return null
+  return <SheetPanel {...props} setClosing={setClosing} />
+}
+
+function SheetPanel({
   visible,
   onClose,
   children,
@@ -157,18 +174,17 @@ export function Sheet({
   onDismissed,
   background,
   footer,
-}: Props) {
+  setClosing,
+}: Props & { setClosing: (closing: boolean) => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
   const keyboard = useReanimatedKeyboardAnimation()
-  const [closing, setClosing] = useState(false)
-  const [wasVisible, setWasVisible] = useState(visible)
   const onOpenedRef = useRef(onOpened)
   const onDismissedRef = useRef(onDismissed)
   const onCloseRef = useRef(onClose)
   const visibleRef = useRef(visible)
-  // The close animation also runs on mount; only report a dismissal after a show.
+  // Only report a dismissal after a show.
   const shownRef = useRef(false)
   const pendingOpen = useRef<(() => void) | null>(null)
 
@@ -241,7 +257,7 @@ export function Sheet({
       shownRef.current = false
       onDismissedRef.current?.()
     }
-  }, [depth, dragPhase, expansion, offset, panelHeight, restHeight, rootHeight])
+  }, [depth, dragPhase, expansion, offset, panelHeight, restHeight, rootHeight, setClosing])
 
   // Bumped when a drag-dismiss exit lands. If the parent already hid the sheet,
   // finish now; otherwise the visibility effect will.
@@ -250,13 +266,6 @@ export function Sheet({
     if (dragDone > 0) finishClose()
   }, [dragDone, finishClose])
   const markDragDone = useCallback(() => setDragDone((count) => count + 1), [])
-
-  // Track visibility edges during render so the modal stays up while the exit
-  // animation runs, and a sheet reopened mid-exit doesn't stay stuck "closing".
-  if (wasVisible !== visible) {
-    setWasVisible(visible)
-    setClosing(!visible)
-  }
 
   useEffect(() => {
     const finishOpen = () => {
@@ -554,8 +563,6 @@ export function Sheet({
     const minHeight = grown > 0 ? Math.min(available, restHeight.get() + grown) : undefined
     return { minHeight, maxHeight: cap, paddingBottom, transform }
   })
-
-  if (!visible && !closing) return null
 
   return (
     <Modal

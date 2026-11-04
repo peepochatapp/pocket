@@ -393,9 +393,16 @@ function mergeNewestFirst(existing: ChatRow[], incoming: ChatRow[]): ChatRow[] {
   const merged: ChatRow[] = []
   let i = 0
   let j = 0
+  let existingTime = existing.length > 0 ? rowTime(existing[0]!) : 0
+  let incomingTime = incoming.length > 0 ? rowTime(incoming[0]!) : 0
   while (i < existing.length && j < incoming.length) {
-    if (rowTime(incoming[j]!) > rowTime(existing[i]!)) merged.push(incoming[j++]!)
-    else merged.push(existing[i++]!)
+    if (incomingTime > existingTime) {
+      merged.push(incoming[j++]!)
+      if (j < incoming.length) incomingTime = rowTime(incoming[j]!)
+    } else {
+      merged.push(existing[i++]!)
+      if (i < existing.length) existingTime = rowTime(existing[i]!)
+    }
   }
   while (i < existing.length) merged.push(existing[i++]!)
   while (j < incoming.length) merged.push(incoming[j++]!)
@@ -1574,7 +1581,9 @@ class ChatStore {
       }
     }
     if (fresh.length === 0) return
-    fresh.sort((a, b) => rowTime(b) - rowTime(a))
+    const times = new Map<ChatRow, number>()
+    for (const row of fresh) times.set(row, rowTime(row))
+    fresh.sort((a, b) => times.get(b)! - times.get(a)!)
 
     if (gapAfter !== null) this.noteGap(room, fresh, gapAfter)
     if (fetched) {
@@ -1920,13 +1929,14 @@ class ChatStore {
     const room = this.rooms.get(login)
     if (!room) return
     this.flushRoom(room)
-    let changed = false
-    const rows = room.rows.map((row) => {
-      if (row.kind !== 'chat' || row.deleted || !match(row)) return row
-      changed = true
-      return { ...row, deleted: true }
-    })
-    if (changed) {
+    let rows: ChatRow[] | null = null
+    for (let index = 0; index < room.rows.length; index += 1) {
+      const row = room.rows[index]!
+      if (row.kind !== 'chat' || row.deleted || !match(row)) continue
+      rows ??= room.rows.slice()
+      rows[index] = { ...row, deleted: true }
+    }
+    if (rows) {
       room.rows = rows
       room.cacheDirty = true
       this.notifyRoom(room)
@@ -2134,7 +2144,12 @@ class ChatStore {
       row.message.actor !== null &&
       row.message.target?.userName === target &&
       rowTime(row) >= since
-    return room.pending.some(matches) || room.rows.slice(0, 50).some(matches)
+    if (room.pending.some(matches)) return true
+    const end = Math.min(room.rows.length, 50)
+    for (let index = 0; index < end; index += 1) {
+      if (matches(room.rows[index]!)) return true
+    }
+    return false
   }
 
   // ---------- room modes ----------
@@ -2559,13 +2574,14 @@ class ChatStore {
     room.pending = []
     // Pending rows can outlive a prepareRows that ran before they flushed.
     if (room.unprepared === 'none' && incoming.some((row) => row.unprepared)) room.unprepared = 'some'
-    this.replaceRows(room, [...incoming, ...room.rows])
+    this.replaceRows(room, incoming.concat(room.rows))
   }
 
+  /** Takes ownership of `rows`, which must be a fresh array. */
   private replaceRows(room: Room, rows: ChatRow[]) {
     if (rows.length > this.maxRows) {
-      for (const dropped of rows.slice(this.maxRows)) room.ids.delete(dropped.id)
-      rows = rows.slice(0, this.maxRows)
+      for (let index = this.maxRows; index < rows.length; index += 1) room.ids.delete(rows[index]!.id)
+      rows.length = this.maxRows
     }
     room.rows = rows
     room.cacheDirty = true

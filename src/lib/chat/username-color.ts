@@ -25,6 +25,8 @@ const TWITCH_DEFAULT_COLORS = [
 type Rgb = { r: number; g: number; b: number; luminance: number }
 
 const cache = new Map<string, string>()
+// Custom colors are unbounded over a long session in a busy chat.
+const CACHE_LIMIT = 4096
 
 export function defaultUsernameColor(login: string): string {
   let hash = 0
@@ -43,6 +45,7 @@ export function readableUsernameColor(
   const key = `${background}|${base}`
   const cached = cache.get(key)
   if (cached) return cached
+  if (cache.size >= CACHE_LIMIT) cache.clear()
 
   const foreground = parseHex(base)
   const backdrop = parseHex(background)
