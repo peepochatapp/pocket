@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics'
 import {
   useCallback,
   useEffect,
@@ -9,6 +10,7 @@ import {
   type Ref,
 } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useChatDisplay } from '@/components/chat/chat-display'
@@ -22,6 +24,7 @@ import {
   SuggestionChips,
   type ChipItem,
 } from '@/components/chat/composer-suggestions'
+import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -329,6 +332,7 @@ export function ChatComposer({
       return
     }
     pendingRef.current = { channel, composerText, sentText, isAction, reply, at: Date.now() }
+    void Haptics.selectionAsync()
     clearDraft(channel)
     onSent()
   }
@@ -411,36 +415,44 @@ export function ChatComposer({
           paddingBottom: Math.max(insets.bottom, Spacing.two) + Spacing.one,
         },
       ]}>
-      {notice ? (
-        <ComposerNoticeBanner
-          key={notice.id}
-          notice={notice}
-          queued={composer.notices.length}
-          colors={colors}
-          onDismiss={(id) => chatStore.dismissComposerNotice(channelLogin, id)}
-        />
-      ) : null}
+      <Collapse open={notice !== null} spacing={Spacing.two}>
+        {notice ? (
+          <ComposerNoticeBanner
+            key={notice.id}
+            notice={notice}
+            queued={composer.notices.length}
+            colors={colors}
+            onDismiss={(id) => chatStore.dismissComposerNotice(channelLogin, id)}
+          />
+        ) : null}
+      </Collapse>
 
-      {commandCompletion ? (
-        <CommandSuggestions
-          completion={commandCompletion}
-          highlightFirst={commandToComplete !== null}
-          colors={colors}
-          onPick={pickCommand}
-        />
-      ) : null}
+      <Collapse open={commandCompletion !== null} spacing={Spacing.two}>
+        {commandCompletion ? (
+          <CommandSuggestions
+            completion={commandCompletion}
+            highlightFirst={commandToComplete !== null}
+            colors={colors}
+            onPick={pickCommand}
+          />
+        ) : null}
+      </Collapse>
 
-      {word && colonEmotes.length > 0 ? (
-        <EmoteSuggestionList emotes={colonEmotes} colors={colors} onPick={(emote) => insertAt(word, emote.code)} />
-      ) : null}
+      <Collapse open={word !== null && colonEmotes.length > 0} spacing={Spacing.two}>
+        {word && colonEmotes.length > 0 ? (
+          <EmoteSuggestionList emotes={colonEmotes} colors={colors} onPick={(emote) => insertAt(word, emote.code)} />
+        ) : null}
+      </Collapse>
 
-      {reply ? (
-        <ReplyCard
-          reply={reply}
-          onOpenThread={() => onOpenThread(reply)}
-          onCancel={onCancelReply}
-        />
-      ) : null}
+      <Collapse open={reply !== null} spacing={Spacing.two}>
+        {reply ? (
+          <ReplyCard
+            reply={reply}
+            onOpenThread={() => onOpenThread(reply)}
+            onCancel={onCancelReply}
+          />
+        ) : null}
+      </Collapse>
 
       <View style={styles.row}>
         <View
@@ -491,26 +503,7 @@ export function ChatComposer({
           </Pressable>
         </View>
 
-        <Pressable
-          onPress={submit}
-          disabled={!sendable}
-          accessibilityRole="button"
-          accessibilityLabel="Send message"
-          style={({ pressed }) => [
-            styles.send,
-            {
-              borderColor: colors.shine,
-              experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-              backgroundColor: colors.shineBase,
-              opacity: !sendable && !commandBusy ? 0.55 : pressed ? 0.85 : 1,
-            },
-          ]}>
-          {commandBusy ? (
-            <ActivityIndicator size="small" color={colors.primaryForeground} />
-          ) : (
-            <Icon name="send" size={20} color={colors.primaryForeground} />
-          )}
-        </Pressable>
+        <SendButton sendable={sendable} busy={commandBusy} onPress={submit} />
 
         {draft.length >= COUNTER_THRESHOLD ? (
           <Text
@@ -532,12 +525,51 @@ export function ChatComposer({
   )
 }
 
+const PRESS_IN = { duration: 90, easing: Easing.out(Easing.quad) }
+const RELEASE = { damping: 14, stiffness: 380, mass: 0.6 }
+
+/** Shrinks a little under the finger and springs back on release. */
+function SendButton({ sendable, busy, onPress }: { sendable: boolean; busy: boolean; onPress: () => void }) {
+  const colors = useTheme()
+  const scale = useSharedValue(1)
+  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))
+  return (
+    <Pressable
+      onPress={onPress}
+      onPressIn={() => scale.set(withTiming(0.88, PRESS_IN))}
+      onPressOut={() => scale.set(withSpring(1, RELEASE))}
+      disabled={!sendable}
+      accessibilityRole="button"
+      accessibilityLabel="Send message"
+      accessibilityState={{ disabled: !sendable, busy }}>
+      {({ pressed }) => (
+        <Animated.View
+          style={[
+            styles.send,
+            {
+              borderColor: colors.shine,
+              experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+              backgroundColor: colors.shineBase,
+              opacity: !sendable && !busy ? 0.55 : pressed ? 0.85 : 1,
+            },
+            scaleStyle,
+          ]}>
+          {busy ? (
+            <ActivityIndicator size="small" color={colors.primaryForeground} />
+          ) : (
+            <Icon name="send" size={20} color={colors.primaryForeground} />
+          )}
+        </Animated.View>
+      )}
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
   wrap: {
     paddingHorizontal: Spacing.three - 4,
     paddingTop: Spacing.two + 2,
     borderTopWidth: StyleSheet.hairlineWidth,
-    gap: Spacing.two,
   },
   row: {
     flexDirection: 'row',

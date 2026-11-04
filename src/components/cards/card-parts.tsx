@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 
 import { Icon, type IconName } from '@/components/ui/icon'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -32,7 +33,7 @@ export function InfoTile({
         {label}
       </Text>
       {value === null ? (
-        <View style={[styles.placeholder, { backgroundColor: colors.backgroundSelected }]} />
+        <Skeleton style={styles.placeholder} />
       ) : (
         <Text
           style={[styles.tileValue, { color: colors.text }, onPress && styles.tileLink]}

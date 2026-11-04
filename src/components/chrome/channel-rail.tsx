@@ -4,11 +4,14 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
   css,
+  LayoutAnimationConfig,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
   withTiming,
+  ZoomIn,
+  ZoomOut,
   type SharedValue,
 } from 'react-native-reanimated'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
@@ -26,7 +29,9 @@ import {
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { usePerformance } from '@/context/performance-context'
 import { useChatMeta } from '@/hooks/chat/use-chat'
+import { useCountBounce } from '@/hooks/use-count-bounce'
 import { useTheme } from '@/hooks/use-theme'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
@@ -36,6 +41,8 @@ const PILL_ACTIVE_HEIGHT = 36
 const UNREAD_DOT = 8
 const ROUND = CHANNEL_ICON_SIZE / 2
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6 }
+const BADGE_IN = ZoomIn.duration(180)
+const BADGE_OUT = ZoomOut.duration(140)
 
 type Props = {
   onSelectChannel: () => void
@@ -103,6 +110,8 @@ const RailItem = memo(function RailItem({
   onOptions,
 }: ItemProps) {
   const colors = useTheme()
+  // CSS transitions don't follow Reanimated's reduced motion setting on their own.
+  const { reduceMotion } = usePerformance()
   const login = channel.login
   const [tile, setTile] = useState<View | null>(null)
   // Items are absolutely positioned; `top` is this icon's offset in the list.
@@ -208,26 +217,51 @@ const RailItem = memo(function RailItem({
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
         accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}>
-        <Animated.View style={[styles.pill, transitions.pill, { backgroundColor: colors.sidebarText }, pillStyle]} />
+        <Animated.View
+          style={[
+            styles.pill,
+            reduceMotion ? null : transitions.pill,
+            { backgroundColor: colors.sidebarText },
+            pillStyle,
+          ]}
+        />
         <View ref={setTile} collapsable={false}>
-          <Animated.View style={[styles.tile, transitions.tile, { backgroundColor: colors.backgroundElement }, tileStyle]}>
+          <Animated.View
+            style={[
+              styles.tile,
+              reduceMotion ? null : transitions.tile,
+              { backgroundColor: colors.backgroundElement },
+              tileStyle,
+            ]}>
             <ChannelAvatar login={login} uri={channel.profileImageUrl} size={CHANNEL_ICON_SIZE} style={styles.square} />
           </Animated.View>
-          {mentions > 0 ? (
-            <View style={[styles.ping, { backgroundColor: colors.ping, borderColor: colors.sidebar }]}>
-              <Text style={styles.pingText}>{mentions > 9 ? '9+' : mentions}</Text>
-            </View>
-          ) : null}
+          {mentions > 0 ? <PingBadge count={mentions} /> : null}
           {live ? (
-            <View style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}>
+            <Animated.View
+              entering={BADGE_IN}
+              exiting={BADGE_OUT}
+              style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}>
               <Text style={styles.liveText}>LIVE</Text>
-            </View>
+            </Animated.View>
           ) : null}
         </View>
       </Animated.View>
     </GestureDetector>
   )
 })
+
+/** Mention count on a rail icon. Pops in, and pops again each time it goes up. */
+function PingBadge({ count }: { count: number }) {
+  const colors = useTheme()
+  const bounce = useCountBounce(count)
+  return (
+    <Animated.View entering={BADGE_IN} exiting={BADGE_OUT} style={styles.ping}>
+      <Animated.View style={[styles.pingBody, { backgroundColor: colors.ping, borderColor: colors.sidebar }, bounce]}>
+        <Text style={styles.pingText}>{count > 9 ? '9+' : count}</Text>
+      </Animated.View>
+    </Animated.View>
+  )
+}
 
 /**
  * Keeps the bottom of the rail above the keyboard, so every channel and the
@@ -289,28 +323,31 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
         showsVerticalScrollIndicator={false}
         scrollEnabled={!dragging}>
         <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
-          {channels.map((channel, index) => {
-            const activity = meta.activity[channel.login]
-            return (
-              <RailItem
-                key={channel.login}
-                channel={channel}
-                index={index}
-                count={channels.length}
-                active={channel.login === activeChannelLogin}
-                unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
-                mentions={activity?.mentions ?? 0}
-                live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
-                slots={slots}
-                dragLogin={dragLogin}
-                onSelect={handleSelect}
-                onDrop={handleDrop}
-                onDragStart={handleDragStart}
-                onDragEnd={handleDragEnd}
-                onOptions={onChannelOptions}
-              />
-            )
-          })}
+          {/* Badges already showing at launch appear without animating. */}
+          <LayoutAnimationConfig skipEntering>
+            {channels.map((channel, index) => {
+              const activity = meta.activity[channel.login]
+              return (
+                <RailItem
+                  key={channel.login}
+                  channel={channel}
+                  index={index}
+                  count={channels.length}
+                  active={channel.login === activeChannelLogin}
+                  unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
+                  mentions={activity?.mentions ?? 0}
+                  live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
+                  slots={slots}
+                  dragLogin={dragLogin}
+                  onSelect={handleSelect}
+                  onDrop={handleDrop}
+                  onDragStart={handleDragStart}
+                  onDragEnd={handleDragEnd}
+                  onOptions={onChannelOptions}
+                />
+              )
+            })}
+          </LayoutAnimationConfig>
         </View>
       </ScrollView>
 
@@ -371,6 +408,8 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: -4,
     right: -5,
+  },
+  pingBody: {
     minWidth: 18,
     height: 18,
     paddingHorizontal: 3,

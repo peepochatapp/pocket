@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet } from 'react-native'
+import Animated, { FadeIn, FadeOut } from 'react-native-reanimated'
 
 import { Spacing } from '@/constants/theme'
 
@@ -26,9 +27,13 @@ export function ComposerOverlaySlot({ overlayRef }: { overlayRef: ComposerOverla
 
   if (!node) return null
   return (
-    <View style={styles.slot} pointerEvents="box-none">
+    <Animated.View
+      entering={FadeIn.duration(120)}
+      exiting={FadeOut.duration(100)}
+      style={styles.slot}
+      pointerEvents="box-none">
       {node}
-    </View>
+    </Animated.View>
   )
 }
 
