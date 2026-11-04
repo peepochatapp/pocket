@@ -147,7 +147,10 @@ const isPing = (item: Record<string, unknown>) =>
   typeof item.receivedAt === 'string'
 
 const isLive = (item: Record<string, unknown>) =>
-  typeof item.id === 'string' && typeof item.channelLogin === 'string' && typeof item.wentLiveAt === 'string'
+  typeof item.id === 'string' &&
+  typeof item.channelLogin === 'string' &&
+  typeof item.title === 'string' &&
+  typeof item.wentLiveAt === 'string'
 
 /** Loads saved notifications, keeping any that arrived while loading. Call once at startup. */
 export async function hydrateNotificationCenter() {

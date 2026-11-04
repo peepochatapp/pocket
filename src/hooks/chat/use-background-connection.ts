@@ -105,7 +105,7 @@ export function useBackgroundConnection() {
     })
     devChatLogger.debug('background:service-start', { started })
     // Turned off in Pocket: don't nag. The service runs either way.
-    if (askForNotifications) void requestNotificationPermission()
+    if (askForNotifications) void requestNotificationPermission().catch(() => {})
   }, [appState, askForNotifications, channelCount, enabled])
 
   useEffect(() => {

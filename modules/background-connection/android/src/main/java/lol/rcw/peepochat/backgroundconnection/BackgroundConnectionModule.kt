@@ -71,17 +71,21 @@ class BackgroundConnectionModule : Module() {
         .putExtra(BackgroundConnectionService.EXTRA_TEXT, options.text)
         .putExtra(BackgroundConnectionService.EXTRA_STOP_LABEL, options.stopLabel)
         .putExtra(BackgroundConnectionService.EXTRA_TICK_INTERVAL_MS, options.tickIntervalMs.toLong())
+      BackgroundConnectionService.willStart()
       try {
         ContextCompat.startForegroundService(context, intent)
         true
       } catch (e: Exception) {
         Log.w("PocketBackground", "Couldn't start service", e)
+        BackgroundConnectionService.startFailed()
         false
       }
     }
 
     Function("stop") {
-      context.stopService(Intent(context, BackgroundConnectionService::class.java))
+      if (!BackgroundConnectionService.deferStop()) {
+        context.stopService(Intent(context, BackgroundConnectionService::class.java))
+      }
     }
 
     Function("isRunning") { BackgroundConnectionService.running }

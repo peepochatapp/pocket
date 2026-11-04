@@ -30,7 +30,7 @@ export function ComposerNoticeBanner({
   useEffect(() => {
     const timer = setTimeout(() => onDismissRef.current(notice.id), AUTO_DISMISS_MS)
     return () => clearTimeout(timer)
-  }, [notice.id, notice.message])
+  }, [notice])
 
   return (
     <Animated.View

@@ -295,7 +295,8 @@ async function settle(task: () => Promise<EmoteEntry[]>): Promise<ProviderResult
 async function attempt(task: () => Promise<EmoteEntry[]>, fallback: EmoteEntry[] = []): Promise<ProviderResult> {
   try {
     return { entries: await task(), ok: true }
-  } catch {
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) return { entries: [], ok: true }
     return { entries: fallback, ok: false }
   }
 }
@@ -376,6 +377,8 @@ export async function reloadRoomEmotes(
   if (!seventv.ok) failed.push('7tv')
   if (!bttv.ok) failed.push('bttv')
   if (!ffz.ok) failed.push('ffz')
+  // Nothing to fall back on: don't cache a partial result forever.
+  if (failed.length > 0 && !previous && roomEmotes.get(roomId) === emotesPromise) roomEmotes.delete(roomId)
   return { emotes: await emotesPromise, failed }
 }
 

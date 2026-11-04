@@ -57,7 +57,9 @@ class BackgroundConnectionService : Service() {
       tickIntervalMs = it.getLongExtra(EXTRA_TICK_INTERVAL_MS, tickIntervalMs).coerceAtLeast(MIN_TICK_INTERVAL_MS)
     }
 
-    if (!promote()) {
+    val promoted = promote()
+    val stopRequested = takeStart()
+    if (!promoted || stopRequested) {
       shutdown()
       return START_NOT_STICKY
     }
@@ -183,5 +185,41 @@ class BackgroundConnectionService : Service() {
     @Volatile
     var running = false
       private set
+
+    // Android crashes the app if a service started with startForegroundService
+    // is stopped before it calls startForeground. A stop that arrives while a
+    // start is still on its way waits for onStartCommand instead.
+    private val startLock = Any()
+    private var pendingStarts = 0
+    private var stopAfterStart = false
+
+    /** Call right before startForegroundService. */
+    fun willStart() {
+      synchronized(startLock) {
+        pendingStarts += 1
+        stopAfterStart = false
+      }
+    }
+
+    fun startFailed() {
+      synchronized(startLock) {
+        if (pendingStarts > 0) pendingStarts -= 1
+      }
+    }
+
+    /** True when a start is pending, so the service stops itself once it arrives. */
+    fun deferStop(): Boolean = synchronized(startLock) {
+      val pending = pendingStarts > 0
+      if (pending) stopAfterStart = true
+      pending
+    }
+
+    /** Marks one start handled. True when a stop was asked for while starts were pending. */
+    private fun takeStart(): Boolean = synchronized(startLock) {
+      if (pendingStarts > 0) pendingStarts -= 1
+      val stop = stopAfterStart && pendingStarts == 0
+      if (stop) stopAfterStart = false
+      stop
+    }
   }
 }

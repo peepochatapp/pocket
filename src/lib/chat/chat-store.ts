@@ -2557,7 +2557,8 @@ class ChatStore {
 
   private flushAll() {
     for (const room of this.rooms.values()) {
-      if (room.pending.length > 0) {
+      // `dirty`: an earlier flush moved rows in without telling listeners.
+      if (room.pending.length > 0 || room.dirty) {
         this.flushRoom(room)
         this.notifyRoom(room)
       }
@@ -2575,6 +2576,7 @@ class ChatStore {
     // Pending rows can outlive a prepareRows that ran before they flushed.
     if (room.unprepared === 'none' && incoming.some((row) => row.unprepared)) room.unprepared = 'some'
     this.replaceRows(room, incoming.concat(room.rows))
+    room.dirty = true
   }
 
   /** Takes ownership of `rows`, which must be a fresh array. */
@@ -2588,6 +2590,7 @@ class ChatStore {
   }
 
   private notifyRoom(room: Room) {
+    room.dirty = false
     // Nobody's looking; say so when the app comes back.
     if (!this.foreground) {
       room.notifyPending = true

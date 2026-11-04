@@ -162,8 +162,11 @@ export function OnboardingScreen() {
     setRequesting(true)
     try {
       const result = await requestAccess()
-      updateSettings('highlights', { systemNotificationsEnabled: result === 'allowed' })
-      if (result !== 'blocked') setNotificationsAnswered(true)
+      // Blocked stays on this step to open system settings; turning them on there should still notify.
+      if (result !== 'blocked') {
+        updateSettings('highlights', { systemNotificationsEnabled: result === 'allowed' })
+        setNotificationsAnswered(true)
+      }
     } finally {
       setRequesting(false)
     }

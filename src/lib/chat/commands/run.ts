@@ -187,8 +187,8 @@ async function run(name: string, args: string, context: CommandContext): Promise
       let durationSeconds: number | undefined
       if (name === 'timeout') {
         const [durationToken, rest] = splitFirst(reason)
-        const parsed = Number.parseInt(durationToken, 10)
-        if (Number.isFinite(parsed) && parsed > 0) {
+        const parsed = parseDuration(durationToken)
+        if (parsed !== null) {
           durationSeconds = parsed
           reason = rest
         }
@@ -314,6 +314,16 @@ function parsePositive(value: string, fallback: number): number {
   return parsed
 }
 
+const DURATION_UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400, w: 604_800 }
+
+/** "600", "10m", "1h", like Twitch's /timeout. Null when it isn't a duration (so it's part of the reason). */
+function parseDuration(value: string): number | null {
+  const match = /^(\d+)([smhdw]?)$/i.exec(value)
+  if (!match) return null
+  const seconds = Number.parseInt(match[1]!, 10) * DURATION_UNITS[(match[2] || 's').toLowerCase()]!
+  return seconds > 0 ? seconds : null
+}
+
 function chatSettingsFor(name: string, amount: string): ChatSettingsPatch {
   switch (name) {
     case 'emoteonly':
@@ -329,7 +339,7 @@ function chatSettingsFor(name: string, amount: string): ChatSettingsPatch {
     case 'uniquechatoff':
       return { uniqueChatMode: false }
     case 'followers':
-      return { followerMode: true, followerModeDuration: amount ? parsePositive(amount, 0) : 0 }
+      return { followerMode: true, followerModeDuration: /^0+$/.test(amount) ? 0 : parsePositive(amount, 0) }
     case 'followersoff':
       return { followerMode: false }
     case 'slow':

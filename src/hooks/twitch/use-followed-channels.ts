@@ -119,10 +119,15 @@ export function useFollowedChannels(account: TwitchAccount | null, enabled: bool
         setState({ ...IDLE, rows })
 
         // Live channels first so the top of the list fills in quickly.
-        await loadAvatars(rows.filter((row) => row.live).map((row) => row.login), account)
-        if (cancelled) return
-        setState({ ...IDLE, rows: withAvatars(rows) })
-        await loadAvatars(rows.map((row) => row.login), account)
+        // The list is already shown, so a failed avatar lookup isn't an error.
+        try {
+          await loadAvatars(rows.filter((row) => row.live).map((row) => row.login), account)
+          if (cancelled) return
+          setState({ ...IDLE, rows: withAvatars(rows) })
+          await loadAvatars(rows.map((row) => row.login), account)
+        } catch {
+          // Keep whatever avatars loaded.
+        }
         const complete = withAvatars(rows)
         cache = { accountId: account.id, rows: complete, fetchedAt }
         if (!cancelled) setState({ ...IDLE, rows: complete })

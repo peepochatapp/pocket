@@ -432,6 +432,8 @@ export class TwitchChatClient {
     }
     this.clearTimers();
     this.pendingJoins.clear();
+    this.joinedChannels.clear();
+    this.verifying = false;
     closeSocket(this.ws);
     this.ws = null;
   }
@@ -512,7 +514,7 @@ export class TwitchChatClient {
       return false;
     }
     const normalized = normalizeChannelLogin(channel);
-    const text = message.replace(/\r?\n/g, " ").trim();
+    const text = message.replace(/\r\n|[\r\n]/g, " ").trim();
     if (!text || !this.ws || this.ws.readyState !== WebSocket.OPEN) {
       return false;
     }
@@ -549,6 +551,9 @@ export class TwitchChatClient {
       }
       const raw = event.data as string;
       for (const line of raw.split("\r\n")) {
+        if (ws !== this.ws) {
+          return;
+        }
         if (line.length > 0) {
           this.handleLine(line);
         }
@@ -1005,7 +1010,7 @@ export function parseIrcPrivmsg(raw: string): TwitchChatMessage | null {
 function parsePrivmsg(tagged: IrcTaggedLine): TwitchChatMessage | null {
   const { tags, rest } = tagged;
   const prefixMatch = rest.match(
-    /^:([^!\s]+)(?:!\S+)? PRIVMSG #(\S+)(?:\s(.*))?$/,
+    /^:([^!\s]+)(?:!\S+)? PRIVMSG #(\S+)(?:\s(.*))?$/s,
   );
   if (!prefixMatch) return null;
   const userName = prefixMatch[1];
@@ -1122,7 +1127,7 @@ export function parseGifsTag(raw: string, text: string): TwitchChatGif[] {
   return gifs.sort((a, b) => a.start - b.start);
 }
 function parseClearMsg(tagged: IrcTaggedLine): TwitchClearMsgEvent | null {
-  const match = tagged.rest.match(/^:\S+ CLEARMSG #(\S+)(?:\s(.*))?$/);
+  const match = tagged.rest.match(/^:\S+ CLEARMSG #(\S+)(?:\s(.*))?$/s);
   if (!match) return null;
   const messageId = tagged.tags.get("target-msg-id")?.trim();
   if (!messageId) return null;
@@ -1372,11 +1377,11 @@ function parseUserState(tagged: IrcTaggedLine): TwitchSelfUserState | null {
   };
 }
 function parseUserNotice(tagged: IrcTaggedLine): TwitchSystemMessage | null {
-  const match = tagged.rest.match(/^:\S+ USERNOTICE #(\S+)(?: :(.*))?$/);
+  const match = tagged.rest.match(/^:\S+ USERNOTICE #(\S+)(?: :(.*))?$/s);
   if (!match) return null;
   const channel = match[1];
   const roomId = tagged.tags.get("room-id") || null;
-  const trailingText = match[2] ? decodeTagValue(match[2]) : "";
+  const trailingText = match[2] ?? "";
   const systemText = decodeTagValue(tagged.tags.get("system-msg") ?? "");
   const msgId = tagged.tags.get("msg-id") ?? "";
   const event = getUserNoticeEvent(msgId);
@@ -1427,10 +1432,10 @@ function parseUserNotice(tagged: IrcTaggedLine): TwitchSystemMessage | null {
   };
 }
 function parseNotice(tagged: IrcTaggedLine): TwitchSystemMessage | null {
-  const match = tagged.rest.match(/^:\S+ NOTICE #(\S+) :(.*)$/);
+  const match = tagged.rest.match(/^:\S+ NOTICE #(\S+) :(.*)$/s);
   if (!match) return null;
   const channel = match[1];
-  const text = decodeTagValue(match[2]).trim();
+  const text = match[2].trim();
   if (!text) return null;
   return {
     id: stableSystemMessageId(channel, "notice", text),
@@ -1517,12 +1522,20 @@ function epochMsToIso(value: string | undefined): string | null {
 }
 function decodeTagValue(value: string): string {
   if (value.indexOf("\\") === -1) return value;
-  return value
-    .replace(/\\s/g, " ")
-    .replace(/\\:/g, ";")
-    .replace(/\\r/g, "\r")
-    .replace(/\\n/g, "\n")
-    .replace(/\\\\/g, "\\");
+  return value.replace(/\\(.?)/g, (_, escaped: string) => {
+    switch (escaped) {
+      case "s":
+        return " ";
+      case ":":
+        return ";";
+      case "r":
+        return "\r";
+      case "n":
+        return "\n";
+      default:
+        return escaped;
+    }
+  });
 }
 function getUserNoticeEvent(msgId: string): TwitchSystemMessage["event"] {
   if (msgId === "announcement") {

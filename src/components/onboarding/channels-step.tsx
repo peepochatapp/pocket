@@ -185,7 +185,10 @@ export function ChannelsStep({
             returnKeyType="search"
             cursorColor={colors.chatLink}
             onSubmitEditing={() => {
-              const first = items[0]
+              if (!needle) return
+              // An exact login wins over earlier partial matches.
+              const first =
+                items.find((item) => item.kind === 'channel' && item.channel.login === needle) ?? items[0]
               if (!first) return
               if (first.kind === 'add') void addByLogin(first.login)
               else {
