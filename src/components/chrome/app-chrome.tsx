@@ -1,6 +1,15 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
+import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewInstance } from 'react-native'
+import {
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -8,6 +17,7 @@ import Animated, {
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
@@ -18,6 +28,13 @@ import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { ChromeActionsProvider, type ChromeActions } from '@/components/chrome/chrome-actions'
 import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
+import {
+  createSwipeReplyTarget,
+  MessageSwipeProvider,
+  SWIPE_REPLY_DISTANCE,
+  SWIPE_REPLY_MAX,
+  type MessageSwipe,
+} from '@/components/chrome/message-swipe'
 import { TopBar } from '@/components/chrome/top-bar'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
 import { SearchScreen, type SearchRequest } from '@/components/search/search-screen'
@@ -39,6 +56,20 @@ import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { showSnackbar } from '@/lib/ui/snackbar'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
+const REPLY_SPRING = { damping: 22, stiffness: 260, mass: 0.7 }
+const REPLY_RESISTANCE = 0.35
+const NOTIFICATIONS_OPEN_AT = 0.4
+
+const SWIPE_IDLE = 0
+const SWIPE_SIDEBAR = 1
+const SWIPE_NOTIFICATIONS = 2
+const SWIPE_REPLY = 3
+const SWIPE_NONE = 4
+const SWIPE_PENDING = 5
+
+function selectionTick() {
+  void Haptics.selectionAsync()
+}
 
 const PROFILE_BATCH = 100
 const PROFILE_RETRY_MS = 5_000
@@ -124,6 +155,7 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [overlayMounted, setOverlayMounted] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notificationsDragging, setNotificationsDragging] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null)
@@ -134,7 +166,15 @@ export function AppChrome({ children }: PropsWithChildren) {
   const target = useSharedValue(0)
   const dragging = useSharedValue(false)
   const gestureStart = useSharedValue(0)
+  const swipeKind = useSharedValue(SWIPE_IDLE)
+  const notificationsDrag = useSharedValue(1)
+  const replyOffset = useSharedValue(0)
+  const replyTracking = useSharedValue(false)
+  const replyArmed = useSharedValue(false)
+  const [replyTarget] = useState(createSwipeReplyTarget)
   const blurTarget = useRef<ViewInstance>(null)
+  const { width } = useWindowDimensions()
+  const swipeLeftAction = config.chat.swipeLeftAction
 
   const activeChannel = useMemo(
     () => channels.find((channel) => channel.login === activeChannelLogin) ?? null,
@@ -184,30 +224,132 @@ export function AppChrome({ children }: PropsWithChildren) {
     return () => subscription.remove()
   }, [closeSidebar, sidebarOpen])
 
-  const swipe = useMemo(
-    () =>
-      Gesture.Pan()
-        .activeOffsetX([-18, 18])
-        .failOffsetY([-14, 14])
-        .onStart(() => {
-          dragging.set(true)
-          gestureStart.set(progress.get())
-        })
-        .onUpdate((event) => {
+  const showNotifications = useCallback(() => {
+    notificationsDrag.set(1)
+    setNotificationsDragging(false)
+    setNotificationsOpen(true)
+  }, [notificationsDrag])
+  const hideNotifications = useCallback(() => {
+    setNotificationsDragging(false)
+    setNotificationsOpen(false)
+  }, [])
+  const commitNotificationsDrag = useCallback(() => {
+    setNotificationsDragging(false)
+    setNotificationsOpen(true)
+  }, [])
+
+  const beginReply = useCallback(
+    () => replyTracking.set(replyTarget.begin()),
+    [replyTarget, replyTracking],
+  )
+  const endReply = replyTarget.end
+  const messageSwipe = useMemo<MessageSwipe>(
+    () => ({ offset: replyOffset, setHandler: replyTarget.setHandler }),
+    [replyOffset, replyTarget],
+  )
+
+  const swipe = useMemo(() => {
+    const leftKind =
+      swipeLeftAction === 'notifications'
+        ? SWIPE_NOTIFICATIONS
+        : swipeLeftAction === 'reply'
+          ? SWIPE_REPLY
+          : SWIPE_NONE
+    return Gesture.Pan()
+      .activeOffsetX([-18, 18])
+      .failOffsetY([-14, 14])
+      .onStart(() => {
+        gestureStart.set(progress.get())
+        if (progress.get() === 0) {
+          swipeKind.set(SWIPE_PENDING)
+          return
+        }
+        swipeKind.set(SWIPE_SIDEBAR)
+        dragging.set(true)
+      })
+      .onUpdate((event) => {
+        if (swipeKind.get() === SWIPE_PENDING) {
+          if (event.translationX === 0) return
+          if (event.translationX > 0) {
+            swipeKind.set(SWIPE_SIDEBAR)
+            dragging.set(true)
+          } else {
+            swipeKind.set(leftKind)
+            if (leftKind === SWIPE_NOTIFICATIONS) {
+              notificationsDrag.set(0)
+              scheduleOnRN(setNotificationsDragging, true)
+            } else if (leftKind === SWIPE_REPLY) {
+              replyTracking.set(false)
+              replyArmed.set(false)
+              replyOffset.set(0)
+              scheduleOnRN(beginReply)
+            }
+          }
+        }
+        const kind = swipeKind.get()
+        if (kind === SWIPE_SIDEBAR) {
           const next = gestureStart.get() + event.translationX / SIDEBAR_RAIL_WIDTH
           progress.set(Math.min(1, Math.max(0, next)))
-        })
-        .onFinalize((event) => {
-          if (!dragging.get()) return
+        } else if (kind === SWIPE_NOTIFICATIONS) {
+          notificationsDrag.set(Math.min(1, Math.max(0, -event.translationX / width)))
+        } else if (kind === SWIPE_REPLY) {
+          const pull = Math.max(0, -event.translationX)
+          const eased =
+            pull <= SWIPE_REPLY_DISTANCE
+              ? pull
+              : SWIPE_REPLY_DISTANCE + (pull - SWIPE_REPLY_DISTANCE) * REPLY_RESISTANCE
+          replyOffset.set(-Math.min(SWIPE_REPLY_MAX, eased))
+          const armed = pull >= SWIPE_REPLY_DISTANCE
+          if (armed !== replyArmed.get()) {
+            replyArmed.set(armed)
+            if (armed && replyTracking.get()) scheduleOnRN(selectionTick)
+          }
+        }
+      })
+      .onFinalize((event) => {
+        const kind = swipeKind.get()
+        swipeKind.set(SWIPE_IDLE)
+        if (kind === SWIPE_SIDEBAR) {
           dragging.set(false)
           const projected = progress.get() + (event.velocityX / SIDEBAR_RAIL_WIDTH) * 0.08
           settle(projected > 0.5)
-        }),
-    [dragging, gestureStart, progress, settle],
-  )
+        } else if (kind === SWIPE_NOTIFICATIONS) {
+          const projected = notificationsDrag.get() - (event.velocityX / width) * 0.15
+          if (projected > NOTIFICATIONS_OPEN_AT) {
+            notificationsDrag.set(withTiming(1, TIMING))
+            scheduleOnRN(commitNotificationsDrag)
+          } else {
+            notificationsDrag.set(
+              withTiming(0, TIMING, (finished) => {
+                if (finished) scheduleOnRN(setNotificationsDragging, false)
+              }),
+            )
+          }
+        } else if (kind === SWIPE_REPLY) {
+          const commit = replyTracking.get() && replyArmed.get()
+          replyTracking.set(false)
+          replyArmed.set(false)
+          replyOffset.set(withSpring(0, REPLY_SPRING))
+          scheduleOnRN(endReply, commit)
+        }
+      })
+  }, [
+    beginReply,
+    commitNotificationsDrag,
+    dragging,
+    endReply,
+    gestureStart,
+    notificationsDrag,
+    progress,
+    replyArmed,
+    replyOffset,
+    replyTracking,
+    settle,
+    swipeKind,
+    swipeLeftAction,
+    width,
+  ])
 
-  const openNotifications = useCallback(() => setNotificationsOpen(true), [])
-  const closeNotifications = useCallback(() => setNotificationsOpen(false), [])
   const openSettings = useCallback(() => setSettingsOpen(true), [])
   const handleOptions = useCallback(
     (login: string, anchor: MenuAnchor) => setMenu({ login, anchor }),
@@ -234,14 +376,14 @@ export function AppChrome({ children }: PropsWithChildren) {
     () =>
       onUserSearchRequest(({ channel, login }) => {
         setSheetLogin(null)
-        setNotificationsOpen(false)
+        hideNotifications()
         setSettingsOpen(false)
         setMenu(null)
         closeSidebar()
         setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel, user: login }))
         setSearchOpen(true)
       }),
-    [closeSidebar],
+    [closeSidebar, hideNotifications],
   )
   const closeSearch = useCallback(() => setSearchOpen(false), [])
 
@@ -249,14 +391,14 @@ export function AppChrome({ children }: PropsWithChildren) {
     (login: string) => {
       if (!channels.some((channel) => channel.login === login)) return
       setActiveChannel(login)
-      setNotificationsOpen(false)
+      hideNotifications()
       setSettingsOpen(false)
       setSearchOpen(false)
       setSheetLogin(null)
       setMenu(null)
       closeSidebar()
     },
-    [channels, closeSidebar, setActiveChannel],
+    [channels, closeSidebar, hideNotifications, setActiveChannel],
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
@@ -303,7 +445,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         notificationCount={notificationCount}
         onToggleSidebar={toggleSidebar}
         onChannelPress={handleChannelPress}
-        onNotificationsPress={openNotifications}
+        onNotificationsPress={showNotifications}
         onSearchPress={openGlobalSearch}
         onSettingsPress={openSettings}
       />
@@ -326,7 +468,9 @@ export function AppChrome({ children }: PropsWithChildren) {
             ]}
           >
             <BlurTargetView ref={blurTarget} style={styles.content}>
-              <ChromeActionsProvider value={chromeActions}>{children}</ChromeActionsProvider>
+              <ChromeActionsProvider value={chromeActions}>
+                <MessageSwipeProvider value={messageSwipe}>{children}</MessageSwipeProvider>
+              </ChromeActionsProvider>
             </BlurTargetView>
 
             {overlayMounted ? (
@@ -363,8 +507,10 @@ export function AppChrome({ children }: PropsWithChildren) {
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
 
       <NotificationCenterScreen
-        visible={notificationsOpen}
-        onClose={closeNotifications}
+        visible={notificationsOpen || notificationsDragging}
+        drag={notificationsDrag}
+        animateIn={!notificationsDragging}
+        onClose={hideNotifications}
         onNavigate={openChannel}
         onOpenPing={openPing}
       />

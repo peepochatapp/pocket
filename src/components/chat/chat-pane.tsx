@@ -11,7 +11,13 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
-import Animated, { FadeIn, FadeOut, useAnimatedStyle } from 'react-native-reanimated'
+import Animated, {
+  FadeIn,
+  FadeOut,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
@@ -25,12 +31,18 @@ import { useChatDisplay } from '@/components/chat/chat-display'
 import { AutomodSheet } from '@/components/chat/automod-sheet'
 import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { useChromeActions } from '@/components/chrome/chrome-actions'
+import {
+  SWIPE_REPLY_DISTANCE,
+  useMessageSwipe,
+  type SwipeReplyHandler,
+} from '@/components/chrome/message-swipe'
 import { EmptyState } from '@/components/ui/empty-state'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import {
   ChatRowView,
   JUMP_HIGHLIGHT_MS,
   type ChatPressHandlers,
+  type RowSwipeStyles,
 } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/message-actions-menu'
@@ -87,10 +99,17 @@ function rowType(row: ChatRow) {
 
 type Selection = { id: string | null; active: boolean }
 
+type ListSwipe = {
+  rowId: string | null
+  styles: RowSwipeStyles
+  onTouchRow: (row: ChatRow) => void
+}
+
 function ChatMessages({
   channelLogin,
   colors,
   selection,
+  swipe,
   onLongPress,
   onAutomodPress,
   onUserPress,
@@ -100,6 +119,7 @@ function ChatMessages({
   channelLogin: string
   colors: ThemeColors
   selection: Selection
+  swipe: ListSwipe | null
   onLongPress: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
@@ -309,9 +329,10 @@ function ChatMessages({
   const jumpRowId = jumpHighlight?.rowId ?? null
   const selectedId = selection.id
   const selectionActive = selection.active
+  const swipeRowId = swipe?.rowId ?? null
   const extraData = useMemo(
-    () => ({ jumpRowId, selectedId, selectionActive }),
-    [jumpRowId, selectedId, selectionActive],
+    () => ({ jumpRowId, selectedId, selectionActive, swipe }),
+    [jumpRowId, selectedId, selectionActive, swipe],
   )
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
@@ -323,11 +344,16 @@ function ChatMessages({
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
+        onTouchRow={swipe?.onTouchRow}
+        swipeable={swipe !== null}
+        swipe={swipe && item.id === swipeRowId ? swipe.styles : undefined}
         jumpHighlighted={item.id === jumpRowId}
         selected={item.id === selectedId ? selectionActive : undefined}
       />
     ),
     [
+      swipe,
+      swipeRowId,
       colors,
       onLongPress,
       onAutomodPress,
@@ -531,6 +557,49 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     [],
   )
 
+  const messageSwipe = useMessageSwipe()
+  const fallbackOffset = useSharedValue(0)
+  const swipeOffset = messageSwipe?.offset ?? fallbackOffset
+  const swipeReply = messageSwipe !== null && config.chat.swipeLeftAction === 'reply'
+  const touchedRow = useRef<ChatRow | null>(null)
+  const swipingRow = useRef<ChatMessageRow | null>(null)
+  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
+  const swipeRowStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: swipeOffset.get() }],
+  }))
+  const swipeHintStyle = useAnimatedStyle(() => {
+    const pull = -swipeOffset.get()
+    return {
+      opacity: interpolate(
+        pull,
+        [SWIPE_REPLY_DISTANCE * 0.3, SWIPE_REPLY_DISTANCE],
+        [0, 1],
+        'clamp',
+      ),
+      transform: [
+        { translateX: (SWIPE_REPLY_DISTANCE - pull) / 2 },
+        { scale: interpolate(pull, [0, SWIPE_REPLY_DISTANCE], [0.6, 1], 'clamp') },
+      ],
+    }
+  })
+  const handleTouchRow = useCallback((row: ChatRow) => {
+    touchedRow.current = row
+  }, [])
+  const clearTouchedRow = useCallback(() => {
+    touchedRow.current = null
+  }, [])
+  const listSwipe = useMemo<ListSwipe | null>(
+    () =>
+      swipeReply
+        ? {
+            rowId: swipeRowId,
+            styles: { row: swipeRowStyle, hint: swipeHintStyle },
+            onTouchRow: handleTouchRow,
+          }
+        : null,
+    [handleTouchRow, swipeHintStyle, swipeReply, swipeRowId, swipeRowStyle],
+  )
+
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 
   const handleLongPress = useCallback(
@@ -558,6 +627,31 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     },
     [startReply],
   )
+
+  useEffect(() => {
+    if (!messageSwipe || !swipeReply) return
+    const handler: SwipeReplyHandler = {
+      begin: () => {
+        const row = touchedRow.current
+        if (!canSend || !row || row.kind !== 'chat' || row.deleted) {
+          swipingRow.current = null
+          return false
+        }
+        swipingRow.current = row
+        setSwipeRowId(row.id)
+        return true
+      },
+      end: (commit) => {
+        const row = swipingRow.current
+        swipingRow.current = null
+        if (!commit || !row) return
+        setSelected(null)
+        startReply(replyTargetFromMessage(row.message))
+      },
+    }
+    messageSwipe.setHandler(handler)
+    return () => messageSwipe.setHandler(null)
+  }, [canSend, messageSwipe, startReply, swipeReply])
 
   const handleReplyPress = useCallback((row: ChatMessageRow) => {
     if (row.message.reply) setThread(replyTargetFromReply(row.message.reply))
@@ -593,6 +687,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   return (
     <Animated.View
       style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}
+      onTouchStartCapture={swipeReply ? clearTouchedRow : undefined}
     >
       <ConnectionBanner colors={colors} />
       <View style={styles.messages}>
@@ -602,6 +697,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
               channelLogin={login}
               colors={colors}
               selection={selection}
+              swipe={listSwipe}
               onLongPress={handleLongPress}
               onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
               onUserPress={setUserCard}

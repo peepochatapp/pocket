@@ -12,6 +12,7 @@ import {
 } from 'react-native'
 import Animated, {
   Easing,
+  type AnimatedStyle,
   useAnimatedStyle,
   useSharedValue,
   withDelay,
@@ -26,6 +27,7 @@ import {
   type ChatDisplay,
 } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
+import { SWIPE_REPLY_DISTANCE } from '@/components/chrome/message-swipe'
 import { Icon, type IconName } from '@/components/ui/icon'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
@@ -1059,6 +1061,11 @@ function NoticeRow(props: Omit<NoticeProps, 'display'>) {
   }
 }
 
+export type RowSwipeStyles = {
+  row: AnimatedStyle<ViewStyle>
+  hint: AnimatedStyle<ViewStyle>
+}
+
 export const ChatRowView = memo(function ChatRowView({
   row,
   colors,
@@ -1067,9 +1074,15 @@ export const ChatRowView = memo(function ChatRowView({
   onUserPress,
   onEmotePress,
   onReplyPress,
+  onTouchRow,
+  swipeable = false,
+  swipe,
   jumpHighlighted = false,
   selected,
 }: RowProps & {
+  onTouchRow?: (row: ChatRow) => void
+  swipeable?: boolean
+  swipe?: RowSwipeStyles
   jumpHighlighted?: boolean
   selected?: boolean
 }) {
@@ -1089,21 +1102,32 @@ export const ChatRowView = memo(function ChatRowView({
         : undefined,
     [onLongPress],
   )
+  const body = (
+    <RowBody
+      row={row}
+      colors={colors}
+      onLongPress={handleLongPress}
+      onAutomodPress={onAutomodPress}
+      onUserPress={onUserPress}
+      onEmotePress={onEmotePress}
+      onReplyPress={onReplyPress}
+    />
+  )
   return (
     <View
       ref={rowRef}
       collapsable={false}
-      onTouchStart={onLongPress ? (event) => (touchX.current = event.nativeEvent.pageX) : undefined}
+      onTouchStart={
+        onLongPress || onTouchRow
+          ? (event) => {
+              touchX.current = event.nativeEvent.pageX
+              onTouchRow?.(row)
+            }
+          : undefined
+      }
     >
-      <RowBody
-        row={row}
-        colors={colors}
-        onLongPress={handleLongPress}
-        onAutomodPress={onAutomodPress}
-        onUserPress={onUserPress}
-        onEmotePress={onEmotePress}
-        onReplyPress={onReplyPress}
-      />
+      {swipeable ? <Animated.View style={swipe?.row}>{body}</Animated.View> : body}
+      {swipe ? <SwipeReplyHint style={swipe.hint} colors={colors} /> : null}
       {selected !== undefined ? <SelectionTint active={selected} colors={colors} /> : null}
       {jumpHighlighted ? <JumpFlash colors={colors} /> : null}
     </View>
@@ -1151,6 +1175,28 @@ function RowBody({
         />
       )
   }
+}
+
+function SwipeReplyHint({
+  style,
+  colors,
+}: {
+  style: AnimatedStyle<ViewStyle>
+  colors: ThemeColors
+}) {
+  return (
+    <View pointerEvents="none" style={styles.swipeHint}>
+      <Animated.View
+        style={[
+          styles.swipeHintIcon,
+          { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
+          style,
+        ]}
+      >
+        <Icon name="reply" size={16} color={colors.text} />
+      </Animated.View>
+    </View>
+  )
 }
 
 const JUMP_HOLD_MS = 1100
@@ -1267,6 +1313,23 @@ const styles = StyleSheet.create({
   },
   selectionTint: {
     ...StyleSheet.absoluteFill,
+  },
+  swipeHint: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: 0,
+    width: SWIPE_REPLY_DISTANCE,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  swipeHintIcon: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   deleted: {
     opacity: 0.4,
