@@ -1359,24 +1359,9 @@ class ChatStore {
       case 'verified':
         this.flushQueuedSends()
         break
-      case 'self-state': {
-        const login = normalizeChannelLogin(event.state.channel)
-        const current = this.meta.roles[login]
-        const next = {
-          isBroadcaster: event.state.isBroadcaster,
-          isModerator: event.state.isModerator,
-          isVip: event.state.isVip,
-        }
-        if (
-          current?.isBroadcaster !== next.isBroadcaster ||
-          current?.isModerator !== next.isModerator ||
-          current?.isVip !== next.isVip
-        ) {
-          this.updateMeta({ roles: { ...this.meta.roles, [login]: next } })
-          this.syncEventSub()
-        }
+      case 'self-state':
+        this.setSelfRole(normalizeChannelLogin(event.state.channel), event.state)
         break
-      }
       case 'system':
         // Replies to what we sent (slow mode, timeouts, duplicates). Like
         // Peepochat, these show above the composer rather than in chat.
@@ -1619,6 +1604,21 @@ class ChatStore {
       cleared.delete(id)
     }
     room.clearedIds = cleared.size > 0 ? cleared : null
+  }
+
+  /** Record our role in a channel and resubscribe if mod access changed. */
+  private setSelfRole(login: string, role: { isBroadcaster: boolean; isModerator: boolean; isVip: boolean }) {
+    const current = this.meta.roles[login]
+    const next = { isBroadcaster: role.isBroadcaster, isModerator: role.isModerator, isVip: role.isVip }
+    if (
+      current?.isBroadcaster === next.isBroadcaster &&
+      current?.isModerator === next.isModerator &&
+      current?.isVip === next.isVip
+    ) {
+      return
+    }
+    this.updateMeta({ roles: { ...this.meta.roles, [login]: next } })
+    this.syncEventSub()
   }
 
   private isOwnMessage(message: TwitchChatMessage) {
@@ -1887,6 +1887,11 @@ class ChatStore {
 
     const own = this.isOwnMessage(message)
     if (!historical && own) {
+      // The send connection leaves channels after probing, so Twitch won't
+      // send it a new USERSTATE when we're modded or unmodded. Our own message
+      // coming back on the read connection carries current roles, like Peepochat.
+      const otherRoom = message.sourceRoomId && message.sourceRoomId !== (message.roomId ?? room.roomId)
+      if (!otherRoom) this.setSelfRole(login, message.flags)
       if (this.pendingSend?.channel === login) this.pendingSend = null
       this.emitOutcome({ type: 'echo', channel: login, text: message.text, isAction: message.flags.isAction })
     }
