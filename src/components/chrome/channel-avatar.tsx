@@ -5,7 +5,6 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 import { Fonts } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
-/** Channel picture, or the first two letters of the login (as Peepochat does). */
 export function ChannelAvatar({
   login,
   uri,
@@ -17,16 +16,12 @@ export function ChannelAvatar({
   login: string
   uri?: string | null
   size: number
-  /** Draws a red ring inside `size`, around a smaller picture. */
   live?: boolean
-  /** Leave room for the ring even when not live, so the picture keeps its size. */
   reserveRing?: boolean
-  /** Applies to the picture's circle, e.g. to change its corner radius. */
   style?: StyleProp<ViewStyle>
 }) {
   const colors = useTheme()
   const ring = size >= 40 ? 3 : 2
-  // Keyed by uri, so a new picture gets a fresh try.
   const [failedUri, setFailedUri] = useState<string | null>(null)
   const inset = live || reserveRing ? ring + (size >= 40 ? 2 : 1.5) : 0
   const inner = size - inset * 2
@@ -46,7 +41,8 @@ export function ChannelAvatar({
             backgroundColor: colors.backgroundElement,
           },
           style,
-        ]}>
+        ]}
+      >
         {uri && failedUri !== uri ? (
           // No crossfade: on Android a fade between two channels' pictures
           // could lose the new request and leave the circle blank. Cached

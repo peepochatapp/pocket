@@ -46,7 +46,6 @@ const THEME_OPTIONS: SegmentOption<ThemePreference>[] = [
   { value: 'dark', label: 'Dark', icon: 'moon' },
 ]
 
-// Previews use 17:38, like Peepochat's picker.
 const PREVIEW_TIME = new Date(2026, 0, 1, 17, 38).toISOString()
 const TIMESTAMP_OPTIONS: SegmentOption<MessageTimestampFormat>[] = (
   ['24-hour', '12-hour', '12-hour-meridiem', 'none'] as const
@@ -64,16 +63,26 @@ function formatEmoteScale(value: number) {
   return `${Math.round((value / CHAT_EMOTE_SCALE_DEFAULT) * 100)}%`
 }
 
-/** A sample message drawn with the current typography settings. */
 function TypographyPreview() {
   const colors = useTheme()
   const display = useChatDisplay()
   const timestamp = formatTimestamp(new Date().toISOString(), display.timestampFormat)
   return (
     <View style={[styles.preview, { backgroundColor: colors.chatBackground }]}>
-      <Text style={[display.fonts.regular, { fontSize: display.fontSize, lineHeight: display.emoteLineHeight, color: colors.chatMessage }]}>
+      <Text
+        style={[
+          display.fonts.regular,
+          {
+            fontSize: display.fontSize,
+            lineHeight: display.emoteLineHeight,
+            color: colors.chatMessage,
+          },
+        ]}
+      >
         {timestamp ? (
-          <Text style={{ fontSize: Math.max(9, display.fontSize - 3), color: colors.chatTimestamp }}>
+          <Text
+            style={{ fontSize: Math.max(9, display.fontSize - 3), color: colors.chatTimestamp }}
+          >
             {timestamp}{' '}
           </Text>
         ) : null}
@@ -81,21 +90,17 @@ function TypographyPreview() {
           style={[
             display.fonts.semiBold,
             { color: readableUsernameColor('#B57BFF', 'rcwowo', colors.chatBackground) },
-          ]}>
+          ]}
+        >
           rcwOwO
         </Text>
         <Text style={{ color: colors.chatColon }}>: </Text>
-        Hello from Peepochat Pocket!{' '}
-        <EmoteImage emote={PREVIEW_EMOTE} />
+        Hello from Peepochat Pocket! <EmoteImage emote={PREVIEW_EMOTE} />
       </Text>
     </View>
   )
 }
 
-/**
- * Outfit, the system default, or any named family the device has. Nothing is
- * downloaded, so a font from a Peepochat backup that isn't here falls back to Outfit.
- */
 function FontFamilyRow() {
   const { config, updateSettings } = usePeepochat()
   const saved = config.chat.fontFamily
@@ -115,14 +120,13 @@ function FontFamilyRow() {
         labelStyle: chatFontStyles({ kind: 'installed', family }).medium,
       })),
     ],
-    []
+    [],
   )
 
   return (
     <SettingsSelectRow
       title="Font family"
       description={resolved ? undefined : 'Not installed on this device, so chat uses Outfit.'}
-      // Older saves may spell a font differently ("sans-serif", "Serif"); show the one it resolves to.
       value={resolved ? chatFontValue(resolved) : saved}
       options={options}
       onChange={(fontFamily) => updateSettings('chat', { fontFamily })}
@@ -175,7 +179,9 @@ export function AppearancePage() {
           <SettingsSwitchRow
             title="Alternating row backgrounds"
             value={chat.alternatingRowBackgrounds}
-            onValueChange={(alternatingRowBackgrounds) => updateSettings('chat', { alternatingRowBackgrounds })}
+            onValueChange={(alternatingRowBackgrounds) =>
+              updateSettings('chat', { alternatingRowBackgrounds })
+            }
           />
           <SettingsSwitchRow
             title="Separators between messages"
@@ -201,7 +207,9 @@ export function AppearancePage() {
             title="Scale emotes with text"
             description="Emotes grow and shrink with the font size."
             value={linked}
-            onValueChange={(linkEmoteScaleToFontSize) => updateSettings('chat', { linkEmoteScaleToFontSize })}
+            onValueChange={(linkEmoteScaleToFontSize) =>
+              updateSettings('chat', { linkEmoteScaleToFontSize })
+            }
           />
           {linked ? null : (
             <SettingsSliderRow
@@ -222,7 +230,9 @@ export function AppearancePage() {
             title="Twitch badges"
             value={chat.badges.twitchEnabled}
             onValueChange={(twitchEnabled) =>
-              updateSettings('chat', (current) => ({ badges: { ...current.badges, twitchEnabled } }))
+              updateSettings('chat', (current) => ({
+                badges: { ...current.badges, twitchEnabled },
+              }))
             }
           />
           <SettingsSwitchRow
@@ -230,7 +240,9 @@ export function AppearancePage() {
             description="Awarded by subscribing to my Patreon."
             value={chat.badges.owoMemberEnabled}
             onValueChange={(owoMemberEnabled) =>
-              updateSettings('chat', (current) => ({ badges: { ...current.badges, owoMemberEnabled } }))
+              updateSettings('chat', (current) => ({
+                badges: { ...current.badges, owoMemberEnabled },
+              }))
             }
           />
         </SettingsGroup>

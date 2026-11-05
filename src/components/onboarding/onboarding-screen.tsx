@@ -26,15 +26,6 @@ import { useTheme } from '@/hooks/use-theme'
 import { parseBackup, type ParsedBackup } from '@/lib/peepochat/backup'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
-/**
- * First-run setup, mirroring Peepochat's onboarding: sign in (or restore a
- * backup and then sign in), allow notifications, and pick channels.
- *
- * Steps before sign-in are local state. After it, the step follows from what's
- * still missing, so Android killing Pocket while Twitch is open in the browser
- * lands back in the right place.
- */
-
 type Step = 'welcome' | 'review' | 'restore-sign-in' | 'notifications' | 'channels'
 type SignedOutStep = Extract<Step, 'welcome' | 'review' | 'restore-sign-in'>
 type Flow = 'fresh' | 'restore'
@@ -68,10 +59,11 @@ export function OnboardingScreen() {
   const twitch = useTwitchSignIn()
   const [access, requestAccess] = useNotificationAccess()
 
-  // Restored channels with no sign-in means a restore was interrupted.
-  const [flow, setFlow] = useState<Flow>(() => (!setupComplete && channels.length > 0 ? 'restore' : 'fresh'))
+  const [flow, setFlow] = useState<Flow>(() =>
+    !setupComplete && channels.length > 0 ? 'restore' : 'fresh',
+  )
   const [signedOutStep, setSignedOutStep] = useState<SignedOutStep>(() =>
-    flow === 'restore' ? 'restore-sign-in' : 'welcome'
+    flow === 'restore' ? 'restore-sign-in' : 'welcome',
   )
   const [pendingBackup, setPendingBackup] = useState<ParsedBackup | null>(null)
   const [pickError, setPickError] = useState<string | null>(null)
@@ -89,14 +81,12 @@ export function OnboardingScreen() {
   else if (channels.length === 0) step = 'channels'
   else step = 'done'
 
-  // Remembered so the progress bar keeps its length once notifications are allowed.
   if (step === 'notifications' && !notificationsShown) setNotificationsShown(true)
 
   useEffect(() => {
     if (step === 'done' && !setupComplete) completeSetup()
   }, [completeSetup, setupComplete, step])
 
-  // Direction for the slide: forward from the right, back from the left.
   const [transition, setTransition] = useState<{ step: Step; direction: StepDirection }>({
     step: 'welcome',
     direction: 1,
@@ -113,14 +103,14 @@ export function OnboardingScreen() {
     'channels',
   ]
 
-  // ---------- actions ----------
-
   const pickBackup = async () => {
     if (picking) return
     setPicking(true)
     setPickError(null)
     try {
-      const picked = await File.pickFileAsync({ mimeTypes: ['application/json', 'text/plain', '*/*'] })
+      const picked = await File.pickFileAsync({
+        mimeTypes: ['application/json', 'text/plain', '*/*'],
+      })
       if (picked.canceled) return
       const backup = parseBackup(await picked.result.text())
       setPendingBackup(backup)
@@ -150,7 +140,6 @@ export function OnboardingScreen() {
     setSignedOutStep('welcome')
   }
 
-  // Undo the restore: nothing else is set up yet, so start from a clean slate.
   const cancelRestore = useCallback(async () => {
     await deleteAllData()
     setFlow('fresh')
@@ -162,7 +151,6 @@ export function OnboardingScreen() {
     setRequesting(true)
     try {
       const result = await requestAccess()
-      // Blocked stays on this step to open system settings; turning them on there should still notify.
       if (result !== 'blocked') {
         updateSettings('highlights', { systemNotificationsEnabled: result === 'allowed' })
         setNotificationsAnswered(true)
@@ -173,7 +161,6 @@ export function OnboardingScreen() {
   }
 
   const skipNotifications = () => {
-    // Don't let the background service ask again right after.
     updateSettings('highlights', { systemNotificationsEnabled: false })
     setNotificationsAnswered(true)
   }
@@ -183,7 +170,6 @@ export function OnboardingScreen() {
     if (picked[0]) setActiveChannel(picked[0].login)
   }
 
-  // Signed in, the way back is signing out again.
   const signOut = useCallback(() => {
     setNotificationsAnswered(false)
     void setAccount(null)
@@ -215,10 +201,8 @@ export function OnboardingScreen() {
     return () => subscription.remove()
   }, [])
 
-  // ---------- render ----------
-
-  // Signing back in after a sign-out goes straight to chat.
-  if (setupComplete && signedIn) return <View style={[styles.root, { backgroundColor: colors.chatBackground }]} />
+  if (setupComplete && signedIn)
+    return <View style={[styles.root, { backgroundColor: colors.chatBackground }]} />
 
   const signInBusy = twitch.status !== 'idle'
   const signInStatus = twitch.status === 'finishing' ? 'Signing you in…' : null
@@ -307,7 +291,11 @@ function WelcomeStep({
         <WelcomeHero topInset={insets.top} />
       </View>
       <Animated.View entering={FadeInDown.duration(420).delay(120)} style={styles.intro}>
-        <Image source={require('@/../assets/images/icon.png')} style={styles.logo} contentFit="cover" />
+        <Image
+          source={require('@/../assets/images/icon.png')}
+          style={styles.logo}
+          contentFit="cover"
+        />
         <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
           {returning ? 'Welcome back' : 'Welcome to Peepochat'}
         </Text>
@@ -318,8 +306,19 @@ function WelcomeStep({
         </Text>
       </Animated.View>
       <ActionTray>
-        <PrimaryButton label="Sign in with Twitch" onPress={onSignIn} busy={busy} disabled={picking} />
-        <SecondaryButton label="Restore a backup" icon="restore" onPress={onRestore} busy={picking} disabled={busy} />
+        <PrimaryButton
+          label="Sign in with Twitch"
+          onPress={onSignIn}
+          busy={busy}
+          disabled={picking}
+        />
+        <SecondaryButton
+          label="Restore a backup"
+          icon="restore"
+          onPress={onRestore}
+          busy={picking}
+          disabled={busy}
+        />
         {error ? <TrayNote error>{error}</TrayNote> : status ? <TrayNote>{status}</TrayNote> : null}
       </ActionTray>
     </Animated.View>
@@ -340,7 +339,6 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.four,
     gap: Spacing.two,
   },
-  // The app icon, resting over the bottom of the hero.
   logo: {
     width: 104,
     height: 104,

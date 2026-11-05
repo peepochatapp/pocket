@@ -10,7 +10,6 @@ export type ChatCommand = {
 
 export const ANNOUNCEMENT_COLORS = ['primary', 'blue', 'green', 'orange', 'purple'] as const
 
-/** Same list and wording as Peepochat. */
 export const CHAT_COMMANDS: ChatCommand[] = [
   {
     name: 'announce',
@@ -53,7 +52,10 @@ export const CHAT_COMMANDS: ChatCommand[] = [
 export function findCommand(token: string): ChatCommand | null {
   const name = token.toLowerCase()
   if (!name) return null
-  return CHAT_COMMANDS.find((command) => command.name === name || command.aliases?.includes(name)) ?? null
+  return (
+    CHAT_COMMANDS.find((command) => command.name === name || command.aliases?.includes(name)) ??
+    null
+  )
 }
 
 export function usageLine(command: ChatCommand) {
@@ -71,7 +73,6 @@ export function parseCommand(input: string): ParsedCommand | null {
   return { name: body.slice(0, space).toLowerCase(), args: body.slice(space + 1).trim() }
 }
 
-/** First whitespace-separated word, and everything after it. */
 export function splitFirst(value: string): [string, string] {
   const trimmed = value.trim()
   const space = trimmed.search(/\s/)
@@ -79,12 +80,8 @@ export function splitFirst(value: string): [string, string] {
   return [trimmed.slice(0, space), trimmed.slice(space + 1).trim()]
 }
 
-// ---------- completion ----------
-
 export type CommandCompletion =
-  /** Typing the command name: matching commands to pick from. */
   | { kind: 'list'; range: TextRange; commands: ChatCommand[]; exact: boolean }
-  /** Typing arguments for a known command. */
   | { kind: 'usage'; command: ChatCommand }
 
 export function findCommandCompletion(text: string, cursor: number): CommandCompletion | null {
@@ -100,7 +97,7 @@ export function findCommandCompletion(text: string, cursor: number): CommandComp
   const query = text.slice(1, end).toLowerCase()
   const commands = CHAT_COMMANDS.filter(
     (command) =>
-      command.name.startsWith(query) || command.aliases?.some((alias) => alias.startsWith(query))
+      command.name.startsWith(query) || command.aliases?.some((alias) => alias.startsWith(query)),
   )
   if (commands.length === 0) return null
   return { kind: 'list', range: { start: 0, end }, commands, exact: findCommand(query) !== null }

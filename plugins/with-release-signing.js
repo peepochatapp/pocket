@@ -39,7 +39,6 @@ module.exports = function withReleaseSigning(config) {
     let gradle = config.modResults.contents
     if (gradle.includes("findProperty('releaseStoreFile')")) return config
 
-    // Add a release signing config after the debug one.
     gradle = replaceOnce(
       gradle,
       /(signingConfigs\s*\{\s*debug\s*\{[^}]*\})/,
@@ -47,7 +46,6 @@ module.exports = function withReleaseSigning(config) {
       'the debug signing config',
     )
 
-    // Point the release build type at it.
     gradle = replaceOnce(
       gradle,
       /(release\s*\{[^{}]*?)signingConfig signingConfigs\.debug/,

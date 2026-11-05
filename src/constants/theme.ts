@@ -1,9 +1,5 @@
 import { FontFamily } from '@/constants/fonts'
 
-/**
- * Palette mirrors Peepochat's purple scheme (src/index.css in the web app),
- * converted from OKLCH to hex. Chrome surfaces follow the Pocket mockup.
- */
 export const Colors = {
   light: {
     text: '#0C090C',
@@ -39,11 +35,9 @@ export const Colors = {
     live: '#EB0400',
     ping: '#F23F43',
     overlay: 'rgba(20, 8, 22, 0.35)',
-    /** Dims what's behind a sheet. Tinted to the palette, like `overlay`, but stronger. */
     sheetBackdrop: 'rgba(20, 8, 22, 0.42)',
     card: '#FFFFFF',
     cardBorder: '#EDE1ED',
-    /** Footer tray that holds a sheet's actions, set apart from its info. */
     tray: '#F4E8F4',
   },
   dark: {
@@ -109,10 +103,6 @@ export const Radius = {
   xl: 22,
 } as const
 
-/**
- * Press feedback. Neutral surfaces darken to `backgroundSelected` instead;
- * these are for coloured buttons (`filled`) and bare icons with no surface (`icon`).
- */
 export const PressedOpacity = {
   filled: 0.85,
   icon: 0.6,

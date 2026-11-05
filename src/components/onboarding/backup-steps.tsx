@@ -26,7 +26,6 @@ function formatSavedAt(value: string | null) {
   return `Saved ${date.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}`
 }
 
-/** Channel pictures in a wrapping row, with a count for the rest. */
 export function ChannelStrip({ channels }: { channels: TwitchChannel[] }) {
   const colors = useTheme()
   const shown = channels.slice(0, AVATAR_LIMIT)
@@ -34,7 +33,12 @@ export function ChannelStrip({ channels }: { channels: TwitchChannel[] }) {
   return (
     <View style={styles.strip}>
       {shown.map((channel) => (
-        <ChannelAvatar key={channel.login} login={channel.login} uri={channel.profileImageUrl} size={36} />
+        <ChannelAvatar
+          key={channel.login}
+          login={channel.login}
+          uri={channel.profileImageUrl}
+          size={36}
+        />
       ))}
       {rest > 0 ? (
         <View style={[styles.more, { backgroundColor: colors.backgroundElement }]}>
@@ -87,10 +91,16 @@ export function BackupReviewStep({
       actions={
         <>
           <PrimaryButton label="Restore and sign in" onPress={onRestore} busy={busy} />
-          <SecondaryButton label="Choose a different file" icon="restore" onPress={onChooseAnother} disabled={busy} />
+          <SecondaryButton
+            label="Choose a different file"
+            icon="restore"
+            onPress={onChooseAnother}
+            disabled={busy}
+          />
           {error ? <TrayNote error>{error}</TrayNote> : null}
         </>
-      }>
+      }
+    >
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
         <View style={styles.accountRow}>
           <ChannelAvatar login={account?.login ?? 'pc'} uri={account?.profileImageUrl} size={44} />
@@ -105,7 +115,9 @@ export function BackupReviewStep({
         </View>
 
         <View style={[styles.section, divider]}>
-          <Text style={[styles.sectionTitle, { color: colors.text }]}>{plural(channels.length, 'channel')}</Text>
+          <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            {plural(channels.length, 'channel')}
+          </Text>
           {channels.length > 0 ? (
             <ChannelStrip channels={channels} />
           ) : (
@@ -159,11 +171,22 @@ export function RestoreSignInStep({
       actions={
         <>
           <PrimaryButton label="Sign in with Twitch" onPress={onSignIn} busy={busy} />
-          {error ? <TrayNote error>{error}</TrayNote> : status ? <TrayNote>{status}</TrayNote> : null}
+          {error ? (
+            <TrayNote error>{error}</TrayNote>
+          ) : status ? (
+            <TrayNote>{status}</TrayNote>
+          ) : null}
         </>
-      }>
+      }
+    >
       {channels.length > 0 ? (
-        <View style={[styles.card, styles.readyCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+        <View
+          style={[
+            styles.card,
+            styles.readyCard,
+            { backgroundColor: colors.card, borderColor: colors.cardBorder },
+          ]}
+        >
           <Text style={[styles.sectionTitle, { color: colors.text }]}>
             {plural(channels.length, 'channel')} ready to go
           </Text>

@@ -31,13 +31,13 @@ export function ComposerOverlaySlot({ overlayRef }: { overlayRef: ComposerOverla
       entering={FadeIn.duration(120)}
       exiting={FadeOut.duration(100)}
       style={styles.slot}
-      pointerEvents="box-none">
+      pointerEvents="box-none"
+    >
       {node}
     </Animated.View>
   )
 }
 
-/** Shows `node` in the pane's overlay slot; null hides it. */
 export function useComposerOverlay(overlayRef: ComposerOverlayRef | undefined, node: ReactNode) {
   useLayoutEffect(() => {
     overlayRef?.current?.(node)
@@ -46,7 +46,7 @@ export function useComposerOverlay(overlayRef: ComposerOverlayRef | undefined, n
     () => () => {
       overlayRef?.current?.(null)
     },
-    [overlayRef]
+    [overlayRef],
   )
 }
 

@@ -1,6 +1,15 @@
 import { Image } from 'expo-image'
 import { Children, Fragment, isValidElement, useState, type ReactNode } from 'react'
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View, type StyleProp, type TextStyle } from 'react-native'
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Switch,
+  Text,
+  View,
+  type StyleProp,
+  type TextStyle,
+} from 'react-native'
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -14,17 +23,16 @@ import { useTheme } from '@/hooks/use-theme'
 export const PAGE_PADDING = Spacing.three
 const ROW_PADDING_X = 18
 const ROW_MIN_HEIGHT = 56
-/** Padding around, and gap between, a segmented picker's options. */
 const SEGMENT_INSET = 4
 
-/** Scrollable page body that keeps focused inputs above the keyboard. */
 export function SettingsPage({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
   return (
     <KeyboardAwareScrollView
       bottomOffset={Spacing.four}
       contentContainerStyle={[styles.page, { paddingBottom: Spacing.four + insets.bottom }]}
-      keyboardShouldPersistTaps="handled">
+      keyboardShouldPersistTaps="handled"
+    >
       {children}
     </KeyboardAwareScrollView>
   )
@@ -38,7 +46,6 @@ export function SettingsSection({
 }: {
   title?: string
   description?: string
-  /** Everything in the section is a placeholder for now. */
   soon?: boolean
   children: ReactNode
 }) {
@@ -54,7 +61,9 @@ export function SettingsSection({
             </View>
           ) : null}
           {description ? (
-            <Text style={[styles.sectionDescription, { color: colors.textSecondary }]}>{description}</Text>
+            <Text style={[styles.sectionDescription, { color: colors.textSecondary }]}>
+              {description}
+            </Text>
           ) : null}
         </View>
       ) : null}
@@ -63,7 +72,6 @@ export function SettingsSection({
   )
 }
 
-/** A rounded card with hairlines between its rows. */
 export function SettingsGroup({ children }: { children: ReactNode }) {
   const colors = useTheme()
   const rows = Children.toArray(children).filter(isValidElement)
@@ -71,7 +79,9 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
     <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
       {rows.map((row, index) => (
         <Fragment key={row.key ?? index}>
-          {index > 0 ? <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} /> : null}
+          {index > 0 ? (
+            <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
+          ) : null}
           {row}
         </Fragment>
       ))}
@@ -79,11 +89,15 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
   )
 }
 
-/** Marks a setting that's saved but doesn't do anything yet. */
 export function SoonBadge() {
   const colors = useTheme()
   return (
-    <View style={[styles.soon, { borderColor: colors.cardBorder, backgroundColor: colors.backgroundSelected }]}>
+    <View
+      style={[
+        styles.soon,
+        { borderColor: colors.cardBorder, backgroundColor: colors.backgroundSelected },
+      ]}
+    >
       <Text style={[styles.soonText, { color: colors.textSecondary }]}>Soon</Text>
     </View>
   )
@@ -110,14 +124,12 @@ function RowLabel({ title, description, soon }: RowLabelProps) {
   )
 }
 
-/** `image` is a bundled asset, e.g. a provider logo. */
 function RowIcon({ icon, image, color }: { icon?: IconName; image?: number; color: string }) {
   if (image) return <Image source={image} style={styles.rowImage} contentFit="contain" />
   if (icon) return <Icon name={icon} size={20} color={color} />
   return null
 }
 
-/** Opens a sub-page. Matches the mockup's root list. */
 export function SettingsNavRow({
   icon,
   label,
@@ -133,7 +145,11 @@ export function SettingsNavRow({
       onPress={onPress}
       accessibilityRole="button"
       android_ripple={{ color: colors.backgroundSelected }}
-      style={({ pressed }) => [styles.navRow, pressed && { backgroundColor: colors.backgroundElement }]}>
+      style={({ pressed }) => [
+        styles.navRow,
+        pressed && { backgroundColor: colors.backgroundElement },
+      ]}
+    >
       <Icon name={icon} size={22} color={colors.text} />
       <Text style={[styles.navLabel, { color: colors.text }]}>{label}</Text>
     </Pressable>
@@ -163,7 +179,8 @@ export function SettingsSwitchRow({
       accessibilityState={{ checked: value, disabled }}
       accessibilityLabel={label.title}
       android_ripple={{ color: colors.backgroundSelected }}
-      style={[styles.row, disabled && styles.disabled]}>
+      style={[styles.row, disabled && styles.disabled]}
+    >
       <RowIcon icon={icon} image={image} color={colors.textSecondary} />
       <RowLabel {...label} />
       <Switch
@@ -182,11 +199,9 @@ export type SelectOption<T extends string> = {
   value: T
   label: string
   description?: string
-  /** E.g. drawing a font's name in that font. */
   labelStyle?: StyleProp<TextStyle>
 }
 
-/** Shows the current choice; tapping opens a sheet of options. */
 export function SettingsSelectRow<T extends string>({
   icon,
   value,
@@ -213,7 +228,8 @@ export function SettingsSelectRow<T extends string>({
         accessibilityState={{ disabled }}
         accessibilityHint={current ? `Currently ${current.label}` : undefined}
         android_ripple={{ color: colors.backgroundSelected }}
-        style={[styles.row, disabled && styles.disabled]}>
+        style={[styles.row, disabled && styles.disabled]}
+      >
         <RowIcon icon={icon} color={colors.textSecondary} />
         <View style={styles.rowText}>
           <View style={styles.titleLine}>
@@ -224,7 +240,9 @@ export function SettingsSelectRow<T extends string>({
             {current?.label ?? value}
           </Text>
           {label.description ? (
-            <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>{label.description}</Text>
+            <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+              {label.description}
+            </Text>
           ) : null}
         </View>
         <Icon name="chevronRight" size={18} color={colors.textSecondary} />
@@ -233,7 +251,11 @@ export function SettingsSelectRow<T extends string>({
       <Sheet visible={open} onClose={() => setOpen(false)}>
         <Text style={[styles.sheetTitle, { color: colors.text }]}>{label.title}</Text>
         <SheetScrollable>
-          <ScrollView style={styles.sheetScroll} contentContainerStyle={styles.sheetList} bounces={false}>
+          <ScrollView
+            style={styles.sheetScroll}
+            contentContainerStyle={styles.sheetList}
+            bounces={false}
+          >
             {options.map((option) => {
               const selected = option.value === value
               return (
@@ -246,9 +268,15 @@ export function SettingsSelectRow<T extends string>({
                   accessibilityRole="radio"
                   accessibilityState={{ selected }}
                   android_ripple={{ color: colors.backgroundSelected }}
-                  style={({ pressed }) => [styles.option, pressed && { backgroundColor: colors.backgroundElement }]}>
+                  style={({ pressed }) => [
+                    styles.option,
+                    pressed && { backgroundColor: colors.backgroundElement },
+                  ]}
+                >
                   <View style={styles.rowText}>
-                    <Text style={[styles.rowTitle, option.labelStyle, { color: colors.text }]}>{option.label}</Text>
+                    <Text style={[styles.rowTitle, option.labelStyle, { color: colors.text }]}>
+                      {option.label}
+                    </Text>
                     {option.description ? (
                       <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
                         {option.description}
@@ -268,7 +296,6 @@ export function SettingsSelectRow<T extends string>({
 
 export type SegmentOption<T extends string> = { value: T; label: string; icon?: IconName }
 
-/** A row of mutually exclusive buttons, for short option lists. */
 export function SettingsSegmented<T extends string>({
   value,
   options,
@@ -288,7 +315,8 @@ export function SettingsSegmented<T extends string>({
         styles.segmented,
         { backgroundColor: colors.card, borderColor: colors.cardBorder },
         disabled && styles.disabled,
-      ]}>
+      ]}
+    >
       <SlidingIndicator
         count={options.length}
         index={options.findIndex((option) => option.value === value)}
@@ -310,7 +338,8 @@ export function SettingsSegmented<T extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected, disabled }}
             accessibilityLabel={option.label}
-            style={styles.segment}>
+            style={styles.segment}
+          >
             {option.icon ? <Icon name={option.icon} size={20} color={color} /> : null}
             <Text style={[styles.segmentLabel, { color }]} numberOfLines={1}>
               {option.label}
@@ -362,7 +391,6 @@ export function SettingsSliderRow({
   )
 }
 
-/** A tappable action, like "Export backup". */
 export function SettingsButtonRow({
   icon,
   label,
@@ -388,12 +416,15 @@ export function SettingsButtonRow({
       disabled={disabled}
       accessibilityRole="button"
       android_ripple={{ color: colors.backgroundSelected }}
-      style={[styles.row, disabled && styles.disabled]}>
+      style={[styles.row, disabled && styles.disabled]}
+    >
       {icon ? <Icon name={icon} size={20} color={color} /> : null}
       <View style={styles.rowText}>
         <Text style={[styles.rowTitle, { color }]}>{label}</Text>
         {description ? (
-          <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>{description}</Text>
+          <Text style={[styles.rowDescription, { color: colors.textSecondary }]}>
+            {description}
+          </Text>
         ) : null}
       </View>
       {trailing}
@@ -401,7 +432,6 @@ export function SettingsButtonRow({
   )
 }
 
-/** Plain text inside a group, e.g. an empty state. */
 export function SettingsNote({ children }: { children: ReactNode }) {
   const colors = useTheme()
   return <Text style={[styles.note, { color: colors.textSecondary }]}>{children}</Text>

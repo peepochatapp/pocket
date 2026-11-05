@@ -27,7 +27,11 @@ import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/co
 import { useChromeActions } from '@/components/chrome/chrome-actions'
 import { EmptyState } from '@/components/ui/empty-state'
 import { SnackbarSlot } from '@/components/ui/snackbar'
-import { ChatRowView, JUMP_HIGHLIGHT_MS, type ChatPressHandlers } from '@/components/chat/chat-message-row'
+import {
+  ChatRowView,
+  JUMP_HIGHLIGHT_MS,
+  type ChatPressHandlers,
+} from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/message-actions-menu'
 import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
@@ -37,26 +41,30 @@ import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
-import { chatStore, type ChatAutomodRow, type ChatMessageRow, type ChatRow } from '@/lib/chat/chat-store'
+import {
+  chatStore,
+  type ChatAutomodRow,
+  type ChatMessageRow,
+  type ChatRow,
+} from '@/lib/chat/chat-store'
 import { subscribeToChatMessageJumps, takeChatMessageJump } from '@/lib/chat/message-jump'
 import { hasScope } from '@/lib/chat/moderation'
-import { replyTargetFromMessage, replyTargetFromReply, type ReplyTarget } from '@/lib/chat/reply-threads'
+import {
+  replyTargetFromMessage,
+  replyTargetFromReply,
+  type ReplyTarget,
+} from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 
-// How far from the newest message the user can drift before chat pauses.
 const PAUSE_OFFSET = 48
-// The list keeps its own scroll position when rows arrive; chat pauses instead.
 const NO_ANCHORING = { disabled: true } as const
 // The list remounts per channel. FlashList's default first draw adds two rows
 // per pass, each pass blocking before the first frame; fill the screen in one.
 const LIST_OVERRIDES = { initialDrawBatchSize: 64 }
-/** Recently viewed channels keep their list mounted (hidden) so switching back is instant. */
 const KEPT_LISTS = 3
-/** Jumping to the latest messages scrolls smoothly when they're within this many screens. */
 const SMOOTH_JUMP_SCREENS = 1.5
-/** Give up on the smooth scroll and jump if it hasn't arrived by now. */
 const SMOOTH_JUMP_TIMEOUT_MS = 800
 const PAUSED_PILL_HEIGHT = 34
 const PAUSED_PILL_BOTTOM = Spacing.three - 4
@@ -70,15 +78,13 @@ function rowKey(row: ChatRow) {
   return row.id
 }
 
-// Rows are recycled between items of the same type, which share a layout.
-// Messages in a callout (first message, suspicious user) nest differently.
 function rowType(row: ChatRow) {
   if (row.kind === 'notice') return `notice:${row.message.event}`
-  if (row.kind === 'chat' && (row.suspicious || (row.message.flags.isFirst && !row.historical))) return 'chat:callout'
+  if (row.kind === 'chat' && (row.suspicious || (row.message.flags.isFirst && !row.historical)))
+    return 'chat:callout'
   return row.kind
 }
 
-/** The long-pressed message, and whether its actions menu is still open. */
 type Selection = { id: string | null; active: boolean }
 
 function ChatMessages({
@@ -101,23 +107,21 @@ function ChatMessages({
   const display = useChatDisplay()
   const hideDeleted = display.deletedMessages === 'remove'
   const blocked = display.blocked
-  // Deleted messages (when removed) and blocked users' messages aren't shown.
   const isHidden = useCallback(
     (row: ChatRow) =>
       row.kind === 'chat' &&
-      ((hideDeleted && row.deleted) || (blocked !== null && blocked(row.message.userId, row.message.userName))),
-    [blocked, hideDeleted]
+      ((hideDeleted && row.deleted) ||
+        (blocked !== null && blocked(row.message.userId, row.message.userName))),
+    [blocked, hideDeleted],
   )
   const filtering = hideDeleted || blocked !== null
   const liveRows = useMemo(
     () => (filtering ? allRows.filter((row) => !isHidden(row)) : allRows),
-    [allRows, filtering, isHidden]
+    [allRows, filtering, isHidden],
   )
   const listRef = useRef<FlashListRef<ChatRow>>(null)
-  // While the user reads older messages, freeze the list so it doesn't move.
   const [frozenRows, setFrozenRows] = useState<ChatRow[] | null>(null)
 
-  // Paused chat keeps its rows but still shows deletions and AutoMod updates.
   const rowsById = useMemo(() => {
     if (!frozenRows) return null
     const byId = new Map<string, ChatRow>()
@@ -147,7 +151,6 @@ function ChatMessages({
     if (!frozenRows) return 0
     const newestFrozen = frozenRows[0]?.id
     if (!newestFrozen) return liveRows.length
-    // Look in allRows so a hidden row still marks the boundary.
     const index = allRows.findIndex((row) => row.id === newestFrozen)
     if (index === -1) return liveRows.length
     if (!filtering) return index
@@ -165,7 +168,6 @@ function ChatMessages({
   const jumpingRef = useRef(false)
   const offsetRef = useRef(0)
   const heightRef = useRef(0)
-  // Scrolling smoothly down to the latest messages; chat stays paused until it arrives.
   const catchingUpRef = useRef(false)
   const catchUpTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [catchingUp, setCatchingUp] = useState(false)
@@ -183,8 +185,6 @@ function ChatMessages({
     return true
   }, [])
 
-  // Unpause once the smooth scroll lands. The newest messages then come in
-  // at the bottom, as they do in live chat.
   const finishCatchUp = useCallback(() => {
     if (!stopCatchingUp()) return
     pausedRef.current = false
@@ -195,29 +195,31 @@ function ChatMessages({
     }
   }, [stopCatchingUp])
 
-  const handleScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    const offset = event.nativeEvent.contentOffset.y
-    offsetRef.current = offset
-    if (catchingUpRef.current) {
-      if (offset <= 4) finishCatchUp()
-      return
-    }
-    // Events from a fling can still arrive after jumping to the latest
-    // messages; don't let them pause chat again.
-    if (jumpingRef.current) {
-      if (offset <= 4) jumpingRef.current = false
-      return
-    }
-    if (offset > PAUSE_OFFSET && !pausedRef.current) {
-      pausedRef.current = true
-      setFrozenRows(liveRowsRef.current)
-    } else if (offset <= 4 && pausedRef.current) {
-      pausedRef.current = false
-      setFrozenRows(null)
-    }
-  }, [finishCatchUp])
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = event.nativeEvent.contentOffset.y
+      offsetRef.current = offset
+      if (catchingUpRef.current) {
+        if (offset <= 4) finishCatchUp()
+        return
+      }
+      // Events from a fling can still arrive after jumping to the latest
+      // messages; don't let them pause chat again.
+      if (jumpingRef.current) {
+        if (offset <= 4) jumpingRef.current = false
+        return
+      }
+      if (offset > PAUSE_OFFSET && !pausedRef.current) {
+        pausedRef.current = true
+        setFrozenRows(liveRowsRef.current)
+      } else if (offset <= 4 && pausedRef.current) {
+        pausedRef.current = false
+        setFrozenRows(null)
+      }
+    },
+    [finishCatchUp],
+  )
 
-  // Grabbing the list stops a smooth jump; chat stays paused where it is.
   const clearJump = useCallback(() => {
     jumpingRef.current = false
     stopCatchingUp()
@@ -230,7 +232,6 @@ function ChatMessages({
   const jumpToLatest = useCallback(() => {
     if (catchingUpRef.current) return
     const offset = offsetRef.current
-    // Already at the bottom (e.g. after a jump from search) there's nothing to scroll.
     if (offset > 4 && offset <= heightRef.current * SMOOTH_JUMP_SCREENS) {
       catchingUpRef.current = true
       setCatchingUp(true)
@@ -244,7 +245,6 @@ function ChatMessages({
     listRef.current?.scrollToOffset({ offset: 0, animated: false })
   }, [finishCatchUp])
 
-  // Hidden for another channel: come back at the latest messages, as a fresh list would.
   useLayoutEffect(
     () => () => {
       jumpingRef.current = false
@@ -257,11 +257,12 @@ function ChatMessages({
       setFrozenRows(null)
       listRef.current?.scrollToOffset({ offset: 0, animated: false })
     },
-    []
+    [],
   )
 
-  // Jumps from search: freeze chat on the message, centre it and flash it.
-  const [jumpHighlight, setJumpHighlight] = useState<{ rowId: string; requestId: number } | null>(null)
+  const [jumpHighlight, setJumpHighlight] = useState<{ rowId: string; requestId: number } | null>(
+    null,
+  )
 
   useEffect(() => {
     let frame = 0
@@ -281,10 +282,10 @@ function ChatMessages({
       setFrozenRows(snapshot)
       setJumpHighlight({ rowId: request.messageId, requestId: request.id })
       cancelAnimationFrame(frame)
-      // Wait for the frozen rows to render. Rows that haven't been measured
-      // yet are estimated, then corrected as they lay out.
       frame = requestAnimationFrame(() => {
-        void listRef.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }).catch(() => {})
+        void listRef.current
+          ?.scrollToIndex({ index, viewPosition: 0.5, animated: false })
+          .catch(() => {})
       })
     }
     frame = requestAnimationFrame(consume)
@@ -298,7 +299,9 @@ function ChatMessages({
   useEffect(() => {
     if (!jumpHighlight) return
     const timer = setTimeout(() => {
-      setJumpHighlight((current) => (current?.requestId === jumpHighlight.requestId ? null : current))
+      setJumpHighlight((current) =>
+        current?.requestId === jumpHighlight.requestId ? null : current,
+      )
     }, JUMP_HIGHLIGHT_MS)
     return () => clearTimeout(timer)
   }, [jumpHighlight])
@@ -308,7 +311,7 @@ function ChatMessages({
   const selectionActive = selection.active
   const extraData = useMemo(
     () => ({ jumpRowId, selectedId, selectionActive }),
-    [jumpRowId, selectedId, selectionActive]
+    [jumpRowId, selectedId, selectionActive],
   )
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
@@ -324,7 +327,17 @@ function ChatMessages({
         selected={item.id === selectedId ? selectionActive : undefined}
       />
     ),
-    [colors, onLongPress, onAutomodPress, onUserPress, onEmotePress, onReplyPress, jumpRowId, selectedId, selectionActive]
+    [
+      colors,
+      onLongPress,
+      onAutomodPress,
+      onUserPress,
+      onEmotePress,
+      onReplyPress,
+      jumpRowId,
+      selectedId,
+      selectionActive,
+    ],
   )
 
   return (
@@ -352,9 +365,12 @@ function ChatMessages({
 
       {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} /> : null}
 
-      {/* Above the composer, and above the paused pill while it shows. */}
       <SnackbarSlot
-        bottom={frozenRows && !catchingUp ? PAUSED_PILL_BOTTOM + PAUSED_PILL_HEIGHT + Spacing.two : Spacing.two}
+        bottom={
+          frozenRows && !catchingUp
+            ? PAUSED_PILL_BOTTOM + PAUSED_PILL_HEIGHT + Spacing.two
+            : Spacing.two
+        }
       />
 
       {frozenRows && !catchingUp ? (
@@ -362,7 +378,8 @@ function ChatMessages({
           entering={FadeIn.duration(150)}
           exiting={FadeOut.duration(150)}
           style={styles.pausedWrap}
-          pointerEvents="box-none">
+          pointerEvents="box-none"
+        >
           <Pressable
             onPress={jumpToLatest}
             accessibilityRole="button"
@@ -372,7 +389,8 @@ function ChatMessages({
                 backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
                 borderColor: colors.chromeButtonBorder,
               },
-            ]}>
+            ]}
+          >
             <Icon name="down" size={15} color={colors.text} />
             <Text style={[styles.pausedText, { color: colors.text }]}>
               {newCount > 0
@@ -392,13 +410,16 @@ function EmptyChat({ channelLogin }: { channelLogin: string }) {
     <EmptyState
       icon="chat"
       title="No messages yet"
-      message={connected ? 'Messages will appear here once chat activity starts.' : `Connecting to #${channelLogin}…`}
+      message={
+        connected
+          ? 'Messages will appear here once chat activity starts.'
+          : `Connecting to #${channelLogin}…`
+      }
       style={StyleSheet.absoluteFill}
     />
   )
 }
 
-/** Before any channel is added: say how, and offer to do it. */
 function NoChannels() {
   const chrome = useChromeActions()
   return (
@@ -406,7 +427,9 @@ function NoChannels() {
       icon="chat"
       title="No channels yet"
       message="Add a Twitch channel to start chatting. You can add more from the sidebar later."
-      action={chrome ? { label: 'Add channel', icon: 'add', onPress: chrome.openAddChannel } : undefined}
+      action={
+        chrome ? { label: 'Add channel', icon: 'add', onPress: chrome.openAddChannel } : undefined
+      }
     />
   )
 }
@@ -418,9 +441,15 @@ function ConnectionBanner({ colors }: { colors: ThemeColors }) {
     <Animated.View
       entering={FadeIn.duration(200)}
       exiting={FadeOut.duration(200)}
-      style={[styles.banner, { backgroundColor: colors.backgroundElement, borderBottomColor: colors.divider }]}>
+      style={[
+        styles.banner,
+        { backgroundColor: colors.backgroundElement, borderBottomColor: colors.divider },
+      ]}
+    >
       <Icon name="offline" size={14} color={colors.textSecondary} />
-      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>Reconnecting to Twitch…</Text>
+      <Text style={[styles.bannerText, { color: colors.textSecondary }]}>
+        Reconnecting to Twitch…
+      </Text>
     </Animated.View>
   )
 }
@@ -442,17 +471,25 @@ function useKeyboardPadding() {
 export function ChatPane({ channelLogin, canSend }: Props) {
   const colors = useTheme()
   const { account, config, channels } = usePeepochat()
-  const [recentLogins, setRecentLogins] = useState<string[]>(() => (channelLogin ? [channelLogin] : []))
+  const [recentLogins, setRecentLogins] = useState<string[]>(() =>
+    channelLogin ? [channelLogin] : [],
+  )
   if (channelLogin && recentLogins[0] !== channelLogin) {
-    setRecentLogins([channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(0, KEPT_LISTS))
+    setRecentLogins(
+      [channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(
+        0,
+        KEPT_LISTS,
+      ),
+    )
   }
-  // Stable order, so switching only hides and shows lists instead of moving them.
   const keptLogins = useMemo(
     () =>
       [...recentLogins]
         .sort()
-        .filter((login) => login === channelLogin || channels.some((channel) => channel.login === login)),
-    [channelLogin, channels, recentLogins]
+        .filter(
+          (login) => login === channelLogin || channels.some((channel) => channel.login === login),
+        ),
+    [channelLogin, channels, recentLogins],
   )
   const canReply = canSend && config.chat.messageQuickActions.replyEnabled
   const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
@@ -462,9 +499,11 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
   const [selected, setSelected] = useState<MessageMenuTarget | null>(null)
-  // Stays on the last long-pressed message so its tint can fade out after the menu closes.
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const selection = useMemo<Selection>(() => ({ id: selectedId, active: selected !== null }), [selectedId, selected])
+  const selection = useMemo<Selection>(
+    () => ({ id: selectedId, active: selected !== null }),
+    [selectedId, selected],
+  )
   const [pickerOpen, setPickerOpen] = useState(false)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
@@ -472,7 +511,6 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const [thread, setThread] = useState<ReplyTarget | null>(null)
   const [replyChannel, setReplyChannel] = useState(channelLogin)
 
-  // A reply only makes sense in the channel it was started in.
   if (replyChannel !== channelLogin) {
     setReplyChannel(channelLogin)
     setReply(null)
@@ -484,23 +522,25 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     setPickerOpen(false)
   }
 
-  // Search opens under modal sheets, so close the ones a user card can sit on.
   useEffect(
     () =>
       onUserSearchRequest(() => {
         setUserCard(null)
         setThread(null)
       }),
-    []
+    [],
   )
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 
-  const handleLongPress = useCallback((row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-    setSelected({ row, anchor: anchor ?? null, touchX: touchX ?? null })
-    setSelectedId(row.id)
-  }, [])
+  const handleLongPress = useCallback(
+    (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => {
+      void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+      setSelected({ row, anchor: anchor ?? null, touchX: touchX ?? null })
+      setSelectedId(row.id)
+    },
+    [],
+  )
 
   const handleMention = useCallback((displayName: string) => {
     composerRef.current?.insert(`@${displayName}`)
@@ -516,7 +556,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       setSelected(null)
       startReply(replyTargetFromMessage(row.message))
     },
-    [startReply]
+    [startReply],
   )
 
   const handleReplyPress = useCallback((row: ChatMessageRow) => {
@@ -528,7 +568,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       setThread(null)
       startReply(target)
     },
-    [startReply]
+    [startReply],
   )
 
   const handleThreadMention = useCallback((displayName: string) => {
@@ -551,7 +591,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   }
 
   return (
-    <Animated.View style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}>
+    <Animated.View
+      style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}
+    >
       <ConnectionBanner colors={colors} />
       <View style={styles.messages}>
         {keptLogins.map((login) => (
@@ -609,7 +651,11 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         onMention={canSend ? handleMention : undefined}
       />
       <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
-      <AutomodSheet channelLogin={channelLogin} rowId={automodId} onClose={() => setAutomodId(null)} />
+      <AutomodSheet
+        channelLogin={channelLogin}
+        rowId={automodId}
+        onClose={() => setAutomodId(null)}
+      />
 
       <EmotePicker
         visible={pickerOpen}

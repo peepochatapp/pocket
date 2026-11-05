@@ -1,13 +1,6 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PropsWithChildren,
-} from 'react'
-import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
+import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -35,7 +28,10 @@ import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { requestChatMessageJump } from '@/lib/chat/message-jump'
-import { useHasUnreadPings, useNotificationUnreadCount } from '@/lib/notifications/notification-center'
+import {
+  useHasUnreadPings,
+  useNotificationUnreadCount,
+} from '@/lib/notifications/notification-center'
 import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 import type { ChatSearchResult } from '@/lib/search/chat-search'
@@ -44,12 +40,10 @@ import { showSnackbar } from '@/lib/ui/snackbar'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
 
-/** Twitch's users endpoint takes at most 100 logins per request. */
 const PROFILE_BATCH = 100
 const PROFILE_RETRY_MS = 5_000
 const PROFILE_RETRY_MAX_MS = 5 * 60_000
 
-/** Refresh stored names/avatars once per session; streamers change them. */
 function useRefreshChannelProfiles() {
   const { account, channels, updateChannel } = usePeepochat()
   const refreshed = useRef(false)
@@ -62,17 +56,25 @@ function useRefreshChannelProfiles() {
     () => () => {
       if (retryTimer.current) clearTimeout(retryTimer.current)
     },
-    []
+    [],
   )
 
   useEffect(() => {
-    if (refreshed.current || inFlight.current || retryTimer.current || !account || channels.length === 0) return
+    if (
+      refreshed.current ||
+      inFlight.current ||
+      retryTimer.current ||
+      !account ||
+      channels.length === 0
+    )
+      return
     inFlight.current = true
     const logins = channels.map((channel) => channel.login)
     const batches: string[][] = []
-    for (let i = 0; i < logins.length; i += PROFILE_BATCH) batches.push(logins.slice(i, i + PROFILE_BATCH))
+    for (let i = 0; i < logins.length; i += PROFILE_BATCH)
+      batches.push(logins.slice(i, i + PROFILE_BATCH))
     void Promise.allSettled(
-      batches.map((batch) => fetchTwitchUsersByLogin(batch, account.accessToken, account.clientId))
+      batches.map((batch) => fetchTwitchUsersByLogin(batch, account.accessToken, account.clientId)),
     ).then((results) => {
       inFlight.current = false
       let failed = false
@@ -85,7 +87,8 @@ function useRefreshChannelProfiles() {
           const stored = channels.find((channel) => channel.login === user.login)
           if (
             stored &&
-            (stored.displayName !== user.displayName || stored.profileImageUrl !== user.profileImageUrl)
+            (stored.displayName !== user.displayName ||
+              stored.profileImageUrl !== user.profileImageUrl)
           ) {
             updateChannel(user.login, {
               displayName: user.displayName,
@@ -98,7 +101,6 @@ function useRefreshChannelProfiles() {
         refreshed.current = true
         return
       }
-      // Back off so a dead network or bad token doesn't hammer Twitch.
       const delay = Math.min(PROFILE_RETRY_MS * 2 ** failures.current, PROFILE_RETRY_MAX_MS)
       failures.current += 1
       retryTimer.current = setTimeout(() => {
@@ -125,37 +127,33 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null)
-  // Settings, search and notifications cover chat.
   useKeepScreenOn(activeChannelLogin, !settingsOpen && !searchOpen && !notificationsOpen)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
-  /** Where the sidebar is headed. Lives on the UI thread so taps and drags can't disagree. */
   const target = useSharedValue(0)
   const dragging = useSharedValue(false)
   const gestureStart = useSharedValue(0)
-  const blurTarget = useRef<View>(null)
+  const blurTarget = useRef<ViewInstance>(null)
 
   const activeChannel = useMemo(
     () => channels.find((channel) => channel.login === activeChannelLogin) ?? null,
-    [activeChannelLogin, channels]
+    [activeChannelLogin, channels],
   )
   const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
   const menuChannel = channels.find((channel) => channel.login === menu?.login) ?? null
 
-  // React only mirrors the UI thread: `sidebarOpen` drives the tap-to-close
-  // overlay and back button, `overlayMounted` keeps the blur up while visible.
   useAnimatedReaction(
     () => target.get() === 1,
     (open, previous) => {
       if (open !== previous) scheduleOnRN(setSidebarOpen, open)
-    }
+    },
   )
   useAnimatedReaction(
     () => target.get() === 1 || dragging.get() || progress.get() > 0,
     (shown, previous) => {
       if (shown !== previous) scheduleOnRN(setOverlayMounted, shown)
-    }
+    },
   )
 
   const settle = useCallback(
@@ -164,7 +162,7 @@ export function AppChrome({ children }: PropsWithChildren) {
       target.set(open ? 1 : 0)
       progress.set(withTiming(open ? 1 : 0, TIMING))
     },
-    [progress, target]
+    [progress, target],
   )
 
   const toggleSidebar = useCallback(
@@ -173,7 +171,7 @@ export function AppChrome({ children }: PropsWithChildren) {
         'worklet'
         settle(target.get() !== 1)
       }),
-    [settle, target]
+    [settle, target],
   )
   const closeSidebar = useCallback(() => scheduleOnUI(settle, false), [settle])
 
@@ -186,8 +184,6 @@ export function AppChrome({ children }: PropsWithChildren) {
     return () => subscription.remove()
   }, [closeSidebar, sidebarOpen])
 
-  // Horizontal drags on the chat open/close the sidebar; vertical drags
-  // still scroll chat.
   const swipe = useMemo(
     () =>
       Gesture.Pan()
@@ -201,15 +197,13 @@ export function AppChrome({ children }: PropsWithChildren) {
           const next = gestureStart.get() + event.translationX / SIDEBAR_RAIL_WIDTH
           progress.set(Math.min(1, Math.max(0, next)))
         })
-        // Finalize also runs when the drag is cancelled (e.g. a sheet opens
-        // mid-swipe), so the sidebar never strands half-open.
         .onFinalize((event) => {
           if (!dragging.get()) return
           dragging.set(false)
           const projected = progress.get() + (event.velocityX / SIDEBAR_RAIL_WIDTH) * 0.08
           settle(projected > 0.5)
         }),
-    [dragging, gestureStart, progress, settle]
+    [dragging, gestureStart, progress, settle],
   )
 
   const openNotifications = useCallback(() => setNotificationsOpen(true), [])
@@ -217,24 +211,25 @@ export function AppChrome({ children }: PropsWithChildren) {
   const openSettings = useCallback(() => setSettingsOpen(true), [])
   const handleOptions = useCallback(
     (login: string, anchor: MenuAnchor) => setMenu({ login, anchor }),
-    []
+    [],
   )
   const closeMenu = useCallback(() => setMenu(null), [])
-  const handleChannelPress = useCallback(() => setSheetLogin(activeChannelLogin), [activeChannelLogin])
+  const handleChannelPress = useCallback(
+    () => setSheetLogin(activeChannelLogin),
+    [activeChannelLogin],
+  )
   const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
   const openAddChannel = useCallback(() => setAddOpen(true), [])
   const chromeActions = useMemo<ChromeActions>(() => ({ openAddChannel }), [openAddChannel])
 
-  // Global from the top bar; scoped to one channel from its menu.
   const openSearch = useCallback((channel: string | null) => {
     setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel }))
     setSearchOpen(true)
   }, [])
   const openGlobalSearch = useCallback(() => openSearch(null), [openSearch])
 
-  // From a user card: covers whatever the card was opened from.
   useEffect(
     () =>
       onUserSearchRequest(({ channel, login }) => {
@@ -246,12 +241,10 @@ export function AppChrome({ children }: PropsWithChildren) {
         setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel, user: login }))
         setSearchOpen(true)
       }),
-    [closeSidebar]
+    [closeSidebar],
   )
   const closeSearch = useCallback(() => setSearchOpen(false), [])
 
-  // From the notification center or a tapped notification: straight to the
-  // channel's chat, with everything on top of it closed.
   const openChannel = useCallback(
     (login: string) => {
       if (!channels.some((channel) => channel.login === login)) return
@@ -263,12 +256,10 @@ export function AppChrome({ children }: PropsWithChildren) {
       setMenu(null)
       closeSidebar()
     },
-    [channels, closeSidebar, setActiveChannel]
+    [channels, closeSidebar, setActiveChannel],
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
-  // A ping from the notification center: its channel, scrolled to the message
-  // if chat still has it.
   const openPing = useCallback(
     (login: string, messageId: string) => {
       if (!channels.some((channel) => channel.login === login)) return
@@ -277,7 +268,7 @@ export function AppChrome({ children }: PropsWithChildren) {
       if (found) requestChatMessageJump(login, messageId)
       else showSnackbar({ message: 'This message is no longer available.' })
     },
-    [channels, openChannel]
+    [channels, openChannel],
   )
 
   const jumpToResult = useCallback(
@@ -285,11 +276,13 @@ export function AppChrome({ children }: PropsWithChildren) {
       openChannel(result.channel)
       requestChatMessageJump(result.channel, result.row.id)
     },
-    [openChannel]
+    [openChannel],
   )
 
   const railStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: interpolate(progress.get(), [0, 1], [-SIDEBAR_RAIL_WIDTH * 0.35, 0]) }],
+    transform: [
+      { translateX: interpolate(progress.get(), [0, 1], [-SIDEBAR_RAIL_WIDTH * 0.35, 0]) },
+    ],
     opacity: interpolate(progress.get(), [0, 0.6], [0, 1], 'clamp'),
   }))
 
@@ -330,7 +323,8 @@ export function AppChrome({ children }: PropsWithChildren) {
               styles.shell,
               { backgroundColor: colors.chatBackground, borderColor: colors.divider },
               shellStyle,
-            ]}>
+            ]}
+          >
             <BlurTargetView ref={blurTarget} style={styles.content}>
               <ChromeActionsProvider value={chromeActions}>{children}</ChromeActionsProvider>
             </BlurTargetView>
@@ -338,7 +332,8 @@ export function AppChrome({ children }: PropsWithChildren) {
             {overlayMounted ? (
               <Animated.View
                 style={[StyleSheet.absoluteFill, overlayStyle]}
-                pointerEvents={sidebarOpen ? 'auto' : 'none'}>
+                pointerEvents={sidebarOpen ? 'auto' : 'none'}
+              >
                 {Platform.OS === 'web' ? null : (
                   <BlurView
                     blurTarget={blurTarget}
@@ -367,11 +362,19 @@ export function AppChrome({ children }: PropsWithChildren) {
 
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
 
-      <NotificationCenterScreen visible={notificationsOpen} onClose={closeNotifications} onNavigate={openChannel}
+      <NotificationCenterScreen
+        visible={notificationsOpen}
+        onClose={closeNotifications}
+        onNavigate={openChannel}
         onOpenPing={openPing}
       />
 
-      <SearchScreen visible={searchOpen} request={searchRequest} onClose={closeSearch} onJump={jumpToResult} />
+      <SearchScreen
+        visible={searchOpen}
+        request={searchRequest}
+        onClose={closeSearch}
+        onJump={jumpToResult}
+      />
 
       <SettingsScreen visible={settingsOpen} onClose={closeSettings} />
     </GestureHandlerRootView>
@@ -393,8 +396,6 @@ const styles = StyleSheet.create({
     bottom: 0,
     width: SIDEBAR_RAIL_WIDTH,
   },
-  // The chat panel carries the divider (top + left edge), so the rail reads
-  // as part of the top bar when the sidebar opens.
   shell: {
     flex: 1,
     borderTopWidth: 1,

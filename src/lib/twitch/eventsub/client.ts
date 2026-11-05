@@ -8,7 +8,6 @@ import { closeSocket } from '@/lib/net/http'
 
 import { asRecord, asString } from './parse'
 
-// Twitch's default keepalive is 10s; a longer one saves wakeups in the background.
 const EVENTSUB_URL = 'wss://eventsub.wss.twitch.tv/ws?keepalive_timeout_seconds=30'
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 60_000
@@ -16,7 +15,6 @@ const SEEN_IDS_LIMIT = 500
 const CREATE_CONCURRENCY = 3
 const CREATE_RETRY_MAX = 5
 const CREATE_RETRY_FALLBACK_MS = 1_000
-/** Grace on top of Twitch's keepalive timeout before the socket counts as dead. */
 const KEEPALIVE_GRACE_MS = 5_000
 
 export type EventSubAuth = {
@@ -37,7 +35,6 @@ export type EventSubNotification = {
   timestamp: string
   type: string
   event: Record<string, unknown>
-  /** The channel the subscription was made for. */
   channelLogin: string | null
 }
 
@@ -66,21 +63,14 @@ function stringRecord(value: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, asString(entry)]))
 }
 
-/**
- * One EventSub WebSocket for every channel, ported from Peepochat. Keepalive
- * checks and reconnects also run from `pump()`, since timers stop while
- * Pocket is in the background.
- */
 export class EventSubClient {
   private auth: EventSubAuth | null = null
   private onNotification: (notification: EventSubNotification) => void
   private desired = new Map<string, EventSubDesiredSubscription>()
   private desiredSignature = ''
   private active = new Map<string, ActiveSubscription>()
-  /** 401s/403s: bad token, or the user lost the role or scope. Not retried until the wanted set or auth changes. */
   private denied = new Set<string>()
   private socket: WebSocket | null = null
-  /** The old socket during a session_reconnect, kept until the new one says welcome. */
   private migrating: WebSocket | null = null
   private sessionId: string | null = null
   private keepaliveMs = 30_000
@@ -94,14 +84,12 @@ export class EventSubClient {
   private syncQueued = false
   private seenIds = new Set<string>()
   private seenOrder: string[] = []
-  /** Retry waits; `pump()` resolves them too, since timers stop in the background. */
   private waits: { at: number; resolve: () => void }[] = []
 
   constructor(onNotification: (notification: EventSubNotification) => void) {
     this.onNotification = onNotification
   }
 
-  /** Sets who we are and what to listen for. Opens, updates or closes the socket to match. */
   configure(auth: EventSubAuth | null, subscriptions: EventSubDesiredSubscription[]) {
     const previous = this.auth
     this.auth = auth
@@ -111,15 +99,20 @@ export class EventSubClient {
       this.disconnect()
       return
     }
-    // A different user or token: subscriptions made with the old one are useless.
-    if (previous && (previous.userId !== auth.userId || previous.accessToken !== auth.accessToken)) {
+    if (
+      previous &&
+      (previous.userId !== auth.userId || previous.accessToken !== auth.accessToken)
+    ) {
       this.denied.clear()
       this.disconnect()
     }
 
     const next = new Map<string, EventSubDesiredSubscription>()
     for (const subscription of subscriptions) {
-      next.set(subscriptionKey(subscription.type, subscription.version, subscription.condition), subscription)
+      next.set(
+        subscriptionKey(subscription.type, subscription.version, subscription.condition),
+        subscription,
+      )
     }
     const signature = [...next.keys()].sort().join('\n')
     const changed = signature !== this.desiredSignature
@@ -131,7 +124,6 @@ export class EventSubClient {
     if (changed) this.queueSync()
   }
 
-  /** Closes the socket. `configure` or `resume` opens it again. */
   disconnect() {
     this.connectGeneration += 1
     this.syncGeneration += 1
@@ -146,7 +138,6 @@ export class EventSubClient {
     this.active.clear()
   }
 
-  /** Coming back to the foreground: reconnect now if we were waiting to. */
   resume() {
     if (!this.wanted) return
     if (!this.socket) {
@@ -158,7 +149,6 @@ export class EventSubClient {
     }
   }
 
-  /** Catches dead sockets and overdue reconnects. */
   pump(now: number) {
     this.flushWaits(now)
     if (!this.wanted) return
@@ -173,7 +163,6 @@ export class EventSubClient {
     }
   }
 
-  /** False once every wanted subscription was denied; an idle socket would just get closed by Twitch. */
   private get wanted() {
     if (!this.auth) return false
     for (const key of this.desired.keys()) if (!this.denied.has(key)) return true
@@ -199,7 +188,8 @@ export class EventSubClient {
     const socket = new WebSocket(url)
     this.socket = socket
     this.lastMessageAt = Date.now()
-    const isCurrent = () => this.migrating === socket || (generation === this.connectGeneration && this.socket === socket)
+    const isCurrent = () =>
+      this.migrating === socket || (generation === this.connectGeneration && this.socket === socket)
 
     socket.onopen = () => {
       // Backoff resets once a subscription works, not here: Twitch closes sockets with none.
@@ -249,7 +239,6 @@ export class EventSubClient {
 
     const id = asString(metadata?.message_id)
     if (id) {
-      // Twitch may resend a message; handle each once.
       if (this.seenIds.has(id)) return
       this.seenIds.add(id)
       this.seenOrder.push(id)
@@ -283,7 +272,6 @@ export class EventSubClient {
     this.sessionId = sessionId
 
     if (this.migrating) {
-      // Subscriptions carry over to the new session.
       this.closeSocket(this.migrating)
       this.migrating = null
       return
@@ -305,12 +293,20 @@ export class EventSubClient {
     this.open(url, true)
   }
 
-  private handleNotification(messageId: string, timestamp: string, payload: Record<string, unknown> | null) {
+  private handleNotification(
+    messageId: string,
+    timestamp: string,
+    payload: Record<string, unknown> | null,
+  ) {
     const subscription = asRecord(payload?.subscription)
     const event = asRecord(payload?.event)
     if (!subscription || !event) return
     const type = asString(subscription.type)
-    const key = subscriptionKey(type, asString(subscription.version), stringRecord(subscription.condition))
+    const key = subscriptionKey(
+      type,
+      asString(subscription.version),
+      stringRecord(subscription.condition),
+    )
     const active = this.active.get(key)
     if (active && !active.helixId) {
       active.helixId = asString(subscription.id) || null
@@ -354,7 +350,6 @@ export class EventSubClient {
     this.syncInFlight = run
   }
 
-  /** Deletes subscriptions no longer wanted and creates missing ones. */
   private async sync() {
     const auth = this.auth
     const sessionId = this.sessionId
@@ -368,9 +363,7 @@ export class EventSubClient {
       if (!active.helixId) continue
       try {
         await deleteTwitchEventSubSubscription({ ...auth, subscriptionId: active.helixId })
-      } catch {
-        // Best effort; they end with the session anyway.
-      }
+      } catch {}
       if (stale()) return
     }
 
@@ -407,11 +400,11 @@ export class EventSubClient {
         } catch (error) {
           if (stale()) return
           const status = error instanceof TwitchApiError ? error.status : 0
-          // 409: it already exists for this session.
           pending.status = status === 409 ? 'enabled' : 'failed'
           if (status === 409) this.reconnectAttempt = 0
           if (status === 401 || status === 403) this.denied.add(key)
-          if (status !== 409) devChatLogger.debug('eventsub:subscribe-failed', { type: desired.type, status })
+          if (status !== 409)
+            devChatLogger.debug('eventsub:subscribe-failed', { type: desired.type, status })
         }
       }
     }
@@ -427,7 +420,7 @@ export class EventSubClient {
     auth: EventSubAuth,
     sessionId: string,
     desired: EventSubDesiredSubscription,
-    stale: () => boolean
+    stale: () => boolean,
   ) {
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -473,7 +466,6 @@ export class EventSubClient {
     closeSocket(socket)
   }
 
-  /** Resolves after `ms`, by timer in the foreground or by `pump()` in the background. */
   private wait(ms: number) {
     return new Promise<void>((resolve) => {
       const entry = { at: Date.now() + ms, resolve: () => {} }

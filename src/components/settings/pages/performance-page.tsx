@@ -37,7 +37,6 @@ function readStatus(): SystemStatus | null {
   }
 }
 
-/** Android permission state, re-read when the user comes back from system settings. */
 function useSystemStatus() {
   const [status, setStatus] = useState(readStatus)
   const refresh = useCallback(() => setStatus(readStatus()), [])
@@ -73,12 +72,12 @@ function BackgroundSection() {
 
   const allowNotifications = async () => {
     const granted = await requestNotificationPermission(true)
-    // Android stops showing the prompt after it's been declined twice.
     if (!granted) BackgroundConnection?.openNotificationSettings()
     refresh()
   }
 
-  let pauseDescription = 'Stops listening for 7TV emote changes while Pocket is closed. Catches up when you come back.'
+  let pauseDescription =
+    'Stops listening for 7TV emote changes while Pocket is closed. Catches up when you come back.'
   if (!liveEmotes) pauseDescription = 'Turn on 7TV real-time emote updates in Services to use this.'
   else if (performance.batterySaver) pauseDescription = 'Battery saver pauses them after a minute.'
 
@@ -101,7 +100,9 @@ function BackgroundSection() {
           />
         ) : null}
         {enabled && !status ? (
-          <SettingsNote>{"This build of Pocket can't run in the background yet. Install a newer build."}</SettingsNote>
+          <SettingsNote>
+            {"This build of Pocket can't run in the background yet. Install a newer build."}
+          </SettingsNote>
         ) : null}
         <SettingsSelectRow
           icon="pause"
@@ -109,7 +110,9 @@ function BackgroundSection() {
           description={pauseDescription}
           value={performance.pauseSevenTvInBackground}
           options={SEVENTV_PAUSE_OPTIONS}
-          onChange={(pauseSevenTvInBackground) => updateSettings('performance', { pauseSevenTvInBackground })}
+          onChange={(pauseSevenTvInBackground) =>
+            updateSettings('performance', { pauseSevenTvInBackground })
+          }
           disabled={!liveEmotes || performance.batterySaver}
         />
       </SettingsGroup>
@@ -129,14 +132,16 @@ function BatterySaverSection() {
   const setting = config.performance.batterySaver
 
   let description = 'Turns on with Android Battery Saver.'
-  if (setting === 'system' && system.powerSave) description = 'On now, because Android Battery Saver is on.'
+  if (setting === 'system' && system.powerSave)
+    description = 'On now, because Android Battery Saver is on.'
   else if (setting === 'on') description = 'On until you turn it off.'
   else if (setting === 'off') description = 'Stays off, even with Android Battery Saver on.'
 
   return (
     <SettingsSection
       title="Battery saver"
-      description="Uses the lightest version of every option on this page. Keep screen on is turned off.">
+      description="Uses the lightest version of every option on this page. Keep screen on is turned off."
+    >
       <SettingsGroup>
         <SettingsSelectRow
           icon="batterySaver"
@@ -146,7 +151,9 @@ function BatterySaverSection() {
           options={BATTERY_SAVER_OPTIONS}
           onChange={(value) => updateSettings('performance', { batterySaver: value })}
         />
-        {batterySaver ? <SettingsNote>{"Options below are set by battery saver while it's on."}</SettingsNote> : null}
+        {batterySaver ? (
+          <SettingsNote>{"Options below are set by battery saver while it's on."}</SettingsNote>
+        ) : null}
       </SettingsGroup>
     </SettingsSection>
   )
@@ -155,11 +162,19 @@ function BatterySaverSection() {
 const KEEP_SCREEN_ON_OPTIONS: SelectOption<KeepScreenOn>[] = [
   { value: 'off', label: 'Off', description: 'The screen turns off as usual.' },
   { value: 'chat', label: 'While chat is open' },
-  { value: 'live', label: 'While the channel is live', description: 'Only when the channel you have open is live.' },
+  {
+    value: 'live',
+    label: 'While the channel is live',
+    description: 'Only when the channel you have open is live.',
+  },
 ]
 
 const REDUCE_MOTION_OPTIONS: SelectOption<SystemToggle>[] = [
-  { value: 'system', label: 'Follow system', description: 'Matches Android\'s "Remove animations".' },
+  {
+    value: 'system',
+    label: 'Follow system',
+    description: 'Matches Android\'s "Remove animations".',
+  },
   { value: 'on', label: 'On' },
   { value: 'off', label: 'Off' },
 ]
@@ -210,7 +225,11 @@ const EMOTE_QUALITY_OPTIONS: SelectOption<EmoteQuality>[] = [
 const CHAT_UPDATE_SPEED_OPTIONS: SelectOption<ChatUpdateSpeed>[] = [
   { value: 'smooth', label: 'Smooth', description: 'New messages appear right away.' },
   { value: 'balanced', label: 'Balanced', description: 'Adds them about four times a second.' },
-  { value: 'battery', label: 'Battery saver', description: 'Adds them twice a second. Easiest on busy chats.' },
+  {
+    value: 'battery',
+    label: 'Battery saver',
+    description: 'Adds them twice a second. Easiest on busy chats.',
+  },
 ]
 
 function ChatSection() {

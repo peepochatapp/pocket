@@ -1,12 +1,19 @@
 import type { ReactNode } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native'
 
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
-/** A labelled value, like "Created / Feb 4, 2018". `value: null` shows a loading bar. */
 export function InfoTile({
   label,
   value,
@@ -28,7 +35,8 @@ export function InfoTile({
         styles.tile,
         { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
         style,
-      ]}>
+      ]}
+    >
       <Text style={[styles.tileLabel, { color: colors.textSecondary }]} numberOfLines={1}>
         {label}
       </Text>
@@ -37,7 +45,8 @@ export function InfoTile({
       ) : (
         <Text
           style={[styles.tileValue, { color: colors.text }, onPress && styles.tileLink]}
-          selectable={!onPress}>
+          selectable={!onPress}
+        >
           {value}
         </Text>
       )}
@@ -45,7 +54,6 @@ export function InfoTile({
   )
 }
 
-/** Full-width or flexible action button in the card's tile style. */
 export function CardButton({
   label,
   icon,
@@ -81,8 +89,13 @@ export function CardButton({
           opacity: disabled ? 0.5 : 1,
         },
         style,
-      ]}>
-      {pending ? <ActivityIndicator size="small" color={tint} /> : <Icon name={icon} size={22} color={tint} />}
+      ]}
+    >
+      {pending ? (
+        <ActivityIndicator size="small" color={tint} />
+      ) : (
+        <Icon name={icon} size={22} color={tint} />
+      )}
       <Text style={[styles.buttonLabel, { color: tint }]} numberOfLines={1}>
         {label}
       </Text>
@@ -91,7 +104,6 @@ export function CardButton({
   )
 }
 
-/** Round icon button used in card headers. */
 export function CircleButton({
   icon,
   label,
@@ -114,13 +126,13 @@ export function CircleButton({
           backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
           borderColor: colors.chromeButtonBorder,
         },
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={22} color={colors.text} />
     </Pressable>
   )
 }
 
-/** Title row with a back button, for pages inside a card. */
 export function PageHeader({
   title,
   onBack,
@@ -138,7 +150,11 @@ export function PageHeader({
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={8}
-        style={({ pressed }) => [styles.back, pressed && { backgroundColor: colors.backgroundElement }]}>
+        style={({ pressed }) => [
+          styles.back,
+          pressed && { backgroundColor: colors.backgroundElement },
+        ]}
+      >
         <Icon name="back" size={22} color={colors.text} />
       </Pressable>
       <Text style={[styles.pageTitle, { color: colors.text }]} numberOfLines={1}>
@@ -151,7 +167,6 @@ export function PageHeader({
 
 export type CardStatus = { tone: 'success' | 'error' | 'info'; text: string }
 
-/** Result of the last action, shown inline since Pocket has no toasts. */
 export function StatusNote({ status }: { status: CardStatus }) {
   const colors = useTheme()
   const color =
@@ -161,7 +176,9 @@ export function StatusNote({ status }: { status: CardStatus }) {
         ? colors.chatFirstMessage
         : colors.textSecondary
   return (
-    <View style={[styles.status, { borderColor: color, backgroundColor: colors.backgroundElement }]}>
+    <View
+      style={[styles.status, { borderColor: color, backgroundColor: colors.backgroundElement }]}
+    >
       <Text style={[styles.statusText, { color: colors.text }]}>{status.text}</Text>
     </View>
   )

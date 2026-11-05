@@ -18,31 +18,37 @@ import {
   type ReplyTarget,
   type ReplyThread,
 } from '@/lib/chat/reply-threads'
-import { userTargetFromLogin, userTargetFromMessage, type UserCardTarget } from '@/lib/chat/user-card'
+import {
+  userTargetFromLogin,
+  userTargetFromMessage,
+  type UserCardTarget,
+} from '@/lib/chat/user-card'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 
 type Props = {
-  /** Any message in the thread; null hides the sheet. */
   seed: ReplyTarget | null
   channelLogin: string
-  /** The message the composer is replying to, tagged if it's in this thread. */
   selectedId: string | null
-  /** Replies to a message. Omit to make the sheet read-only. */
   onSelect?: (target: ReplyTarget) => void
   onMention?: (displayName: string) => void
   onClose: () => void
 }
 
-/** The whole reply thread a message belongs to: the original on top, replies under it. */
-export function ReplyThreadSheet({ seed, channelLogin, selectedId, onSelect, onMention, onClose }: Props) {
+export function ReplyThreadSheet({
+  seed,
+  channelLogin,
+  selectedId,
+  onSelect,
+  onMention,
+  onClose,
+}: Props) {
   const colors = useTheme()
   const [shown, setShown] = useState(seed)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
 
-  // Keep the last thread on screen while the sheet animates out.
   if (seed && seed !== shown) {
     setShown(seed)
     setUserCard(null)
@@ -82,15 +88,19 @@ type Handlers = {
   onEmotePress: (emote: EmoteEntry) => void
 }
 
-function ThreadBody({ seed, channelLogin, ...handlers }: Handlers & { seed: ReplyTarget; channelLogin: string }) {
+function ThreadBody({
+  seed,
+  channelLogin,
+  ...handlers
+}: Handlers & { seed: ReplyTarget; channelLogin: string }) {
   const { colors } = handlers
-  // Subscribed, so new replies show up while the sheet is open.
   const rows = useChatRows(channelLogin)
   const { blocked } = useChatDisplay()
   const thread = useMemo(() => {
     if (!blocked) return buildReplyThread(rows, seed)
-    // Blocked users' messages drop out; a blocked original is quoted without their name.
-    const visible = rows.filter((row) => row.kind !== 'chat' || !blocked(row.message.userId, row.message.userName))
+    const visible = rows.filter(
+      (row) => row.kind !== 'chat' || !blocked(row.message.userId, row.message.userName),
+    )
     const built = buildReplyThread(visible, seed)
     const snapshot = built.rootSnapshot
     if (!snapshot || !blocked(null, snapshot.userName)) return built
@@ -111,7 +121,13 @@ function ThreadBody({ seed, channelLogin, ...handlers }: Handlers & { seed: Repl
         <ScrollView style={styles.scroll} contentContainerStyle={styles.content} bounces={false}>
           <ThreadRoot thread={thread} index={0} {...handlers} />
           {thread.replies.map((row, i) => (
-            <ThreadMessage key={row.id} row={row} threadId={thread.threadId} index={i + 1} {...handlers} />
+            <ThreadMessage
+              key={row.id}
+              row={row}
+              threadId={thread.threadId}
+              index={i + 1}
+              {...handlers}
+            />
           ))}
           {thread.replies.length === 0 ? (
             <Text style={[styles.empty, { color: colors.textSecondary }]}>No replies yet.</Text>
@@ -122,10 +138,17 @@ function ThreadBody({ seed, channelLogin, ...handlers }: Handlers & { seed: Repl
   )
 }
 
-function ThreadRoot({ thread, index, ...handlers }: Handlers & { thread: ReplyThread; index: number }) {
+function ThreadRoot({
+  thread,
+  index,
+  ...handlers
+}: Handlers & { thread: ReplyThread; index: number }) {
   const { colors, selectedId, onSelect, onUserPress } = handlers
   const { fonts } = useChatDisplay()
-  if (thread.rootRow) return <ThreadMessage row={thread.rootRow} threadId={thread.threadId} index={index} {...handlers} />
+  if (thread.rootRow)
+    return (
+      <ThreadMessage row={thread.rootRow} threadId={thread.threadId} index={index} {...handlers} />
+    )
 
   const snapshot = thread.rootSnapshot
   if (!snapshot) {
@@ -135,7 +158,6 @@ function ThreadRoot({ thread, index, ...handlers }: Handlers & { thread: ReplyTh
       </Text>
     )
   }
-  // Only what the replies quoted survives: no badges, emotes or time.
   const target: ReplyTarget = {
     messageId: snapshot.id,
     threadId: thread.threadId,
@@ -159,8 +181,11 @@ function ThreadRoot({ thread, index, ...handlers }: Handlers & { thread: ReplyTh
           colors={colors}
           onPress={() => onUserPress(userTargetFromLogin(snapshot.userName, snapshot.displayName))}
         />
-      }>
-      <Text style={[styles.body, fonts.regular, { color: colors.chatMessage }]}>{snapshot.text}</Text>
+      }
+    >
+      <Text style={[styles.body, fonts.regular, { color: colors.chatMessage }]}>
+        {snapshot.text}
+      </Text>
     </MessageShell>
   )
 }
@@ -180,15 +205,16 @@ function ThreadMessage({
   const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
   const reply = message.reply
-  // Threads are flat, so say who a reply answered when it wasn't the original.
   const answered =
     reply && reply.parentMessageId !== threadId
       ? display.blocked?.(null, reply.parentUserName)
         ? BLOCKED_USER_NAME
         : reply.parentDisplayName
       : null
-  // Deleted messages can't be replied to.
-  const onReply = onSelect && !row.deleted ? () => onSelect({ ...replyTargetFromMessage(message), threadId }) : undefined
+  const onReply =
+    onSelect && !row.deleted
+      ? () => onSelect({ ...replyTargetFromMessage(message), threadId })
+      : undefined
 
   return (
     <MessageShell
@@ -199,7 +225,9 @@ function ThreadMessage({
       replyLabel={message.displayName}
       header={
         <>
-          {timestamp ? <Text style={[styles.meta, { color: colors.chatTimestamp }]}>{timestamp}</Text> : null}
+          {timestamp ? (
+            <Text style={[styles.meta, { color: colors.chatTimestamp }]}>{timestamp}</Text>
+          ) : null}
           <Text style={[styles.nameLine, display.fonts.regular]} numberOfLines={1}>
             {badgeList(row, display, colors)}
             <Name
@@ -211,14 +239,25 @@ function ThreadMessage({
             />
           </Text>
           {answered ? (
-            <Text style={[styles.meta, styles.answered, { color: colors.textSecondary }]} numberOfLines={1}>
+            <Text
+              style={[styles.meta, styles.answered, { color: colors.textSecondary }]}
+              numberOfLines={1}
+            >
               to @{answered}
             </Text>
           ) : null}
         </>
-      }>
+      }
+    >
       {row.deleted ? (
-        <Text style={[styles.body, display.fonts.regular, styles.deleted, { color: colors.textSecondary }]}>
+        <Text
+          style={[
+            styles.body,
+            display.fonts.regular,
+            styles.deleted,
+            { color: colors.textSecondary },
+          ]}
+        >
           Message deleted
         </Text>
       ) : (
@@ -228,7 +267,8 @@ function ThreadMessage({
             display.fonts.regular,
             { color: message.flags.isAction ? nameColor : colors.chatMessage },
             message.flags.isAction && styles.italic,
-          ]}>
+          ]}
+        >
           {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
         </Text>
       )}
@@ -255,15 +295,19 @@ function Name({
     : (display.nicknames.get(userName.toLowerCase()) ?? displayName)
   return (
     <Text
-      style={[styles.name, display.fonts.semiBold, { color: readableUsernameColor(color, userName, colors.chatBackground) }]}
+      style={[
+        styles.name,
+        display.fonts.semiBold,
+        { color: readableUsernameColor(color, userName, colors.chatBackground) },
+      ]}
       onPress={onPress}
-      suppressHighlighting>
+      suppressHighlighting
+    >
       {name}
     </Text>
   )
 }
 
-/** One message: header and body on the left, a reply button on the right. */
 function MessageShell({
   colors,
   index,
@@ -274,7 +318,6 @@ function MessageShell({
   children,
 }: {
   colors: ThemeColors
-  /** Position in the thread, for alternating backgrounds. */
   index: number
   selected: boolean
   onReply?: () => void
@@ -283,7 +326,6 @@ function MessageShell({
   children: ReactNode
 }) {
   const display = useChatDisplay()
-  // Same row chrome as chat, so the thread follows the alternating rows and separator settings.
   const striped = display.alternatingRows && index % 2 === 1
   return (
     <Pressable
@@ -292,9 +334,13 @@ function MessageShell({
       style={({ pressed }) => [
         styles.message,
         striped && { backgroundColor: colors.chatRowAlt },
-        display.separators && { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.divider },
+        display.separators && {
+          borderBottomWidth: StyleSheet.hairlineWidth,
+          borderBottomColor: colors.divider,
+        },
         (selected || pressed) && { backgroundColor: colors.chatMentionHighlight },
-      ]}>
+      ]}
+    >
       <View style={styles.messageMain}>
         <View style={styles.header}>
           {header}
@@ -311,7 +357,11 @@ function MessageShell({
           onPress={onReply}
           accessibilityRole="button"
           accessibilityLabel={`Reply to ${replyLabel}`}
-          style={({ pressed }) => [styles.replyButton, pressed && { backgroundColor: colors.backgroundSelected }]}>
+          style={({ pressed }) => [
+            styles.replyButton,
+            pressed && { backgroundColor: colors.backgroundSelected },
+          ]}
+        >
           <Icon name="reply" size={18} color={selected ? colors.chatLink : colors.textSecondary} />
         </Pressable>
       ) : null}
@@ -371,7 +421,6 @@ const styles = StyleSheet.create({
   answered: {
     flexShrink: 1,
   },
-  // No fixed lineHeight, like in chat: emotes draw past the line without growing it.
   body: {
     fontSize: 15,
   },

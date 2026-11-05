@@ -13,7 +13,6 @@ import { useTheme } from '@/hooks/use-theme'
 
 const PULSE = { duration: 800, easing: Easing.inOut(Easing.quad) }
 
-/** A placeholder block that gently pulses while its content loads. Stays still with reduced motion. */
 export function Skeleton({ style }: { style?: StyleProp<ViewStyle> }) {
   const colors = useTheme()
   const { reduceMotion } = usePerformance()

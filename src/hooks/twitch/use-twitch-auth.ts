@@ -29,8 +29,7 @@ export function useTwitchAuth() {
     try {
       await validateTwitchToken(token)
     } catch (err) {
-      const expired =
-        err instanceof TwitchApiError && (err.status === 401 || err.status === 403)
+      const expired = err instanceof TwitchApiError && (err.status === 401 || err.status === 403)
       if (!expired || accountRef.current?.accessToken !== token) return
       await setAccount(null)
       Alert.alert('Signed out', 'Your Twitch session expired. Sign in again to keep chatting.')

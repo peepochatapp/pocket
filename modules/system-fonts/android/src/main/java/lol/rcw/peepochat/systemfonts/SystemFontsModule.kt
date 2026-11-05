@@ -12,7 +12,6 @@ class SystemFontsModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SystemFonts")
 
-    /** Font families the system registers by name, sorted. React Native can use them as `fontFamily`. */
     Function("getFontFamilies") { SystemFontFamilies.names }
   }
 }
@@ -39,7 +38,6 @@ internal object SystemFontFamilies {
           parser.setInput(input, null)
           while (parser.next() != XmlPullParser.END_DOCUMENT) {
             if (parser.eventType != XmlPullParser.START_TAG || parser.name != "family") continue
-            // Unnamed families are per-language fallbacks, not something you can pick.
             parser.getAttributeValue(null, "name")?.trim()?.takeIf { it.isNotEmpty() }?.let(found::add)
           }
         }

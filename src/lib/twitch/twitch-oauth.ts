@@ -62,10 +62,6 @@ type PendingLogin = {
   createdAt: number
 }
 
-/**
- * Opens Twitch's authorize page in a Custom Tab. The state is saved so the
- * login can still finish if Android kills Pocket while the browser is open.
- */
 export async function openTwitchLogin(): Promise<void> {
   const state = `${POCKET_STATE_PREFIX}${Crypto.randomUUID()}`
   await setJsonItem(PENDING_LOGIN_KEY, {
@@ -83,10 +79,9 @@ export async function openTwitchLogin(): Promise<void> {
   })
 
   // Same task as the app, so the callback link closes the tab on its way back.
-  await WebBrowser.openBrowserAsync(
-    `https://id.twitch.tv/oauth2/authorize?${params.toString()}`,
-    { createTask: false }
-  )
+  await WebBrowser.openBrowserAsync(`https://id.twitch.tv/oauth2/authorize?${params.toString()}`, {
+    createTask: false,
+  })
 }
 
 export function isTwitchOAuthCallbackUrl(url: string): boolean {
@@ -120,12 +115,8 @@ function parseCallbackParams(url: string): Map<string, string> {
 
 const handledUrls = new Set<string>()
 
-/**
- * Reads a peepochat://oauth callback. Returns null when it isn't for a login
- * this device started, or was already handled.
- */
 export async function consumeTwitchOAuthCallback(
-  url: string
+  url: string,
 ): Promise<TwitchOAuthResult | TwitchOAuthError | null> {
   if (!isTwitchOAuthCallbackUrl(url) || handledUrls.has(url)) return null
   handledUrls.add(url)
@@ -145,7 +136,6 @@ export async function consumeTwitchOAuthCallback(
   const error = params.get('error')
   if (error) {
     return {
-      // Twitch reports its Cancel button as access_denied.
       error: error === 'access_denied' ? 'cancelled' : error,
       errorDescription: params.get('error_description') || null,
     }
@@ -167,7 +157,7 @@ export function formatTwitchOAuthError(error: TwitchOAuthError): string {
 }
 
 export function isTwitchOAuthError(
-  value: TwitchOAuthResult | TwitchOAuthError
+  value: TwitchOAuthResult | TwitchOAuthError,
 ): value is TwitchOAuthError {
   return 'error' in value
 }

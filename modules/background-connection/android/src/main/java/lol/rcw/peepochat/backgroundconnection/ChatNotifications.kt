@@ -10,17 +10,11 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
-/**
- * Ping and go-live notifications. Each one is tagged with its channel so
- * opening that channel in Pocket can clear them all at once. Tapping one
- * opens [url] (a peepochat:// link) in Pocket.
- */
 object ChatNotifications {
   private const val TAG = "PocketNotifications"
   private const val PINGS_CHANNEL_ID = "peepochat_pings"
   private const val LIVE_CHANNEL_ID = "peepochat_live"
   private const val TAG_PREFIX = "pocket:"
-  /** The green from Peepochat's icon. */
   private const val BRAND_GREEN = 0xFF6FF6B1.toInt()
 
   fun ensureChannels(context: Context) {
@@ -41,7 +35,6 @@ object ChatNotifications {
     }
   }
 
-  /** Returns false when notifications are off or the permission is missing. */
   fun show(context: Context, kind: String, key: String, channelLogin: String, title: String, body: String, url: String): Boolean {
     val manager = NotificationManagerCompat.from(context)
     if (!manager.areNotificationsEnabled()) return false
@@ -80,7 +73,6 @@ object ChatNotifications {
     }
   }
 
-  /** Clears every notification for a channel. */
   fun cancelChannel(context: Context, channelLogin: String) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     val tag = TAG_PREFIX + channelLogin
@@ -89,7 +81,6 @@ object ChatNotifications {
     }
   }
 
-  /** Clears every ping and live notification, leaving the background one. */
   fun cancelAll(context: Context) {
     val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     for (active in manager.activeNotifications) {

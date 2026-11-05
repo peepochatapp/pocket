@@ -1,7 +1,7 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { Image, type ImageSource } from 'expo-image'
 import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native'
+import { StyleSheet, Text, View, type LayoutChangeEvent, type ViewInstance } from 'react-native'
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 
 import { CHANNEL_GAP, CHANNEL_ICON_SIZE, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
@@ -9,11 +9,6 @@ import { ChatMetrics, Fonts, Radius } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import { useResolvedScheme, useTheme } from '@/hooks/use-theme'
-
-/**
- * A slice of the app at full size, tilted: the channel rail and a chat that
- * keeps moving. Content matches the web client's landing page.
- */
 
 type Emote = { source: ImageSource; aspect: number }
 
@@ -126,9 +121,7 @@ const CHANNELS = [
   },
 ]
 
-// More rows than fit, so the oldest leaves well above the visible area.
 const VISIBLE = 22
-// Set to e.g. -6 to tilt the slice; the canvas grows to cover the corners.
 const TILT_DEG = 0
 const TILT = (Math.abs(TILT_DEG) * Math.PI) / 180
 const TILT_MARGIN = TILT_DEG ? 8 : 0
@@ -157,7 +150,6 @@ function initialRows(): Row[] {
   }))
 }
 
-// Same fit as chat (see inlineFit in chat-display): a short slot on the line, the emote drawn past it.
 const SLOT = Math.round(ChatMetrics.fontSize * 0.8)
 const EMOTE_TOP = Math.round(SLOT - ChatMetrics.fontSize * 0.3 - EMOTE_SIZE / 2)
 
@@ -194,11 +186,14 @@ function ChatLine({ row }: { row: Row }) {
           {
             color: readableUsernameColor(message.color, message.user, colors.chatBackground),
           },
-        ]}>
+        ]}
+      >
         {message.user}
       </Text>
       <Text style={{ color: colors.chatColon }}>: </Text>
-      {message.parts.map((part, index) => (typeof part === 'string' ? part : <InlineEmote key={index} emote={part} />))}
+      {message.parts.map((part, index) =>
+        typeof part === 'string' ? part : <InlineEmote key={index} emote={part} />,
+      )}
     </Text>
   )
 }
@@ -206,7 +201,9 @@ function ChatLine({ row }: { row: Row }) {
 function Rail({ top, left }: { top: number; left: number }) {
   const colors = useTheme()
   return (
-    <View style={[styles.rail, { backgroundColor: colors.sidebar, paddingTop: top, paddingLeft: left }]}>
+    <View
+      style={[styles.rail, { backgroundColor: colors.sidebar, paddingTop: top, paddingLeft: left }]}
+    >
       {CHANNELS.map((channel) => (
         <View key={channel.key} style={styles.railItem}>
           {channel.active || channel.unread ? (
@@ -227,16 +224,21 @@ function Rail({ top, left }: { top: number; left: number }) {
                 backgroundColor: colors.backgroundElement,
                 borderRadius: channel.active ? Radius.lg : CHANNEL_ICON_SIZE / 2,
               },
-            ]}>
+            ]}
+          >
             <Image source={channel.source} style={StyleSheet.absoluteFill} contentFit="cover" />
           </View>
           {channel.pings ? (
-            <View style={[styles.ping, { backgroundColor: colors.ping, borderColor: colors.sidebar }]}>
+            <View
+              style={[styles.ping, { backgroundColor: colors.ping, borderColor: colors.sidebar }]}
+            >
               <Text style={styles.pingText}>{channel.pings}</Text>
             </View>
           ) : null}
           {channel.live ? (
-            <View style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}>
+            <View
+              style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}
+            >
               <Text style={styles.liveText}>LIVE</Text>
             </View>
           ) : null}
@@ -252,14 +254,17 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
   const [rows, setRows] = useState(initialRows)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const scheme = useResolvedScheme()
-  const blurTarget = useRef<View>(null)
+  const blurTarget = useRef<ViewInstance>(null)
 
   useEffect(() => {
     if (reduceMotion) return
     const timer = setInterval(() => {
       setRows((current) => {
         const id = current[current.length - 1].id + 1
-        return [...current.slice(1), { id, message: MESSAGES[id % MESSAGES.length], time: timeLabel(0) }]
+        return [
+          ...current.slice(1),
+          { id, message: MESSAGES[id % MESSAGES.length], time: timeLabel(0) },
+        ]
       })
     }, TICK_MS)
     return () => clearInterval(timer)
@@ -270,7 +275,6 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
     if (!size || size.width !== width || size.height !== height) setSize({ width, height })
   }
 
-  // The tilted canvas is just big enough to cover the hero at every corner.
   const canvas = size && {
     width: Math.ceil(size.width * Math.cos(TILT) + size.height * Math.sin(TILT)) + TILT_MARGIN,
     height: Math.ceil(size.width * Math.sin(TILT) + size.height * Math.cos(TILT)) + TILT_MARGIN,
@@ -286,7 +290,8 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
       style={styles.root}
       onLayout={onLayout}
       accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants">
+      importantForAccessibility="no-hide-descendants"
+    >
       <BlurTargetView ref={blurTarget} style={styles.fill}>
         {canvas && overhang ? (
           <View
@@ -299,16 +304,20 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
                 top: -overhang.y,
                 transform: [{ rotate: `${TILT_DEG}deg` }],
               },
-            ]}>
-            {/* The tilt swings the top of the rail left, so it sits a little further in. */}
-            <Rail top={overhang.y + topInset + 12} left={overhang.x + size.height * Math.sin(TILT) * 0.5} />
+            ]}
+          >
+            <Rail
+              top={overhang.y + topInset + 12}
+              left={overhang.x + size.height * Math.sin(TILT) * 0.5}
+            />
             <View style={[styles.chat, { backgroundColor: colors.chatBackground }]}>
               {rows.map((row) => (
                 <Animated.View
                   key={row.id}
                   entering={FadeInDown.duration(260)}
                   layout={LinearTransition.duration(260)}
-                  style={styles.row}>
+                  style={styles.row}
+                >
                   <ChatLine row={row} />
                 </Animated.View>
               ))}
@@ -325,7 +334,6 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
         tint={scheme === 'light' ? 'light' : 'dark'}
         style={styles.fill}
       />
-      {/* Status bar scrim, then a long fade into the welcome text below. */}
       <View
         pointerEvents="none"
         style={[

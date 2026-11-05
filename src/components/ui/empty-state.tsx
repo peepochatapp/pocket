@@ -4,10 +4,6 @@ import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
-/**
- * What a list or screen shows when it has nothing in it: an icon in a circle,
- * an optional title, a short message, and an optional button.
- */
 export function EmptyState({
   icon,
   title,
@@ -24,7 +20,12 @@ export function EmptyState({
   const colors = useTheme()
   return (
     <View style={[styles.root, style]} pointerEvents={action ? 'box-none' : 'none'}>
-      <View style={[styles.icon, { backgroundColor: colors.backgroundElement, borderColor: colors.border }]}>
+      <View
+        style={[
+          styles.icon,
+          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+        ]}
+      >
         <Icon name={icon} size={20} color={colors.textSecondary} />
       </View>
       <View style={styles.text}>
@@ -38,9 +39,14 @@ export function EmptyState({
           style={({ pressed }) => [
             styles.action,
             { backgroundColor: colors.primary, opacity: pressed ? PressedOpacity.filled : 1 },
-          ]}>
-          {action.icon ? <Icon name={action.icon} size={18} color={colors.primaryForeground} /> : null}
-          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>{action.label}</Text>
+          ]}
+        >
+          {action.icon ? (
+            <Icon name={action.icon} size={18} color={colors.primaryForeground} />
+          ) : null}
+          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>
+            {action.label}
+          </Text>
         </Pressable>
       ) : null}
     </View>

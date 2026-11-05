@@ -1,6 +1,5 @@
 const SURROGATE = /[\uD800-\uDFFF]/
 
-/** Length in UTF-16 units of the code point at `index`, the way `for...of` steps through a string. */
 function codePointLength(text: string, index: number) {
   const code = text.charCodeAt(index)
   if (code < 0xd800 || code > 0xdbff || index + 1 >= text.length) return 1
@@ -11,7 +10,7 @@ function codePointLength(text: string, index: number) {
 export function codePointRangeToUtf16Indices(
   text: string,
   codePointStart: number,
-  codePointEnd: number
+  codePointEnd: number,
 ): { start: number; end: number } | null {
   if (codePointStart < 0 || codePointEnd < codePointStart) {
     return null
@@ -36,16 +35,12 @@ export function codePointRangeToUtf16Indices(
   return { start, end: text.length - 1 }
 }
 
-/**
- * `codePointRangeToUtf16Indices` bound to one text, for looking up many
- * ranges in the same message. Text without surrogate pairs (most chat) maps
- * code points to UTF-16 indices one to one, so it skips the walk.
- */
 export function codePointRangeResolver(
-  text: string
+  text: string,
 ): (codePointStart: number, codePointEnd: number) => { start: number; end: number } | null {
   if (SURROGATE.test(text)) {
-    return (codePointStart, codePointEnd) => codePointRangeToUtf16Indices(text, codePointStart, codePointEnd)
+    return (codePointStart, codePointEnd) =>
+      codePointRangeToUtf16Indices(text, codePointStart, codePointEnd)
   }
   const length = text.length
   return (codePointStart, codePointEnd) => {

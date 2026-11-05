@@ -1,20 +1,23 @@
 import { type ReactNode } from 'react'
-import { Modal, Pressable, StyleSheet, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native'
+import {
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type ViewStyle,
+} from 'react-native'
 
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { useTheme } from '@/hooks/use-theme'
 
-/** Window coordinates of the view a popover menu opens from. */
 export type MenuAnchor = { x: number; y: number; width: number; height: number }
 
 export const POPOVER_MENU_WIDTH = 216
 
-/**
- * A small floating menu over everything else. Callers place it with `position`
- * and can measure it through `onLayout`; it stays invisible until measured.
- */
 export function PopoverMenu({
   position,
   measured,
@@ -39,8 +42,13 @@ export function PopoverMenu({
       animationType={reduceMotion ? 'none' : 'fade'}
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}>
-      <Pressable style={StyleSheet.absoluteFill} onPress={onClose} accessibilityLabel="Close menu" />
+      onRequestClose={onClose}
+    >
+      <Pressable
+        style={StyleSheet.absoluteFill}
+        onPress={onClose}
+        accessibilityLabel="Close menu"
+      />
       <View
         onLayout={onLayout}
         accessibilityRole="menu"
@@ -53,7 +61,8 @@ export function PopoverMenu({
             borderColor: colors.chromeButtonBorder,
             opacity: measured ? 1 : 0,
           },
-        ]}>
+        ]}
+      >
         {children}
       </View>
     </Modal>
@@ -72,7 +81,6 @@ export function PopoverMenuRow({
   label: string
   destructive?: boolean
   disabled?: boolean
-  /** Opens more options instead of acting right away; shows a chevron. */
   submenu?: boolean
   onPress: () => void
 }) {
@@ -88,7 +96,8 @@ export function PopoverMenuRow({
         styles.row,
         pressed && { backgroundColor: colors.backgroundElement },
         disabled && styles.disabled,
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={20} color={color} />
       <Text style={[styles.label, submenu && styles.grow, { color }]} numberOfLines={1}>
         {label}
@@ -120,14 +129,16 @@ export function PopoverMenuCheckRow({
         styles.row,
         pressed && { backgroundColor: colors.backgroundElement },
         disabled && styles.disabled,
-      ]}>
+      ]}
+    >
       <View
         style={[
           styles.box,
           checked
             ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
             : { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
-        ]}>
+        ]}
+      >
         {checked ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
       </View>
       <Text style={[styles.label, { color: colors.text }]} numberOfLines={1}>

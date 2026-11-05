@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react'
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 
 const SLIDE = { duration: 240, easing: Easing.out(Easing.cubic) }
 
@@ -19,7 +24,6 @@ export function SlidingIndicator({
   color,
 }: {
   count: number
-  /** -1 hides it. */
   index: number
   padding: number
   gap: number
@@ -31,7 +35,6 @@ export function SlidingIndicator({
   const segment = segmentWidth(width, count, padding, gap)
   const target = offsetOf(index, segment, padding, gap)
 
-  // Later changes slide; the first position is set in handleLayout, unanimated.
   useEffect(() => {
     if (segment > 0) x.set(withTiming(target, SLIDE))
   }, [segment, target, x])
@@ -50,7 +53,13 @@ export function SlidingIndicator({
         <Animated.View
           style={[
             styles.indicator,
-            { top: padding, bottom: padding, width: segment, borderRadius: radius, backgroundColor: color },
+            {
+              top: padding,
+              bottom: padding,
+              width: segment,
+              borderRadius: radius,
+              backgroundColor: color,
+            },
             style,
           ]}
         />

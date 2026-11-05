@@ -47,10 +47,6 @@ function SystemChrome() {
   return <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 }
 
-/**
- * Chat connections, notifications, and the background service. Lives at the root, above the
- * screens, so it survives navigation and only stops on sign-out.
- */
 function ChatSession() {
   useChatSession()
   useBackgroundConnection()

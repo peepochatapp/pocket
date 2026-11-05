@@ -1,10 +1,21 @@
-import { createContext, useContext, useMemo, useSyncExternalStore, type PropsWithChildren } from 'react'
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useSyncExternalStore,
+  type PropsWithChildren,
+} from 'react'
 
 import { ChatMetrics } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
 import { smallBadgeUrl, smallEmoteUrl, type EmoteEntry } from '@/lib/emotes/emotes'
-import { chatFontStyles, OUTFIT_FONTS, resolveChatFont, type ChatFonts } from '@/lib/fonts/chat-font'
+import {
+  chatFontStyles,
+  OUTFIT_FONTS,
+  resolveChatFont,
+  type ChatFonts,
+} from '@/lib/fonts/chat-font'
 import {
   CHAT_EMOTE_SCALE_DEFAULT,
   CHAT_FONT_SIZE_DEFAULT,
@@ -14,51 +25,40 @@ import {
 } from '@/lib/peepochat/config'
 import { blockedUsers, isBlockedIn } from '@/lib/twitch/blocked-users'
 
-/** True for a user whose messages should be hidden. */
-export type BlockedCheck = (userId: string | null | undefined, login: string | null | undefined) => boolean
+export type BlockedCheck = (
+  userId: string | null | undefined,
+  login: string | null | undefined,
+) => boolean
 
-/** How chat rows look. Read through context so memoized rows still update. */
 export type ChatDisplay = {
   timestampFormat: MessageTimestampFormat
   alternatingRows: boolean
   separators: boolean
   fontSize: number
-  /** The chat font, per weight. Outfit unless the user picked another. */
   fonts: ChatFonts
   emoteSize: number
-  /** Height of every chat text line. */
   lineHeight: number
-  /** Line height for messages with emotes: the same, unless emotes are scaled up a lot. */
   emoteLineHeight: number
   badgeSize: number
   twitchBadges: boolean
   memberBadges: boolean
   gifAppearance: GifMessageAppearance
-  /** Tallest a subscriber GIF gets; scales with emotes, like Peepochat. */
   gifHeight: number
   highlightPings: boolean
   deletedMessages: DeletedMessagesBehavior
-  /** Login to nickname. */
   nicknames: ReadonlyMap<string, string>
-  /** Set while blocked users are hidden. */
   blocked: BlockedCheck | null
-  /** Off: animated emotes, badges and GIFs stay on their first frame. */
   animateEmotes: boolean
-  /** Load 1x emote and badge images instead of 2x. */
   smallEmotes: boolean
-  /** Skip the jump highlight's fade. */
   reduceMotion: boolean
 }
 
-// Peepochat: 140px GIFs next to 28px emotes.
 const GIF_HEIGHT_PER_EMOTE = 5
 
-// A little roomier than Peepochat's 1.25, which is about Outfit's natural height.
 const LINE_HEIGHT_EM = 1.35
-// Peepochat's line height. Emotes spill past it by up to this much (28px
-// emotes on 14px text) before lines start to grow.
 const PEEPOCHAT_LINE_HEIGHT_EM = 1.25
-const NOMINAL_EMOTE_OVERFLOW = ChatMetrics.emoteSize - ChatMetrics.fontSize * PEEPOCHAT_LINE_HEIGHT_EM
+const NOMINAL_EMOTE_OVERFLOW =
+  ChatMetrics.emoteSize - ChatMetrics.fontSize * PEEPOCHAT_LINE_HEIGHT_EM
 
 const DEFAULT_DISPLAY: ChatDisplay = {
   timestampFormat: '24-hour',
@@ -96,15 +96,14 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       hideBlocked && (blockList.ids.size > 0 || blockList.logins.size > 0)
         ? (userId, login) => isBlockedIn(blockList, userId, login)
         : null,
-    [blockList, hideBlocked]
+    [blockList, hideBlocked],
   )
 
   const nicknameMap = useMemo(
     () => new Map(nicknames.entries.map((entry) => [entry.login, entry.nickname])),
-    [nicknames.entries]
+    [nicknames.entries],
   )
 
-  // A font this device doesn't have falls back to Outfit.
   const fonts = chatFontStyles(resolveChatFont(chat.fontFamily) ?? { kind: 'outfit' })
   const emoteSize = Math.round((ChatMetrics.emoteSize * chat.emoteScale) / CHAT_EMOTE_SCALE_DEFAULT)
 
@@ -115,7 +114,6 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       separators: chat.messageSeparators,
       fontSize: chat.fontSizePx,
       fonts,
-      // Sizes scale from Pocket's defaults, so 100% matches the old look.
       emoteSize,
       lineHeight: chatLineHeight(chat.fontSizePx),
       emoteLineHeight: emoteLineHeight(emoteSize, chat.fontSizePx),
@@ -149,7 +147,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       animateEmotes,
       smallEmotes,
       reduceMotion,
-    ]
+    ],
   )
 
   return <ChatDisplayContext.Provider value={value}>{children}</ChatDisplayContext.Provider>
@@ -159,10 +157,6 @@ function chatLineHeight(fontSize: number) {
   return Math.round(fontSize * LINE_HEIGHT_EM)
 }
 
-/**
- * Peepochat's emote margin cap: past the nominal overflow, lines grow toward
- * the emote's full height, reaching it at twice the nominal overflow.
- */
 function emoteLineHeight(emoteSize: number, fontSize: number) {
   const base = fontSize * PEEPOCHAT_LINE_HEIGHT_EM
   const overflow = emoteSize - base
@@ -178,7 +172,6 @@ function emoteLineHeight(emoteSize: number, fontSize: number) {
 const SLOT_EM = 0.8
 const CENTER_EM = 0.3
 
-/** Where an inline item of `size` goes: the `slot` height it takes on the line, and its `top` within that slot. */
 export function inlineFit(size: number, fontSize: number): { slot: number; top: number } {
   const slot = Math.round(fontSize * SLOT_EM)
   return { slot, top: Math.round(slot - fontSize * CENTER_EM - size / 2) }
@@ -188,8 +181,10 @@ export function useChatDisplay() {
   return useContext(ChatDisplayContext)
 }
 
-/** The image to load for an emote, at the size the performance settings ask for. */
-export function emoteSource(emote: Pick<EmoteEntry, 'provider' | 'url'>, display: ChatDisplay): string {
+export function emoteSource(
+  emote: Pick<EmoteEntry, 'provider' | 'url'>,
+  display: ChatDisplay,
+): string {
   return display.smallEmotes ? smallEmoteUrl(emote) : emote.url
 }
 
@@ -197,7 +192,6 @@ export function badgeSource(url: string, display: ChatDisplay): string {
   return display.smallEmotes ? smallBadgeUrl(url) : url
 }
 
-/** Null when timestamps are turned off. */
 export function formatTimestamp(iso: string, format: MessageTimestampFormat): string | null {
   if (format === 'none') return null
   const date = new Date(iso)
@@ -205,5 +199,7 @@ export function formatTimestamp(iso: string, format: MessageTimestampFormat): st
   const hours = date.getHours()
   if (format === '24-hour') return `${String(hours).padStart(2, '0')}:${minutes}`
   const twelve = hours % 12 || 12
-  return format === '12-hour' ? `${twelve}:${minutes}` : `${twelve}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`
+  return format === '12-hour'
+    ? `${twelve}:${minutes}`
+    : `${twelve}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`
 }

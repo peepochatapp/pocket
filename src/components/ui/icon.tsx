@@ -22,7 +22,11 @@ const ICONS = {
   timer: { ios: 'timer', android: 'timer', web: 'timer' },
   ban: { ios: 'nosign', android: 'block', web: 'block' },
   blockUser: { ios: 'person.crop.circle.badge.xmark', android: 'person_off', web: 'person_off' },
-  unblockUser: { ios: 'person.crop.circle.badge.checkmark', android: 'person_add', web: 'person_add' },
+  unblockUser: {
+    ios: 'person.crop.circle.badge.checkmark',
+    android: 'person_add',
+    web: 'person_add',
+  },
   pardon: { ios: 'checkmark.shield', android: 'verified_user', web: 'verified_user' },
   chevronRight: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   back: { ios: 'chevron.left', android: 'arrow_back', web: 'arrow_back' },
@@ -46,7 +50,11 @@ const ICONS = {
   chevronUp: { ios: 'chevron.up', android: 'expand_less', web: 'expand_less' },
   bellBadge: { ios: 'bell.badge', android: 'notifications_active', web: 'notifications_active' },
   pencil: { ios: 'pencil', android: 'edit', web: 'edit' },
-  battery: { ios: 'battery.100.bolt', android: 'battery_charging_full', web: 'battery_charging_full' },
+  battery: {
+    ios: 'battery.100.bolt',
+    android: 'battery_charging_full',
+    web: 'battery_charging_full',
+  },
   batterySaver: { ios: 'battery.25', android: 'battery_saver', web: 'battery_saver' },
   motion: { ios: 'wind', android: 'animation', web: 'animation' },
   play: { ios: 'play.circle', android: 'play_circle', web: 'play_circle' },
@@ -62,7 +70,11 @@ const ICONS = {
   share: { ios: 'square.and.arrow.up', android: 'share', web: 'share' },
   save: { ios: 'square.and.arrow.down', android: 'download', web: 'download' },
   restore: { ios: 'arrow.counterclockwise', android: 'restore', web: 'restore' },
-  reset: { ios: 'arrow.uturn.backward', android: 'settings_backup_restore', web: 'settings_backup_restore' },
+  reset: {
+    ios: 'arrow.uturn.backward',
+    android: 'settings_backup_restore',
+    web: 'settings_backup_restore',
+  },
   settings: { ios: 'gearshape', android: 'settings', web: 'settings' },
   gift: { ios: 'gift', android: 'redeem', web: 'redeem' },
   star: { ios: 'star.fill', android: 'star', web: 'star' },
@@ -74,14 +86,6 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS
 
-export function Icon({
-  name,
-  size = 20,
-  color,
-}: {
-  name: IconName
-  size?: number
-  color: string
-}) {
+export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color: string }) {
   return <SymbolView name={ICONS[name]} size={size} tintColor={color} />
 }

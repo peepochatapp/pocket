@@ -10,7 +10,7 @@
 export class HttpError extends Error {
   constructor(
     message: string,
-    readonly status: number
+    readonly status: number,
   ) {
     super(message)
     this.name = 'HttpError'
@@ -22,7 +22,7 @@ const DEFAULT_TIMEOUT_MS = 10_000
 export function getJson<T>(
   url: string,
   headers: Record<string, string> = {},
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
@@ -54,17 +54,12 @@ export type HttpResponse = {
   header: (name: string) => string | null
 }
 
-/**
- * Any-method request over XHR. Resolves for every HTTP status so the caller can
- * read error bodies; rejects with an HttpError (status 0) only on network
- * failure, timeout or abort.
- */
 export function sendRequest(
   method: string,
   url: string,
   headers: Record<string, string> = {},
   body?: string,
-  timeoutMs = DEFAULT_TIMEOUT_MS
+  timeoutMs = DEFAULT_TIMEOUT_MS,
 ): Promise<HttpResponse> {
   return new Promise<HttpResponse>((resolve, reject) => {
     const xhr = new XMLHttpRequest()

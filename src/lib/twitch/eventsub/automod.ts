@@ -7,20 +7,22 @@ import {
   type TwitchSystemMessage,
 } from '@/lib/twitch/twitch-chat'
 
-import { asRecord, asString, badgesFromEventSub, eventUser, parseEventSubMessageBody } from './parse'
+import {
+  asRecord,
+  asString,
+  badgesFromEventSub,
+  eventUser,
+  parseEventSubMessageBody,
+} from './parse'
 
 export type AutomodHeldStatus = 'pending' | 'approved' | 'denied' | 'expired'
 
-/** Why AutoMod held a message. */
 export type AutomodHoldReason =
   | { kind: 'automod'; category: string; level: number | null; flagged: string[] }
   | { kind: 'blocked_term'; flagged: string[] }
 
-/** A chat message AutoMod is holding for moderators to approve or deny. */
 export type AutomodHeldMessage = {
-  /** Timeline id; unique per channel. */
   id: string
-  /** Twitch's id, used to approve or deny. */
   messageId: string
   channel: string
   roomId: string | null
@@ -33,13 +35,15 @@ export type AutomodHeldMessage = {
   receivedAt: string
   reason: AutomodHoldReason | null
   status: AutomodHeldStatus
-  /** Who approved or denied it, once someone has. */
   resolvedBy: TwitchNoticeActor | null
 }
 
 function parseStatus(value: unknown): AutomodHeldStatus | null {
   const status = asString(value).trim().toLowerCase()
-  return status === 'pending' || status === 'approved' || status === 'denied' || status === 'expired'
+  return status === 'pending' ||
+    status === 'approved' ||
+    status === 'denied' ||
+    status === 'expired'
     ? status
     : null
 }
@@ -48,7 +52,6 @@ export function automodHeldId(channelLogin: string, messageId: string) {
   return `${normalizeChannelLogin(channelLogin)}:automod:${messageId.trim()}`
 }
 
-/** The text inside each boundary, so the sheet can show what was flagged. */
 function flaggedText(text: string, boundaries: unknown[]): string[] {
   const chars = Array.from(text)
   const found: string[] = []
@@ -58,7 +61,10 @@ function flaggedText(text: string, boundaries: unknown[]): string[] {
     const end = Number(boundary?.end_pos)
     if (!Number.isInteger(start) || !Number.isInteger(end) || end < start) continue
     // Boundaries count code points, not UTF-16 units.
-    const slice = chars.slice(start, end + 1).join('').trim()
+    const slice = chars
+      .slice(start, end + 1)
+      .join('')
+      .trim()
     if (slice && !found.includes(slice)) found.push(slice)
   }
   return found
@@ -87,7 +93,7 @@ function parseReason(event: Record<string, unknown>, text: string): AutomodHoldR
 export function parseAutomodHold(
   event: Record<string, unknown>,
   channelLogin: string,
-  roomId: string | null
+  roomId: string | null,
 ): AutomodHeldMessage | null {
   const messageId = asString(event.message_id).trim()
   const user = eventUser(event)
@@ -113,10 +119,11 @@ export function parseAutomodHold(
   }
 }
 
-/** automod.message.update: someone approved or denied it, or it timed out. */
-export function parseAutomodUpdate(
-  event: Record<string, unknown>
-): { messageId: string; status: Exclude<AutomodHeldStatus, 'pending'>; moderator: TwitchNoticeActor | null } | null {
+export function parseAutomodUpdate(event: Record<string, unknown>): {
+  messageId: string
+  status: Exclude<AutomodHeldStatus, 'pending'>
+  moderator: TwitchNoticeActor | null
+} | null {
   const messageId = asString(event.message_id).trim()
   const status = parseStatus(event.status)
   if (!messageId || !status || status === 'pending') return null
@@ -124,9 +131,8 @@ export function parseAutomodUpdate(
   return { messageId, status, moderator: moderator ? { ...moderator, color: null } : null }
 }
 
-/** channel.chat.user_message_hold / _update: about the signed-in user's own message. */
 export function parseOwnHeldMessage(
-  event: Record<string, unknown>
+  event: Record<string, unknown>,
 ): { messageId: string; status: AutomodHeldStatus | null } | null {
   const messageId = asString(event.message_id).trim()
   if (!messageId) return null
@@ -139,13 +145,12 @@ export function ownHeldNoticeId(channelLogin: string, messageId: string) {
 
 export const OWN_HELD_NOTICE = 'Your message was held for review by AutoMod.'
 
-/** What happened to the user's own held message, as a line in chat. */
 export function ownHeldResultMessage(
   channelLogin: string,
   roomId: string | null,
   messageId: string,
   status: AutomodHeldStatus,
-  receivedAt: string
+  receivedAt: string,
 ): TwitchSystemMessage | null {
   const text =
     status === 'approved'

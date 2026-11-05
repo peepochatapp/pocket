@@ -29,16 +29,13 @@ import { manageHeldAutomodMessage } from '@/lib/twitch/twitch-api'
 
 type Props = {
   channelLogin: string
-  /** The held message's row id; null hides the sheet. */
   rowId: string | null
   onClose: () => void
 }
 
 type Action = 'ALLOW' | 'DENY'
 
-/** Approve or deny a message AutoMod is holding. */
 export function AutomodSheet(props: Props) {
-  // Only subscribe to the room while open or animating out.
   const [mounted, setMounted] = useState(props.rowId !== null)
   if (props.rowId !== null && !mounted) setMounted(true)
   const handleDismissed = useCallback(() => setMounted(false), [])
@@ -46,7 +43,12 @@ export function AutomodSheet(props: Props) {
   return <AutomodBody {...props} onDismissed={handleDismissed} />
 }
 
-function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { onDismissed: () => void }) {
+function AutomodBody({
+  channelLogin,
+  rowId,
+  onClose,
+  onDismissed,
+}: Props & { onDismissed: () => void }) {
   const colors = useTheme()
   const display = useChatDisplay()
   const { account } = usePeepochat()
@@ -56,21 +58,21 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
   const [error, setError] = useState<CardStatus | null>(null)
   const acting = useRef(false)
 
-  // Follow the live row, so another moderator's decision shows here too. The
-  // last copy stays on screen once it leaves chat and while the sheet closes.
-  const live = rowId ? rows.find((row): row is ChatAutomodRow => row.kind === 'automod' && row.id === rowId) : undefined
+  const live = rowId
+    ? rows.find((row): row is ChatAutomodRow => row.kind === 'automod' && row.id === rowId)
+    : undefined
   if (live && live !== shown) setShown(live)
   if (rowId && shown && shown.id !== rowId && !live) setShown(null)
   if (!rowId && error) setError(null)
 
-  // No sheet was shown, so nothing will report a dismissal.
   useEffect(() => {
     if (!rowId && !shown) onDismissed()
   }, [onDismissed, rowId, shown])
 
   if (!shown) return null
   const { message } = shown
-  const handledElsewhere = Boolean(rowId) && !pending && (!live || live.message.status !== 'pending')
+  const handledElsewhere =
+    Boolean(rowId) && !pending && (!live || live.message.status !== 'pending')
   const reason = automodReasonLabel(message)
   const flagged = message.reason?.flagged ?? []
   const level = message.reason?.kind === 'automod' ? message.reason.level : null
@@ -91,12 +93,19 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
         action,
       })
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-      // EventSub says so too, but don't wait for it.
-      chatStore.resolveAutomod(channelLogin, message.messageId, action === 'ALLOW' ? 'approved' : 'denied')
+      chatStore.resolveAutomod(
+        channelLogin,
+        message.messageId,
+        action === 'ALLOW' ? 'approved' : 'denied',
+      )
       onClose()
     } catch (caught) {
-      const fallback = action === 'ALLOW' ? "Couldn't approve the message." : "Couldn't deny the message."
-      setError({ tone: 'error', text: caught instanceof Error && caught.message ? caught.message : fallback })
+      const fallback =
+        action === 'ALLOW' ? "Couldn't approve the message." : "Couldn't deny the message."
+      setError({
+        tone: 'error',
+        text: caught instanceof Error && caught.message ? caught.message : fallback,
+      })
     } finally {
       acting.current = false
       setPending(null)
@@ -112,7 +121,6 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
         : null
 
   const canAct = !handledElsewhere && message.status === 'pending'
-  // A failed action is reported next to the buttons; other notes are info.
   const tray = canAct ? (
     <>
       {statusNote ? <StatusNote status={statusNote} /> : null}
@@ -148,18 +156,27 @@ function AutomodBody({ channelLogin, rowId, onClose, onDismissed }: Props & { on
           <View style={styles.headerText}>
             <Text style={[styles.title, { color: colors.text }]}>Held by AutoMod</Text>
             <Text style={[styles.subtitle, { color: colors.textSecondary }]} numberOfLines={1}>
-              {reason ? (level !== null ? `${reason} · level ${level}` : reason) : 'Waiting for review'}
+              {reason
+                ? level !== null
+                  ? `${reason} · level ${level}`
+                  : reason
+                : 'Waiting for review'}
             </Text>
           </View>
         </View>
 
         <View style={[styles.preview, { backgroundColor: colors.backgroundElement }]}>
           <Text
-            style={[display.fonts.regular, textSize(display, shown.tokens), { color: colors.chatMessage }]}>
+            style={[
+              display.fonts.regular,
+              textSize(display, shown.tokens),
+              { color: colors.chatMessage },
+            ]}
+          >
             <Timestamp
               value={formatTimestamp(
                 message.receivedAt,
-                display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat
+                display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat,
               )}
               fontSize={display.fontSize}
               colors={colors}

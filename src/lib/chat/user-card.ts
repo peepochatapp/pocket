@@ -1,6 +1,5 @@
 import type { TwitchChatMessage } from '@/lib/twitch/twitch-chat'
 
-/** Who a user card is about. Fields beyond the login are hints until Twitch answers. */
 export type UserCardTarget = {
   login: string
   displayName: string

@@ -38,10 +38,7 @@ export async function getSecureItem(key: string): Promise<string | null> {
   }
 }
 
-export async function setSecureItem(
-  key: string,
-  value: string | null
-): Promise<void> {
+export async function setSecureItem(key: string, value: string | null): Promise<void> {
   const storageKey = `${SECURE_PREFIX}${key}`
   if (Platform.OS === 'web') {
     try {

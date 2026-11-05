@@ -7,7 +7,6 @@ import {
   type NotificationAccess,
 } from '@/hooks/chat/use-background-connection'
 
-/** Android's notification access, rechecked on coming back from system settings. Null until known. */
 export function useNotificationAccess() {
   const [access, setAccess] = useState<NotificationAccess | null>(null)
   const refresh = useCallback(() => {

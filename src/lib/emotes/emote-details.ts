@@ -10,22 +10,17 @@ export const EMOTE_PROVIDERS: Record<EmoteProvider, { label: string; icon: numbe
 
 export type EmotePerson = {
   name: string
-  /** Twitch login, when we can link to their channel. */
   login: string | null
 }
 
 export type EmoteDetails = {
-  /** The emote's real name; differs from the code when the channel aliased it. */
   name: string
   uploader: EmotePerson | null
   artist: EmotePerson | null
-  /** Twitch emotes only: the channel the emote belongs to. */
   owner: EmotePerson | null
-  /** Twitch emotes only, e.g. "Tier 1 sub" or "Follower". */
   kind: string | null
 }
 
-/** Where "View emote on …" goes. Twitch has no public emote pages. */
 export function emotePageUrl(emote: EmoteEntry): string | null {
   const id = encodeURIComponent(emote.id)
   switch (emote.provider) {
@@ -40,7 +35,6 @@ export function emotePageUrl(emote: EmoteEntry): string | null {
   }
 }
 
-/** The largest image each CDN offers; chat uses the 2x size. */
 export function largeEmoteUrl(emote: EmoteEntry): string {
   switch (emote.provider) {
     case 'twitch':
@@ -54,7 +48,10 @@ export function largeEmoteUrl(emote: EmoteEntry): string {
   }
 }
 
-function person(name: string | undefined | null, login: string | undefined | null): EmotePerson | null {
+function person(
+  name: string | undefined | null,
+  login: string | undefined | null,
+): EmotePerson | null {
   const display = name?.trim() || login?.trim()
   if (!display) return null
   return { name: display, login: login?.trim().toLowerCase() || null }
@@ -129,20 +126,14 @@ async function loadFfz(emote: EmoteEntry): Promise<EmoteDetails> {
 
 const cache = new Map<string, Promise<EmoteDetails>>()
 
-/** Uploader, artist and alias info for the emote card. Cached per emote. */
 export function loadEmoteDetails(emote: EmoteEntry): Promise<EmoteDetails> {
   if (emote.provider === 'bttv') return Promise.resolve(bttvDetails(emote))
   const key = `${emote.provider}:${emote.id}`
   let pending = cache.get(key)
   if (!pending) {
     const loader =
-      emote.provider === 'twitch'
-        ? loadTwitch
-        : emote.provider === '7tv'
-          ? loadSevenTv
-          : loadFfz
+      emote.provider === 'twitch' ? loadTwitch : emote.provider === '7tv' ? loadSevenTv : loadFfz
     pending = loader(emote)
-    // Let a failed lookup be retried next time the card opens.
     pending.catch(() => cache.delete(key))
     cache.set(key, pending)
   }

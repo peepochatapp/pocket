@@ -9,8 +9,22 @@ import {
   useSyncExternalStore,
   type Ref,
 } from 'react'
-import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
-import Animated, { Easing, useAnimatedStyle, useSharedValue, withSpring, withTiming } from 'react-native-reanimated'
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+} from 'react-native'
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useChatDisplay } from '@/components/chat/chat-display'
@@ -50,7 +64,6 @@ import type { EmoteEntry } from '@/lib/emotes/emotes'
 const MAX_LENGTH = 500
 const COUNTER_THRESHOLD = 450
 const CONTROL_HEIGHT = 42
-// How long a sent message can still be bounced back into the composer.
 const RESTORE_WINDOW_MS = 8_000
 
 export type ComposerReply = ReplyTarget
@@ -66,21 +79,16 @@ type Props = {
   canSend: boolean
   reply: ComposerReply | null
   onCancelReply: () => void
-  /** Twitch refused a reply, so put it back. */
   onRestoreReply: (reply: ComposerReply) => void
-  /** Tapping the reply bar shows the thread it's in. */
   onOpenThread: (reply: ComposerReply) => void
-  /** A message or command went through. */
   onSent: () => void
   onOpenEmotes: () => void
   onOpenUserCard: (target: UserCardTarget) => void
-  /** Where the suggestion chips float, above the composer. */
   overlayRef?: ComposerOverlayRef
 }
 
 type Selection = { start: number; end: number }
 
-/** A message waiting for Twitch to echo it back or refuse it. */
 type PendingSend = {
   channel: string
   composerText: string
@@ -90,10 +98,8 @@ type PendingSend = {
   at: number
 }
 
-// Drafts survive channel switches for the whole session.
 const drafts = new Map<string, string>()
 const NO_EMOTES: EmoteEntry[] = []
-// Same emote, same chip object, so unchanged chips skip re-rendering.
 const emoteChips = new WeakMap<EmoteEntry, ChipItem>()
 
 function emoteChip(emote: EmoteEntry): ChipItem {
@@ -128,7 +134,7 @@ export function ChatComposer({
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const { account, config } = usePeepochat()
-  const inputRef = useRef<TextInput>(null)
+  const inputRef = useRef<TextInputInstance>(null)
   const [draft, setDraftState] = useState(() => drafts.get(channelLogin) ?? '')
   const [selection, setSelection] = useState<Selection>(() => endOf(drafts.get(channelLogin) ?? ''))
   const [draftChannel, setDraftChannel] = useState(channelLogin)
@@ -146,9 +152,11 @@ export function ChatComposer({
 
   const subscribeComposer = useCallback(
     (listener: () => void) => chatStore.subscribeComposer(channelLogin, listener),
-    [channelLogin]
+    [channelLogin],
   )
-  const composer = useSyncExternalStore(subscribeComposer, () => chatStore.getComposerState(channelLogin))
+  const composer = useSyncExternalStore(subscribeComposer, () =>
+    chatStore.getComposerState(channelLogin),
+  )
 
   const setDraft = (value: string) => {
     drafts.set(channelLogin, value)
@@ -171,24 +179,22 @@ export function ChatComposer({
     focus: () => inputRef.current?.focus(),
   }))
 
-  // Twitch emotes the user can send, for :completion. They fill in page by page.
   const accountId = account?.id ?? null
   const loadedEmotes = useSyncExternalStore(subscribeUserEmotes, getUserEmotes)
-  // This channel's follower emotes only work here, so they're kept apart from the user's own list.
-  const followerEmotes = useSyncExternalStore(subscribeUserEmotes, () => chatStore.getFollowerEmotes(channelLogin))
+  const followerEmotes = useSyncExternalStore(subscribeUserEmotes, () =>
+    chatStore.getFollowerEmotes(channelLogin),
+  )
   const baseEmotes = (accountId && loadedEmotes) || NO_EMOTES
   const userEmotes = useMemo(
     () => (followerEmotes.length > 0 ? [...baseEmotes, ...followerEmotes] : baseEmotes),
-    [baseEmotes, followerEmotes]
+    [baseEmotes, followerEmotes],
   )
 
-  // The channel on screen now, for callbacks that finish after a switch.
   const liveRef = useRef({ channelLogin, onRestoreReply })
   useEffect(() => {
     liveRef.current = { channelLogin, onRestoreReply }
   })
 
-  // Put a refused message back so it can be fixed and sent again.
   useEffect(
     () =>
       chatStore.onSendOutcome((outcome) => {
@@ -199,11 +205,11 @@ export function ChatComposer({
           return
         }
         if (outcome.type === 'echo') {
-          if (outcome.text === pending.sentText && outcome.isAction === pending.isAction) pendingRef.current = null
+          if (outcome.text === pending.sentText && outcome.isAction === pending.isAction)
+            pendingRef.current = null
           return
         }
         pendingRef.current = null
-        // Don't clobber something the user started typing since.
         if (drafts.get(pending.channel)) return
         drafts.set(pending.channel, pending.composerText)
         const current = liveRef.current
@@ -213,20 +219,18 @@ export function ChatComposer({
           if (pending.reply) current.onRestoreReply(pending.reply)
         }
       }),
-    []
+    [],
   )
 
   const nicknameEntries = config.nicknames.entries
   const nicknameByLogin = useMemo(
     () => new Map(nicknameEntries.map((entry) => [entry.login, entry.nickname])),
-    [nicknameEntries]
+    [nicknameEntries],
   )
   const loginByNickname = useMemo(
     () => new Map(nicknameEntries.map((entry) => [entry.nickname.toLowerCase(), entry.login])),
-    [nicknameEntries]
+    [nicknameEntries],
   )
-
-  // ---------- completion ----------
 
   const cursor = Math.min(selection.end, draft.length)
   const commandCompletion = useMemo(() => findCommandCompletion(draft, cursor), [draft, cursor])
@@ -234,34 +238,30 @@ export function ChatComposer({
 
   const subscribeCatalog = useCallback(
     (listener: () => void) => chatStore.subscribeEmoteCatalog(channelLogin, listener),
-    [channelLogin]
+    [channelLogin],
   )
-  const catalog = useSyncExternalStore(subscribeCatalog, () => chatStore.getEmoteCatalog(channelLogin))
+  const catalog = useSyncExternalStore(subscribeCatalog, () =>
+    chatStore.getEmoteCatalog(channelLogin),
+  )
   const emotes = useMemo(() => emoteSearchIndex(userEmotes, catalog), [userEmotes, catalog])
   const inlineEmotesEnabled = config.chat.inlineEmoteSuggestions
   const { blocked } = useChatDisplay()
-  // Colons are common in command arguments, so slash commands skip emote completion.
   const emoteCompletionAllowed = word !== null && !draft.startsWith('/')
 
-  // Load (or retry) the user's emotes once there's an account, and again when `:` completion starts.
   const colonActive = emoteCompletionAllowed && word.word.startsWith(':')
   const needsUserEmotes = accountId !== null && loadedEmotes === null
   useEffect(() => {
     if (needsUserEmotes) void chatStore.loadUserEmotes()
   }, [accountId, colonActive, needsUserEmotes])
-  // Needs the room id, which arrives with the channel's emotes.
   useEffect(() => {
     if (accountId) void chatStore.loadFollowerEmotes(channelLogin)
   }, [accountId, catalog, channelLogin, colonActive])
 
-  // `:query` opens the full list; the send key picks its first row.
   const colonEmotes = useMemo(
     () => (emoteCompletionAllowed && word ? findEmoteSuggestions(word.word, emotes) : []),
-    [emoteCompletionAllowed, emotes, word]
+    [emoteCompletionAllowed, emotes, word],
   )
 
-  // Mentions, and quick emote matches for the word being typed. Only mention
-  // chips are picked by the send key; emote chips would hijack ordinary words.
   const chips = useMemo((): ChipItem[] => {
     if (!word) return []
     if (word.word.startsWith('@')) {
@@ -275,12 +275,21 @@ export function ChatComposer({
     }
     if (!inlineEmotesEnabled || !emoteCompletionAllowed) return []
     return findInlineEmoteSuggestions(word.word, emotes).map(emoteChip)
-  }, [blocked, channelLogin, emoteCompletionAllowed, emotes, inlineEmotesEnabled, nicknameByLogin, word])
+  }, [
+    blocked,
+    channelLogin,
+    emoteCompletionAllowed,
+    emotes,
+    inlineEmotesEnabled,
+    nicknameByLogin,
+    word,
+  ])
   const chipsPickOnSend = chips[0]?.kind === 'chatter'
 
-  // The send key finishes a half-typed command name rather than sending it.
   const commandToComplete =
-    commandCompletion?.kind === 'list' && !commandCompletion.exact ? commandCompletion.commands[0] : null
+    commandCompletion?.kind === 'list' && !commandCompletion.exact
+      ? commandCompletion.commands[0]
+      : null
 
   const insertAt = (range: TextRange, insert: string) => {
     const applied = replaceRange(draft, range, insert)
@@ -297,8 +306,6 @@ export function ChatComposer({
     setDraft(applied.value)
     moveCaret(applied.caret)
   }
-
-  // ---------- sending ----------
 
   const enabled = canSend && Boolean(channelLogin)
   const banned = composer.block?.kind === 'ban'
@@ -324,10 +331,16 @@ export function ChatComposer({
 
   const sendText = (channel: string, composerText: string, text: string, isAction: boolean) => {
     const sentText = applyNicknameMentions(text.replace(/\r?\n/g, ' ').trim(), loginByNickname)
-    const result = chatStore.send(channel, sentText, { isAction, replyParentMessageId: reply?.messageId })
+    const result = chatStore.send(channel, sentText, {
+      isAction,
+      replyParentMessageId: reply?.messageId,
+    })
     if (!result.ok) {
       if (result.message) {
-        chatStore.pushComposerNotice(channel, { id: `${channel}:send-${result.reason}`, message: result.message })
+        chatStore.pushComposerNotice(channel, {
+          id: `${channel}:send-${result.reason}`,
+          message: result.message,
+        })
       }
       return
     }
@@ -354,7 +367,6 @@ export function ChatComposer({
       if (channel === liveRef.current.channelLogin) onOpenUserCard(result.target)
     } else {
       chatStore.pushLocalNotice(channel, result.message, result.level)
-      // Keep a failed command so it can be fixed.
       if (result.level === 'info') {
         clearDraft(channel)
         onSent()
@@ -393,7 +405,7 @@ export function ChatComposer({
         colors={colors}
         onPick={(item) => pickChip(item, word)}
       />
-    ) : null
+    ) : null,
   )
 
   const notice = banned ? null : (composer.notices[0] ?? null)
@@ -414,7 +426,8 @@ export function ChatComposer({
           backgroundColor: colors.background,
           paddingBottom: Math.max(insets.bottom, Spacing.two) + Spacing.one,
         },
-      ]}>
+      ]}
+    >
       <Collapse open={notice !== null} spacing={Spacing.two}>
         {notice ? (
           <ComposerNoticeBanner
@@ -440,7 +453,11 @@ export function ChatComposer({
 
       <Collapse open={word !== null && colonEmotes.length > 0} spacing={Spacing.two}>
         {word && colonEmotes.length > 0 ? (
-          <EmoteSuggestionList emotes={colonEmotes} colors={colors} onPick={(emote) => insertAt(word, emote.code)} />
+          <EmoteSuggestionList
+            emotes={colonEmotes}
+            colors={colors}
+            onPick={(emote) => insertAt(word, emote.code)}
+          />
         ) : null}
       </Collapse>
 
@@ -460,7 +477,8 @@ export function ChatComposer({
           style={[
             styles.inputWrap,
             { borderColor: colors.inputBorder, opacity: enabled && !banned ? 1 : 0.6 },
-          ]}>
+          ]}
+        >
           <TextInput
             ref={inputRef}
             value={draft}
@@ -468,7 +486,7 @@ export function ChatComposer({
             onSelectionChange={(event) => {
               const next = event.nativeEvent.selection
               setSelection((current) =>
-                current.start === next.start && current.end === next.end ? current : next
+                current.start === next.start && current.end === next.end ? current : next,
               )
             }}
             placeholder={placeholder}
@@ -489,7 +507,12 @@ export function ChatComposer({
               hitSlop={6}
               accessibilityRole="button"
               accessibilityLabel="Chat modes"
-              style={({ pressed }) => [styles.inputButton, styles.modesButton, pressed && { opacity: PressedOpacity.icon }]}>
+              style={({ pressed }) => [
+                styles.inputButton,
+                styles.modesButton,
+                pressed && { opacity: PressedOpacity.icon },
+              ]}
+            >
               <Icon name="chatModes" size={20} color={colors.textSecondary} />
             </Pressable>
           ) : null}
@@ -499,7 +522,11 @@ export function ChatComposer({
             hitSlop={6}
             accessibilityRole="button"
             accessibilityLabel="Emotes"
-            style={({ pressed }) => [styles.inputButton, pressed && { opacity: PressedOpacity.icon }]}>
+            style={({ pressed }) => [
+              styles.inputButton,
+              pressed && { opacity: PressedOpacity.icon },
+            ]}
+          >
             <Icon name="emoji" size={22} color={colors.textSecondary} />
           </Pressable>
         </View>
@@ -508,7 +535,11 @@ export function ChatComposer({
 
         {draft.length >= COUNTER_THRESHOLD ? (
           <Text
-            style={[styles.counter, { color: draft.length >= MAX_LENGTH ? colors.destructive : colors.textSecondary }]}>
+            style={[
+              styles.counter,
+              { color: draft.length >= MAX_LENGTH ? colors.destructive : colors.textSecondary },
+            ]}
+          >
             {MAX_LENGTH - draft.length}
           </Text>
         ) : null}
@@ -529,8 +560,15 @@ export function ChatComposer({
 const PRESS_IN = { duration: 90, easing: Easing.out(Easing.quad) }
 const RELEASE = { damping: 14, stiffness: 380, mass: 0.6 }
 
-/** Shrinks a little under the finger and springs back on release. */
-function SendButton({ sendable, busy, onPress }: { sendable: boolean; busy: boolean; onPress: () => void }) {
+function SendButton({
+  sendable,
+  busy,
+  onPress,
+}: {
+  sendable: boolean
+  busy: boolean
+  onPress: () => void
+}) {
   const colors = useTheme()
   const scale = useSharedValue(1)
   const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))
@@ -542,7 +580,8 @@ function SendButton({ sendable, busy, onPress }: { sendable: boolean; busy: bool
       disabled={!sendable}
       accessibilityRole="button"
       accessibilityLabel="Send message"
-      accessibilityState={{ disabled: !sendable, busy }}>
+      accessibilityState={{ disabled: !sendable, busy }}
+    >
       {({ pressed }) => (
         <Animated.View
           style={[
@@ -554,7 +593,8 @@ function SendButton({ sendable, busy, onPress }: { sendable: boolean; busy: bool
               opacity: !sendable && !busy ? 0.55 : pressed ? PressedOpacity.filled : 1,
             },
             scaleStyle,
-          ]}>
+          ]}
+        >
           {busy ? (
             <ActivityIndicator size="small" color={colors.primaryForeground} />
           ) : (

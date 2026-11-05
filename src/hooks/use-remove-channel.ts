@@ -3,7 +3,6 @@ import { useCallback } from 'react'
 import { usePeepochat } from '@/context/peepochat-context'
 import { showUndoSnackbar } from '@/lib/ui/snackbar'
 
-/** Removes a channel and offers to undo it, putting it back where it was. */
 export function useRemoveChannel() {
   const { channels, activeChannelLogin, removeChannel, restoreChannel } = usePeepochat()
   return useCallback(
@@ -16,9 +15,9 @@ export function useRemoveChannel() {
       showUndoSnackbar(
         `Removed ${channel.displayName || login}`,
         () => restoreChannel(channel, index, wasActive),
-        'delete'
+        'delete',
       )
     },
-    [activeChannelLogin, channels, removeChannel, restoreChannel]
+    [activeChannelLogin, channels, removeChannel, restoreChannel],
   )
 }

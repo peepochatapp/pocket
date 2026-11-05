@@ -19,14 +19,13 @@ import {
   type NicknameEntry,
 } from '@/lib/peepochat/config'
 
-/** Same rules as Peepochat, so nicknames survive a backup round trip. */
 function validate(entries: NicknameEntry[], login: string, nickname: string): string | null {
   if (!isValidTwitchLogin(login)) return 'Usernames are 3–25 letters, numbers, or underscores.'
   if (!isValidNickname(nickname)) {
     return `Nicknames are 1–${NICKNAME_MAX_LENGTH} letters, numbers, or underscores.`
   }
   const taken = entries.find(
-    (entry) => entry.login !== login && entry.nickname.toLowerCase() === nickname.toLowerCase()
+    (entry) => entry.login !== login && entry.nickname.toLowerCase() === nickname.toLowerCase(),
   )
   return taken ? `"${taken.nickname}" is already the nickname of @${taken.login}.` : null
 }
@@ -86,11 +85,17 @@ function NicknameRow({
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={`Remove nickname ${entry.nickname}`}
-          style={({ pressed }) => [settingsStyles.iconButton, pressed && { opacity: PressedOpacity.icon }]}>
+          style={({ pressed }) => [
+            settingsStyles.iconButton,
+            pressed && { opacity: PressedOpacity.icon },
+          ]}
+        >
           <Icon name="delete" size={18} color={colors.textSecondary} />
         </Pressable>
       </View>
-      {error ? <Text style={[settingsStyles.error, { color: colors.destructive }]}>{error}</Text> : null}
+      {error ? (
+        <Text style={[settingsStyles.error, { color: colors.destructive }]}>{error}</Text>
+      ) : null}
     </View>
   )
 }
@@ -116,7 +121,6 @@ export function NicknamesPage() {
       setError(problem)
       return
     }
-    // Adding a nickname for someone who has one replaces it.
     setEntries((current) => [
       ...current.filter((entry) => entry.login !== nextLogin),
       { login: nextLogin, nickname: nextNickname },
@@ -174,11 +178,16 @@ export function NicknamesPage() {
                   { backgroundColor: colors.primary },
                   pressed && { opacity: PressedOpacity.filled },
                   !canAdd && styles.muted,
-                ]}>
-                <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>Add</Text>
+                ]}
+              >
+                <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>
+                  Add
+                </Text>
               </Pressable>
             </View>
-            {error ? <Text style={[settingsStyles.error, { color: colors.destructive }]}>{error}</Text> : null}
+            {error ? (
+              <Text style={[settingsStyles.error, { color: colors.destructive }]}>{error}</Text>
+            ) : null}
           </View>
           {entries.length === 0 ? (
             <SettingsNote>No nicknames yet.</SettingsNote>
@@ -190,10 +199,14 @@ export function NicknamesPage() {
                 entries={entries}
                 onRename={(next) =>
                   setEntries((current) =>
-                    current.map((item) => (item.login === entry.login ? { ...item, nickname: next } : item))
+                    current.map((item) =>
+                      item.login === entry.login ? { ...item, nickname: next } : item,
+                    ),
                   )
                 }
-                onRemove={() => setEntries((current) => current.filter((item) => item.login !== entry.login))}
+                onRemove={() =>
+                  setEntries((current) => current.filter((item) => item.login !== entry.login))
+                }
               />
             ))
           )}

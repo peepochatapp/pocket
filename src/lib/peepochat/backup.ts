@@ -9,15 +9,6 @@ import {
 } from '@/lib/peepochat/config'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
-/**
- * Backups use Peepochat's envelope and config shape, so a file exported from
- * either client restores in the other. Each side keeps the settings it knows,
- * fills missing ones with defaults, and ignores the rest. Pocket also holds on
- * to Peepochat-only settings (splits, player, sounds) and writes them back on
- * export, so a round trip through the phone doesn't lose them.
- */
-
-/** Peepochat's schema version; its importer expects it on every backup. */
 const PEEPOCHAT_SCHEMA_VERSION = 1
 const SPLIT_PREFIX = 'split:'
 const CHANNEL_PREFIX = 'channel:'
@@ -25,7 +16,6 @@ const CHANNEL_PREFIX = 'channel:'
 type Json = Record<string, unknown>
 
 export type BackupSummary = {
-  /** Which client wrote the file. */
   source: 'pocket' | 'peepochat'
   appVersion: string | null
   exportedAt: string | null
@@ -37,7 +27,6 @@ export type BackupSummary = {
 
 export type ParsedBackup = {
   config: AppConfig
-  /** False for Peepochat backups, which don't carry Pocket's appearance settings. */
   hasAppearance: boolean
   summary: BackupSummary
 }
@@ -50,7 +39,6 @@ export function pocketVersion() {
   return Constants.expoConfig?.version ?? '0.0.0'
 }
 
-/** Keys in `raw` that `known` doesn't have, at any depth of nested objects. */
 function collectExtras(raw: Json, known: Json): Json {
   const extras: Json = {}
   for (const [key, value] of Object.entries(raw)) {
@@ -67,7 +55,6 @@ function collectExtras(raw: Json, known: Json): Json {
   return extras
 }
 
-/** `known` wins; `extras` fills in everything it doesn't cover. */
 function mergeExtras(extras: Json, known: Json): Json {
   const merged: Json = { ...extras }
   for (const [key, value] of Object.entries(known)) {
@@ -77,26 +64,24 @@ function mergeExtras(extras: Json, known: Json): Json {
   return merged
 }
 
-// ---------- export ----------
-
-/**
- * Peepochat's sidebar order mixes channels and splits. Keep its split slots
- * where they were and fill the channel slots in Pocket's order.
- */
 function exportLayout(saved: unknown, logins: string[]): Json {
   const layout = isRecord(saved) ? saved : {}
   const present = new Set(logins)
 
   const splits = (Array.isArray(layout.splits) ? layout.splits : []).flatMap((split) => {
-    if (!isRecord(split) || typeof split.id !== 'string' || !Array.isArray(split.channels)) return []
+    if (!isRecord(split) || typeof split.id !== 'string' || !Array.isArray(split.channels))
+      return []
     const channels = split.channels.filter(
-      (login): login is string => typeof login === 'string' && present.has(normalizeChannelLogin(login))
+      (login): login is string =>
+        typeof login === 'string' && present.has(normalizeChannelLogin(login)),
     )
     return channels.length >= 2 ? [{ ...split, id: split.id, channels }] : []
   })
 
   const inSplits = new Set(splits.flatMap((split) => split.channels.map(normalizeChannelLogin)))
-  const channelKeys = logins.filter((login) => !inSplits.has(login)).map((login) => CHANNEL_PREFIX + login)
+  const channelKeys = logins
+    .filter((login) => !inSplits.has(login))
+    .map((login) => CHANNEL_PREFIX + login)
   const splitKeys = new Set(splits.map((split) => SPLIT_PREFIX + split.id))
 
   const order: string[] = []
@@ -148,7 +133,7 @@ export function createBackup(config: AppConfig): string {
     },
     layout: exportLayout(
       peepochatExtras.layout,
-      twitch.channels.map((channel) => channel.login)
+      twitch.channels.map((channel) => channel.login),
     ),
   }
 
@@ -162,7 +147,7 @@ export function createBackup(config: AppConfig): string {
       data: mergeExtras(peepochatExtras, known),
     },
     null,
-    2
+    2,
   )
 }
 
@@ -170,13 +155,6 @@ export function backupFileName(date = new Date()) {
   return `peepochat-pocket-backup-${date.toISOString().slice(0, 10)}.json`
 }
 
-// ---------- import ----------
-
-/**
- * Peepochat lists channels in `twitch.channels` and orders them (and splits)
- * in `layout.sidebarOrder`. Pocket has no splits, so a split's channels take
- * its place in the list.
- */
 function importChannels(rawChannels: unknown, layout: unknown): unknown[] {
   if (!Array.isArray(rawChannels)) return []
   const byLogin = new Map<string, Json>()
@@ -209,7 +187,7 @@ function importChannels(rawChannels: unknown, layout: unknown): unknown[] {
     const splits = new Map(
       (Array.isArray(layout.splits) ? layout.splits : [])
         .filter(isRecord)
-        .map((split) => [split.id, split] as const)
+        .map((split) => [split.id, split] as const),
     )
     for (const key of layout.sidebarOrder) {
       if (typeof key !== 'string') continue
@@ -245,14 +223,14 @@ export function parseBackup(payload: string): ParsedBackup {
     ...data,
     twitch: {
       // Only the profile is kept; a token in a file is never trusted.
-      account: isRecord(twitch.account) ? { ...twitch.account, accessToken: '', clientId: '' } : null,
+      account: isRecord(twitch.account)
+        ? { ...twitch.account, accessToken: '', clientId: '' }
+        : null,
       activeChannelLogin: twitch.activeChannelLogin,
       channels: importChannels(twitch.channels, data.layout),
     },
   })
 
-  // Everything Pocket didn't recognise rides along for the next export.
-  // `twitch` is rebuilt from the channel list, so it isn't carried over.
   const { twitch: _twitch, peepochatExtras: _extras, ...known } = createDefaultConfig()
   const { twitch: _rawTwitch, peepochatExtras: _rawExtras, ...rest } = data
   config.peepochatExtras = collectExtras(rest, known)
@@ -273,10 +251,6 @@ export function parseBackup(payload: string): ParsedBackup {
   }
 }
 
-/**
- * Replace settings and channels with the backup's. The current sign-in is
- * kept: backups never carry tokens, and Pocket can't run signed out.
- */
 export function applyBackup(current: AppConfig, backup: ParsedBackup): AppConfig {
   return normalizeConfig({
     ...backup.config,

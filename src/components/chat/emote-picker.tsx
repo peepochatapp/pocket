@@ -22,6 +22,7 @@ import {
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
+  type ScrollViewInstance,
 } from 'react-native'
 import Animated, {
   useAnimatedRef,
@@ -51,7 +52,6 @@ import {
 import { EMOTE_PROVIDERS } from '@/lib/emotes/emote-details'
 import type { EmoteEntry, EmoteProvider } from '@/lib/emotes/emotes'
 
-/** Smallest square cell; cells stretch so square rows fill the width exactly. */
 const MIN_CELL = 46
 const GRID_PAD = 6
 const HEADER_HEIGHT = 30
@@ -59,9 +59,7 @@ const TAB_HEIGHT = 42
 const SIDEBAR_WIDTH = 54
 const SIDEBAR_ITEM = 44
 const SIDEBAR_ICON = 34
-/** The round picture inside the selection ring. */
 const SIDEBAR_CLIP = SIDEBAR_ICON - 6
-/** Cell width, in square cells, for each width class (as in Peepochat). */
 const BUCKET_UNITS = { 1: 1, 2: 1.5, 3: 2, 4: 3 } as const
 
 type Props = {
@@ -69,20 +67,22 @@ type Props = {
   channelLogin: string
   onClose: () => void
   onPick: (code: string) => void
-  /** Long-press an emote to see its details. */
   onInspect?: (emote: EmoteEntry) => void
 }
 
 const subscribeUserEmotes = (listener: () => void) => chatStore.subscribeUserEmotes(listener)
 const getUserEmotes = () => chatStore.getUserEmotes()
 
-// The tab you used last opens next time, for this app session.
 let lastProvider: EmoteProvider = 'twitch'
 
-export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp, onInspect: onInspectProp }: Props) {
+export function EmotePicker({
+  visible,
+  channelLogin,
+  onClose,
+  onPick: onPickProp,
+  onInspect: onInspectProp,
+}: Props) {
   const colors = useTheme()
-  // The chat screen re-renders on every chat update with new callbacks; keep
-  // ours stable so the open grid doesn't redraw each time.
   const callbacks = useRef({ onPickProp, onInspectProp })
   useEffect(() => {
     callbacks.current = { onPickProp, onInspectProp }
@@ -92,28 +92,28 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
   const onInspect = onInspectProp ? inspect : undefined
   const { account } = usePeepochat()
   const [query, setQuery] = useState('')
-  // Typing stays responsive while long lists filter.
   const deferredQuery = useDeferredValue(query)
   const userEmotes = useSyncExternalStore(subscribeUserEmotes, getUserEmotes)
   const subscribeCatalog = useCallback(
     (listener: () => void) => chatStore.subscribeEmoteCatalog(channelLogin, listener),
-    [channelLogin]
+    [channelLogin],
   )
-  // Channel and global emotes change together with the catalog.
-  const catalog = useSyncExternalStore(subscribeCatalog, () => chatStore.getEmoteCatalog(channelLogin))
+  const catalog = useSyncExternalStore(subscribeCatalog, () =>
+    chatStore.getEmoteCatalog(channelLogin),
+  )
 
-  const followerEmotes = useSyncExternalStore(subscribeUserEmotes, () => chatStore.getFollowerEmotes(channelLogin))
+  const followerEmotes = useSyncExternalStore(subscribeUserEmotes, () =>
+    chatStore.getFollowerEmotes(channelLogin),
+  )
 
   const needsUserEmotes = userEmotes === null
   useEffect(() => {
     if (visible && needsUserEmotes) void chatStore.loadUserEmotes()
   }, [needsUserEmotes, visible])
-  // Needs the room id, which arrives with the channel's emotes.
   useEffect(() => {
     if (visible) void chatStore.loadFollowerEmotes(channelLogin)
   }, [catalog, channelLogin, visible])
 
-  // True from opening until the close animation ends, so the grid doesn't empty mid-slide.
   const [shown, setShown] = useState(visible)
   if (visible && !shown) setShown(true)
 
@@ -122,7 +122,8 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
     if (!shown) return []
     const ids = new Set<string>()
     if (roomId) ids.add(roomId)
-    for (const emote of userEmotes ?? []) if (emote.ownerId && emote.ownerId !== '0') ids.add(emote.ownerId)
+    for (const emote of userEmotes ?? [])
+      if (emote.ownerId && emote.ownerId !== '0') ids.add(emote.ownerId)
     return [...ids].sort()
   }, [roomId, shown, userEmotes])
   const ownersVersion = useEmoteOwners(ownerIds)
@@ -145,10 +146,10 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
   }, [catalog, channelLogin, channelName, followerEmotes, ownersVersion, roomId, shown, userEmotes])
 
   const pages = useMemo(
-    () => allPages.filter((page) => page.provider === 'twitch' || enabled?.[page.provider] !== false),
-    [allPages, enabled]
+    () =>
+      allPages.filter((page) => page.provider === 'twitch' || enabled?.[page.provider] !== false),
+    [allPages, enabled],
   )
-  // Search covers every platform at once, not just the open tab.
   const needle = deferredQuery.trim().toLowerCase()
   const searching = needle.length > 0
   const results = useMemo(() => searchMenuPages(pages, needle), [needle, pages])
@@ -168,7 +169,12 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
   return (
     <Sheet visible={visible} onClose={onClose} onDismissed={dismissed} maxHeight="75%" fill>
       <View style={styles.header}>
-        <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+        <View
+          style={[
+            styles.search,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
+          ]}
+        >
           <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
             value={query}
@@ -186,7 +192,8 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
               onPress={() => setQuery('')}
               hitSlop={10}
               accessibilityRole="button"
-              accessibilityLabel="Clear search">
+              accessibilityLabel="Clear search"
+            >
               <Icon name="close" size={16} color={colors.textSecondary} />
             </Pressable>
           ) : null}
@@ -195,7 +202,6 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
 
       {shown && pages.length > 0 ? (
         <View style={styles.body}>
-          {/* Stays mounted under the results so each tab keeps its place. */}
           <EmotePager
             pages={pages}
             loading={loading}
@@ -222,7 +228,15 @@ export function EmotePicker({ visible, channelLogin, onClose, onPick: onPickProp
   )
 }
 
-function ProviderIcon({ provider, size, color }: { provider: EmoteProvider; size: number; color: string }) {
+function ProviderIcon({
+  provider,
+  size,
+  color,
+}: {
+  provider: EmoteProvider
+  size: number
+  color: string
+}) {
   return (
     <Image
       source={EMOTE_PROVIDERS[provider].icon}
@@ -234,13 +248,10 @@ function ProviderIcon({ provider, size, color }: { provider: EmoteProvider; size
   )
 }
 
-// ---------- pager + tabs ----------
-
 type PagerProps = {
   pages: MenuPage[]
   loading: Record<EmoteProvider, boolean>
   signedIn: boolean
-  /** Covered by search results: no page drives the sheet's drag. */
   paused: boolean
   colors: ThemeColors
   onPick: (code: string) => void
@@ -250,19 +261,19 @@ type PagerProps = {
 function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspect }: PagerProps) {
   const display = useChatDisplay()
   const pagerRef = useAnimatedRef<Animated.ScrollView>()
-  // Only the width is state. The height changes every frame while the sheet
-  // is dragged taller or shorter, and pages follow it through layout alone.
   const [width, setWidth] = useState(0)
   const pageX = useSharedValue(0)
   const shownIndex = useSharedValue(-1)
 
-  const initialIndex = Math.max(0, pages.findIndex((page) => page.provider === lastProvider))
+  const initialIndex = Math.max(
+    0,
+    pages.findIndex((page) => page.provider === lastProvider),
+  )
   const [active, setActive] = useState(initialIndex)
   const activeIndex = Math.min(active, pages.length - 1)
-  // Pages render once they've been near the screen, then stay mounted.
   const [visited, setVisited] = useState(() => new Set([initialIndex]))
   const nearby = [activeIndex - 1, activeIndex, activeIndex + 1].filter(
-    (index) => index >= 0 && index < pages.length && !visited.has(index)
+    (index) => index >= 0 && index < pages.length && !visited.has(index),
   )
   if (nearby.length > 0) setVisited(new Set([...visited, ...nearby]))
 
@@ -275,7 +286,7 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
         void Haptics.selectionAsync()
       }
     },
-    [pages]
+    [pages],
   )
 
   const scrollHandler = useAnimatedScrollHandler({
@@ -295,7 +306,6 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
     setWidth(event.nativeEvent.layout.width)
   }
 
-  // Land on the remembered tab, and stay on the same tab across width changes.
   useEffect(() => {
     if (width <= 0) return
     shownIndex.set(activeIndex)
@@ -310,12 +320,19 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
       if (width <= 0 || index < 0) return
       pagerRef.current?.scrollTo({ x: index * width, animated: true })
     },
-    [pagerRef, width]
+    [pagerRef, width],
   )
 
   return (
     <View style={styles.pagerWrap}>
-      <ProviderTabs pages={pages} activeIndex={activeIndex} pageX={pageX} pageWidth={width} colors={colors} onPress={goTo} />
+      <ProviderTabs
+        pages={pages}
+        activeIndex={activeIndex}
+        pageX={pageX}
+        pageWidth={width}
+        colors={colors}
+        onPress={goTo}
+      />
       <View style={styles.pager} onLayout={handleLayout}>
         {width > 0 ? (
           <Animated.ScrollView
@@ -329,7 +346,8 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
             bounces={false}
             overScrollMode="never"
             contentOffset={{ x: activeIndex * width, y: 0 }}
-            contentContainerStyle={styles.pagerContent}>
+            contentContainerStyle={styles.pagerContent}
+          >
             {pages.map((page, index) => (
               <View key={page.provider} style={{ width, height: '100%' }}>
                 {visited.has(index) ? (
@@ -367,7 +385,6 @@ function ProviderTabs({ pages, activeIndex, pageX, pageWidth, colors, onPress }:
   const [barWidth, setBarWidth] = useState(0)
   const tabWidth = pages.length > 0 ? barWidth / pages.length : 0
 
-  // Follows the finger while swiping between pages.
   const indicatorStyle = useAnimatedStyle(() => {
     const progress = pageWidth > 0 ? pageX.get() / pageWidth : 0
     return { transform: [{ translateX: progress * tabWidth + tabWidth * 0.15 }] }
@@ -377,7 +394,8 @@ function ProviderTabs({ pages, activeIndex, pageX, pageWidth, colors, onPress }:
     <View
       style={[styles.tabs, { borderBottomColor: colors.divider }]}
       onLayout={(event) => setBarWidth(event.nativeEvent.layout.width)}
-      accessibilityRole="tablist">
+      accessibilityRole="tablist"
+    >
       {pages.map((page, index) => {
         const selected = index === activeIndex
         const color = selected ? colors.text : colors.textSecondary
@@ -388,7 +406,8 @@ function ProviderTabs({ pages, activeIndex, pageX, pageWidth, colors, onPress }:
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={PROVIDER_LABELS[page.provider]}
-            style={styles.tab}>
+            style={styles.tab}
+          >
             <ProviderIcon provider={page.provider} size={16} color={color} />
             <Text style={[styles.tabLabel, { color }, selected && styles.tabLabelActive]}>
               {PROVIDER_LABELS[page.provider]}
@@ -399,38 +418,33 @@ function ProviderTabs({ pages, activeIndex, pageX, pageWidth, colors, onPress }:
       {tabWidth > 0 ? (
         <Animated.View
           pointerEvents="none"
-          style={[styles.indicator, { width: tabWidth * 0.7, backgroundColor: colors.chatLink }, indicatorStyle]}
+          style={[
+            styles.indicator,
+            { width: tabWidth * 0.7, backgroundColor: colors.chatLink },
+            indicatorStyle,
+          ]}
         />
       ) : null}
     </View>
   )
 }
 
-// ---------- one service's page ----------
-
 type Cell = { emote: EmoteEntry; width: number }
 
 type Item =
-  | { type: 'header'; key: string; label: string }
-  | { type: 'row'; key: string; cells: Cell[] }
+  { type: 'header'; key: string; label: string } | { type: 'row'; key: string; cells: Cell[] }
 
 type Layout = {
   items: Item[]
-  /** Top offset of each item. */
   offsets: number[]
   heights: number[]
-  /** Top offset of each section's header. */
   sectionStarts: number[]
 }
 
-/**
- * Packs each section into rows; wide emotes take wider cells, so rows hold
- * fewer of them. Sections without a label get no header.
- */
 function layoutSections(
   sections: readonly Pick<MenuSection, 'id' | 'label' | 'emotes'>[],
   columns: number,
-  unit: number
+  unit: number,
 ): Layout {
   const items: Item[] = []
   const offsets: number[] = []
@@ -445,7 +459,8 @@ function layoutSections(
   }
   for (const section of sections) {
     sectionStarts.push(y)
-    if (section.label) push({ type: 'header', key: `h:${section.id}`, label: section.label }, HEADER_HEIGHT)
+    if (section.label)
+      push({ type: 'header', key: `h:${section.id}`, label: section.label }, HEADER_HEIGHT)
     let row: Cell[] = []
     let used = 0
     const flush = () => {
@@ -490,7 +505,7 @@ const EmotePage = memo(function EmotePage({
 }: PageProps) {
   const listRef = useRef<FlatList<Item>>(null)
   const offsetRef = useRef(0)
-  const sidebarRef = useRef<ScrollView>(null)
+  const sidebarRef = useRef<ScrollViewInstance>(null)
   // A ref, not state: it changes every frame while the sheet resizes.
   const sidebarHeight = useRef(0)
 
@@ -499,7 +514,6 @@ const EmotePage = memo(function EmotePage({
   const unit = gridWidth / columns
   const layout = useMemo(() => layoutSections(page.sections, columns, unit), [columns, page, unit])
 
-  // The section at the top of the grid, or the one just jumped to.
   const [current, setCurrent] = useState(0)
   const pinned = useRef(false)
   const sectionAt = (y: number) => {
@@ -528,7 +542,6 @@ const EmotePage = memo(function EmotePage({
     listRef.current?.scrollToOffset({ offset: layout.sectionStarts[index] ?? 0, animated: true })
   }
 
-  // Keep the current sidebar icon in view, roughly centred.
   const currentIndex = Math.min(current, page.sections.length - 1)
   useEffect(() => {
     const height = sidebarHeight.current
@@ -540,9 +553,7 @@ const EmotePage = memo(function EmotePage({
   const renderItem = useGridItem(unit, colors, display, onPick, onInspect)
 
   if (page.sections.length === 0) {
-    return (
-      <PageEmpty page={page} loading={loading} signedIn={signedIn} colors={colors} />
-    )
+    return <PageEmpty page={page} loading={loading} signedIn={signedIn} colors={colors} />
   }
 
   return (
@@ -555,7 +566,8 @@ const EmotePage = memo(function EmotePage({
             onLayout={(event) => {
               sidebarHeight.current = event.nativeEvent.layout.height
             }}
-            contentContainerStyle={styles.sidebarContent}>
+            contentContainerStyle={styles.sidebarContent}
+          >
             {page.sections.map((section, index) => (
               <SidebarButton
                 key={section.id}
@@ -617,7 +629,13 @@ function SidebarButton({
   let content
   if (avatar) {
     content = (
-      <Image source={avatar} style={styles.sidebarFill} contentFit="cover" cachePolicy="memory-disk" transition={0} />
+      <Image
+        source={avatar}
+        style={styles.sidebarFill}
+        contentFit="cover"
+        cachePolicy="memory-disk"
+        transition={0}
+      />
     )
   } else if (icon.kind === 'emote' && section.emotes[0]) {
     content = (
@@ -631,7 +649,6 @@ function SidebarButton({
       />
     )
   } else {
-    // Global sections, and channels whose avatar hasn't loaded yet.
     content = (
       <ProviderIcon
         provider={icon.kind === 'provider' ? icon.provider : 'twitch'}
@@ -647,14 +664,18 @@ function SidebarButton({
       accessibilityRole="button"
       accessibilityState={{ selected }}
       accessibilityLabel={section.label}
-      style={styles.sidebarItem}>
+      style={styles.sidebarItem}
+    >
       <View
         style={[
           styles.sidebarRing,
           { borderColor: selected ? colors.chatLink : 'transparent', opacity: selected ? 1 : 0.75 },
-        ]}>
+        ]}
+      >
         {/* Clipped by a plain view: Android's image view ignores rounded corners. */}
-        <View style={[styles.sidebarClip, { backgroundColor: colors.backgroundElement }]}>{content}</View>
+        <View style={[styles.sidebarClip, { backgroundColor: colors.backgroundElement }]}>
+          {content}
+        </View>
       </View>
     </Pressable>
   )
@@ -669,7 +690,14 @@ type RowProps = {
   onInspect?: (emote: EmoteEntry) => void
 }
 
-const EmoteRow = memo(function EmoteRow({ cells, height, colors, display, onPick, onInspect }: RowProps) {
+const EmoteRow = memo(function EmoteRow({
+  cells,
+  height,
+  colors,
+  display,
+  onPick,
+  onInspect,
+}: RowProps) {
   const image = Math.min(34, Math.round(height * 0.7))
   return (
     <View style={[styles.gridRow, { height }]}>
@@ -693,7 +721,8 @@ const EmoteRow = memo(function EmoteRow({ cells, height, colors, display, onPick
             styles.cell,
             { width, height },
             pressed && { backgroundColor: colors.backgroundSelected },
-          ]}>
+          ]}
+        >
           <Image
             source={emoteSource(emote, display)}
             style={{ width: width - 6, height: image }}
@@ -743,7 +772,7 @@ function useGridItem(
   colors: ThemeColors,
   display: ChatDisplay,
   onPick: (code: string) => void,
-  onInspect?: (emote: EmoteEntry) => void
+  onInspect?: (emote: EmoteEntry) => void,
 ) {
   return useCallback(
     ({ item }: { item: Item }) =>
@@ -752,15 +781,19 @@ function useGridItem(
           {item.label}
         </Text>
       ) : (
-        <EmoteRow cells={item.cells} height={unit} colors={colors} display={display} onPick={onPick} onInspect={onInspect} />
+        <EmoteRow
+          cells={item.cells}
+          height={unit}
+          colors={colors}
+          display={display}
+          onPick={onPick}
+          onInspect={onInspect}
+        />
       ),
-    [colors, display, onInspect, onPick, unit]
+    [colors, display, onInspect, onPick, unit],
   )
 }
 
-// ---------- search ----------
-
-/** One ranked grid of matches from every platform. Remounted per query, so it starts at the top. */
 function SearchResults({
   results,
   colors,
@@ -779,7 +812,7 @@ function SearchResults({
   const unit = gridWidth / columns
   const layout = useMemo(
     () => layoutSections([{ id: 'results', label: '', emotes: results }], columns, unit),
-    [columns, results, unit]
+    [columns, results, unit],
   )
   const renderItem = useGridItem(unit, colors, display, onPick, onInspect)
 
@@ -787,7 +820,9 @@ function SearchResults({
     <View style={styles.page} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
       {width <= 0 ? null : results.length === 0 ? (
         <View style={styles.empty}>
-          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>No emotes match that search.</Text>
+          <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
+            No emotes match that search.
+          </Text>
         </View>
       ) : (
         <SheetScrollable>

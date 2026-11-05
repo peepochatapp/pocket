@@ -14,7 +14,10 @@ import { NotificationsPage } from '@/components/settings/pages/notifications-pag
 import { PerformancePage } from '@/components/settings/pages/performance-page'
 import { PingsPage } from '@/components/settings/pages/pings-page'
 import { ServicesPage } from '@/components/settings/pages/services-page'
-import { SettingsNavigationProvider, type SettingsPageId } from '@/components/settings/settings-navigation'
+import {
+  SettingsNavigationProvider,
+  type SettingsPageId,
+} from '@/components/settings/settings-navigation'
 import {
   PAGE_PADDING,
   SettingsButtonRow,
@@ -32,7 +35,10 @@ import { pocketVersion } from '@/lib/peepochat/backup'
 
 type PageId = SettingsPageId
 
-const PAGES: Record<PageId, { label: string; title?: string; icon: IconName; component: ComponentType }> = {
+const PAGES: Record<
+  PageId,
+  { label: string; title?: string; icon: IconName; component: ComponentType }
+> = {
   appearance: { label: 'Appearance', icon: 'palette', component: AppearancePage },
   chat: { label: 'Chat', icon: 'chat', component: ChatPage },
   services: { label: 'Services', icon: 'plug', component: ServicesPage },
@@ -44,7 +50,6 @@ const PAGES: Record<PageId, { label: string; title?: string; icon: IconName; com
   about: { label: 'About Peepochat Pocket', title: 'About', icon: 'info', component: AboutPage },
 }
 
-// Grouped as in the mockup.
 const GROUPS: PageId[][] = [
   ['appearance', 'chat', 'services'],
   ['notifications', 'pings', 'nicknames'],
@@ -52,16 +57,13 @@ const GROUPS: PageId[][] = [
   ['data', 'about'],
 ]
 
-// Same as notifications and search: their buttons sit on the right, so they come in from there.
 const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
 const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 const PUSH = SlideInRight.duration(240).easing(Easing.out(Easing.cubic))
 const POP = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 
-
 const AVATAR_SIZE = 96
 
-/** The signed-in account, with log out. The picture sits on the card's top edge. */
 function ProfileCard() {
   const colors = useTheme()
   const { account } = usePeepochat()
@@ -76,7 +78,12 @@ function ProfileCard() {
 
   return (
     <View style={styles.profile}>
-      <View style={[styles.profileCard, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+      <View
+        style={[
+          styles.profileCard,
+          { backgroundColor: colors.card, borderColor: colors.cardBorder },
+        ]}
+      >
         <View style={styles.profileName}>
           <Text style={[styles.displayName, { color: colors.text }]} numberOfLines={1}>
             {account.displayName || account.login}
@@ -88,7 +95,12 @@ function ProfileCard() {
           ) : null}
         </View>
         <View style={[styles.profileDivider, { backgroundColor: colors.cardBorder }]} />
-        <SettingsButtonRow icon="logout" label="Log out of this account" destructive onPress={confirmSignOut} />
+        <SettingsButtonRow
+          icon="logout"
+          label="Log out of this account"
+          destructive
+          onPress={confirmSignOut}
+        />
       </View>
       <View style={styles.avatar} pointerEvents="none">
         <ChannelAvatar login={account.login} uri={account.profileImageUrl} size={AVATAR_SIZE} />
@@ -101,17 +113,26 @@ function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <ScrollView contentContainerStyle={[styles.root, { paddingBottom: Spacing.four + insets.bottom }]}>
+    <ScrollView
+      contentContainerStyle={[styles.root, { paddingBottom: Spacing.four + insets.bottom }]}
+    >
       <ProfileCard />
       {GROUPS.map((group) => (
         <SettingsGroup key={group[0]}>
           {group.map((id) => (
-            <SettingsNavRow key={id} icon={PAGES[id].icon} label={PAGES[id].label} onPress={() => onOpen(id)} />
+            <SettingsNavRow
+              key={id}
+              icon={PAGES[id].icon}
+              label={PAGES[id].label}
+              onPress={() => onOpen(id)}
+            />
           ))}
         </SettingsGroup>
       ))}
       <View style={styles.footer}>
-        <Text style={[styles.footerText, { color: colors.textSecondary }]}>Peepochat Pocket v{pocketVersion()}</Text>
+        <Text style={[styles.footerText, { color: colors.textSecondary }]}>
+          Peepochat Pocket v{pocketVersion()}
+        </Text>
         <Text style={[styles.footerText, { color: colors.textSecondary }]}>
           An rcw.lol Project — © {new Date().getFullYear()} All Rights Reserved.
         </Text>
@@ -120,14 +141,9 @@ function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
   )
 }
 
-/**
- * Full-screen settings, drawn over the app shell rather than in a Modal so
- * keyboard handling and safe areas behave like the rest of the app.
- */
 export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  // Pages opened from other pages stack, so back returns to where you were.
   const [stack, setStack] = useState<PageId[]>([])
   const [wasVisible, setWasVisible] = useState(visible)
   const page = stack.at(-1) ?? null
@@ -135,7 +151,6 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
   const push = useCallback((next: PageId) => setStack((current) => [...current, next]), [])
   const back = useCallback(() => setStack((current) => current.slice(0, -1)), [])
 
-  // Always open on the main list.
   if (visible !== wasVisible) {
     setWasVisible(visible)
     if (visible) setStack([])
@@ -157,21 +172,38 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
   const Page = current?.component
 
   return (
-    <Animated.View entering={OPEN} exiting={CLOSE} style={[styles.overlay, { backgroundColor: colors.chatBackground }]}>
+    <Animated.View
+      entering={OPEN}
+      exiting={CLOSE}
+      style={[styles.overlay, { backgroundColor: colors.chatBackground }]}
+    >
       <View
         style={[
           styles.header,
-          { backgroundColor: colors.sidebar, borderBottomColor: colors.divider, paddingTop: insets.top },
-        ]}>
+          {
+            backgroundColor: colors.sidebar,
+            borderBottomColor: colors.divider,
+            paddingTop: insets.top,
+          },
+        ]}
+      >
         <View style={styles.headerRow}>
           {current ? (
             <View style={styles.slot}>
-              <ChromeButton icon="back" label={stack.length > 1 ? 'Back' : 'Back to settings'} onPress={back} />
+              <ChromeButton
+                icon="back"
+                label={stack.length > 1 ? 'Back' : 'Back to settings'}
+                onPress={back}
+              />
             </View>
           ) : (
             <View style={styles.titleInset} />
           )}
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
+          <Text
+            style={[styles.title, { color: colors.text }]}
+            numberOfLines={1}
+            accessibilityRole="header"
+          >
             {current ? (current.title ?? current.label) : 'Settings'}
           </Text>
           <View style={styles.slot}>
@@ -187,7 +219,8 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
             key={page}
             entering={PUSH}
             exiting={POP}
-            style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}>
+            style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}
+          >
             <SettingsNavigationProvider value={push}>
               <Page />
             </SettingsNavigationProvider>

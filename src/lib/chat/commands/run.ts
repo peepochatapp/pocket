@@ -59,7 +59,6 @@ export type CommandContext = {
   role: SelfChannelRole | null
 }
 
-/** Thrown inside a command to stop with an error line in chat. */
 class CommandError extends Error {}
 
 const info = (message: string): CommandResult => ({ kind: 'feedback', level: 'info', message })
@@ -68,7 +67,10 @@ export function missingScopeMessage(scope: string) {
   return `Missing permission (${scope}). Sign out and sign back in to grant updated scopes.`
 }
 
-export function isChannelBroadcaster(account: TwitchAccount | null, context: Omit<CommandContext, 'account'>) {
+export function isChannelBroadcaster(
+  account: TwitchAccount | null,
+  context: Omit<CommandContext, 'account'>,
+) {
   if (!account) return false
   return (
     (context.broadcasterId !== null && account.id === context.broadcasterId) ||
@@ -77,7 +79,10 @@ export function isChannelBroadcaster(account: TwitchAccount | null, context: Omi
   )
 }
 
-export function canModerateChannel(account: TwitchAccount | null, context: Omit<CommandContext, 'account'>) {
+export function canModerateChannel(
+  account: TwitchAccount | null,
+  context: Omit<CommandContext, 'account'>,
+) {
   return isChannelBroadcaster(account, context) || Boolean(account && context.role?.isModerator)
 }
 
@@ -85,11 +90,10 @@ function stripAt(login: string) {
   return login.replace(/^@/, '').trim()
 }
 
-/**
- * Runs a slash command. Every outcome is a result, never a throw: errors come
- * back as `feedback` with level `error`.
- */
-export async function runChatCommand(input: string, context: CommandContext): Promise<CommandResult> {
+export async function runChatCommand(
+  input: string,
+  context: CommandContext,
+): Promise<CommandResult> {
   const parsed = parseCommand(input)
   const command = parsed ? findCommand(parsed.name) : null
   if (!parsed || !command) {
@@ -126,7 +130,6 @@ async function run(name: string, args: string, context: CommandContext): Promise
     return user
   }
 
-  // Commands that don't need the channel's ID.
   switch (name) {
     case 'me':
       if (!args) throw usage()
@@ -136,7 +139,9 @@ async function run(name: string, args: string, context: CommandContext): Promise
       const { mods, vips } = await fetchIvrModVip(channelLogin, true)
       const users = name === 'mods' ? mods : vips
       const label = name === 'mods' ? 'Moderators' : 'VIPs'
-      return info(`${label}: ${users.length > 0 ? users.map((user) => user.login).join(', ') : '(none)'}`)
+      return info(
+        `${label}: ${users.length > 0 ? users.map((user) => user.login).join(', ') : '(none)'}`,
+      )
     }
     case 'user': {
       const user = await requireUser()
@@ -246,14 +251,19 @@ async function run(name: string, args: string, context: CommandContext): Promise
         length: Math.min(length, MAX_COMMERCIAL_SECONDS),
         ...auth,
       })
-      const retry = result.retryAfter > 0 ? ` Next commercial available in ${result.retryAfter}s.` : ''
+      const retry =
+        result.retryAfter > 0 ? ` Next commercial available in ${result.retryAfter}s.` : ''
       return info(`Commercial started (${result.length}s).${retry}`)
     }
 
     case 'marker': {
       requireModerator('You must be the broadcaster or a moderator to add a marker.')
       requireScope(COMMAND_SCOPES.broadcast)
-      const marker = await createTwitchStreamMarker({ userId: broadcasterId, description: args, ...auth })
+      const marker = await createTwitchStreamMarker({
+        userId: broadcasterId,
+        description: args,
+        ...auth,
+      })
       return info(`Stream marker created at ${marker.positionSeconds}s.`)
     }
 
@@ -262,7 +272,12 @@ async function run(name: string, args: string, context: CommandContext): Promise
       requireBroadcaster('Only the broadcaster can manage moderators.')
       requireScope(COMMAND_SCOPES.moderators)
       const user = await requireUser()
-      await setTwitchModerator({ broadcasterId, userId: user.id, moderator: name === 'mod', ...auth })
+      await setTwitchModerator({
+        broadcasterId,
+        userId: user.id,
+        moderator: name === 'mod',
+        ...auth,
+      })
       return info(`${name === 'mod' ? 'Added' : 'Removed'} ${user.login} as a moderator.`)
     }
 
@@ -310,13 +325,13 @@ async function run(name: string, args: string, context: CommandContext): Promise
 function parsePositive(value: string, fallback: number): number {
   if (!value) return fallback
   const parsed = Number.parseInt(value, 10)
-  if (!Number.isFinite(parsed) || parsed <= 0) throw new CommandError(`"${value}" is not a valid number.`)
+  if (!Number.isFinite(parsed) || parsed <= 0)
+    throw new CommandError(`"${value}" is not a valid number.`)
   return parsed
 }
 
 const DURATION_UNITS: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400, w: 604_800 }
 
-/** "600", "10m", "1h", like Twitch's /timeout. Null when it isn't a duration (so it's part of the reason). */
 function parseDuration(value: string): number | null {
   const match = /^(\d+)([smhdw]?)$/i.exec(value)
   if (!match) return null
@@ -339,7 +354,10 @@ function chatSettingsFor(name: string, amount: string): ChatSettingsPatch {
     case 'uniquechatoff':
       return { uniqueChatMode: false }
     case 'followers':
-      return { followerMode: true, followerModeDuration: /^0+$/.test(amount) ? 0 : parsePositive(amount, 0) }
+      return {
+        followerMode: true,
+        followerModeDuration: /^0+$/.test(amount) ? 0 : parsePositive(amount, 0),
+      }
     case 'followersoff':
       return { followerMode: false }
     case 'slow':

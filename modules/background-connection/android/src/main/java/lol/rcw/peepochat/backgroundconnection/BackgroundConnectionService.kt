@@ -17,15 +17,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 
-/**
- * A foreground service whose only job is to keep the process alive while
- * Pocket is in the background. The Twitch sockets live in JS and are not owned
- * by this service, just like DankChat's connections aren't owned by its service.
- *
- * While running it posts a tick to JS every [tickIntervalMs]. React Native
- * doesn't run JS timers in the background, so the ticks drive the chat
- * store's heartbeat, live polling and saving instead.
- */
 class BackgroundConnectionService : Service() {
   private val handler = Handler(Looper.getMainLooper())
   private var tickIntervalMs = DEFAULT_TICK_INTERVAL_MS
@@ -71,17 +62,14 @@ class BackgroundConnectionService : Service() {
     return START_NOT_STICKY
   }
 
-  /** Swiped away in recents: quit fully, like DankChat does. */
   override fun onTaskRemoved(rootIntent: Intent?) {
     Log.i(TAG, "Task removed, quitting")
     BackgroundConnectionModule.emit(EVENT_TASK_REMOVED, emptyMap())
     shutdown()
-    // Give JS a moment to save chat before the process goes away.
     handler.postDelayed({ Process.killProcess(Process.myPid()) }, KILL_DELAY_MS)
     super.onTaskRemoved(rootIntent)
   }
 
-  /** Android 15+ calls this when a typed service runs out of time. remoteMessaging has no limit today. */
   override fun onTimeout(startId: Int, fgsType: Int) {
     Log.w(TAG, "Foreground service timed out (type $fgsType)")
     BackgroundConnectionModule.emit(EVENT_STOPPED, mapOf("reason" to "timeout"))
@@ -165,7 +153,6 @@ class BackgroundConnectionService : Service() {
     private const val REQUEST_OPEN = 41_002
     private const val REQUEST_STOP = 41_003
     private const val KILL_DELAY_MS = 600L
-    /** The green from Peepochat's icon. */
     private const val BRAND_GREEN = 0xFF6FF6B1.toInt()
     private const val MIN_TICK_INTERVAL_MS = 1_000L
     const val DEFAULT_TICK_INTERVAL_MS = 15_000L
@@ -193,7 +180,6 @@ class BackgroundConnectionService : Service() {
     private var pendingStarts = 0
     private var stopAfterStart = false
 
-    /** Call right before startForegroundService. */
     fun willStart() {
       synchronized(startLock) {
         pendingStarts += 1
@@ -207,14 +193,12 @@ class BackgroundConnectionService : Service() {
       }
     }
 
-    /** True when a start is pending, so the service stops itself once it arrives. */
     fun deferStop(): Boolean = synchronized(startLock) {
       val pending = pendingStarts > 0
       if (pending) stopAfterStart = true
       pending
     }
 
-    /** Marks one start handled. True when a stop was asked for while starts were pending. */
     private fun takeStart(): Boolean = synchronized(startLock) {
       if (pendingStarts > 0) pendingStarts -= 1
       val stop = stopAfterStart && pendingStarts == 0

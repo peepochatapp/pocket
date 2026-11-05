@@ -23,17 +23,14 @@ export type FollowedChannelsState = {
   rows: FollowedChannelRow[]
   loading: boolean
   error: string | null
-  /** The saved token predates the follows scope; signing in again fixes it. */
   missingScope: boolean
 }
 
 type Cache = { accountId: string; rows: FollowedChannelRow[]; fetchedAt: number }
 
 let cache: Cache | null = null
-// Avatars barely change, so keep them for the whole session.
 const avatars = new Map<string, string>()
 
-// Same order as Peepochat: live first by viewers, then offline A to Z.
 function compareRows(left: FollowedChannelRow, right: FollowedChannelRow) {
   if (Boolean(left.live) !== Boolean(right.live)) return left.live ? -1 : 1
   if (left.live && right.live && left.live.viewerCount !== right.live.viewerCount) {
@@ -48,7 +45,7 @@ async function loadAvatars(logins: string[], account: TwitchAccount) {
     const users = await fetchTwitchUsersByLogin(
       missing.slice(index, index + 100),
       account.accessToken,
-      account.clientId
+      account.clientId,
     )
     for (const user of users) avatars.set(user.login, user.profileImageUrl)
   }
@@ -68,7 +65,6 @@ function isFresh(cached: Cache | null) {
   return cached !== null && Date.now() - cached.fetchedAt < CACHE_TTL_MS
 }
 
-/** What to show the moment the list opens, before any fetch settles. */
 function openingState(account: TwitchAccount): FollowedChannelsState {
   if (!account.scopes.includes(FOLLOWS_SCOPE)) return { ...IDLE, missingScope: true }
   const cached = cachedFor(account)
@@ -79,13 +75,11 @@ export function useFollowedChannels(account: TwitchAccount | null, enabled: bool
   const accountId = account?.id ?? null
   const fresh = cache && cache.accountId === accountId ? cache : null
   const [state, setState] = useState<FollowedChannelsState>(() =>
-    fresh ? { ...IDLE, rows: fresh.rows } : IDLE
+    fresh ? { ...IDLE, rows: fresh.rows } : IDLE,
   )
 
   const [request, setRequest] = useState({ account, enabled })
 
-  // Reset during render when the list opens or the account changes, so the
-  // first frame already shows cached rows or the spinner.
   if (request.account !== account || request.enabled !== enabled) {
     setRequest({ account, enabled })
     if (enabled && account) setState(openingState(account))
@@ -118,22 +112,25 @@ export function useFollowedChannels(account: TwitchAccount | null, enabled: bool
         if (cancelled) return
         setState({ ...IDLE, rows })
 
-        // Live channels first so the top of the list fills in quickly.
-        // The list is already shown, so a failed avatar lookup isn't an error.
         try {
-          await loadAvatars(rows.filter((row) => row.live).map((row) => row.login), account)
+          await loadAvatars(
+            rows.filter((row) => row.live).map((row) => row.login),
+            account,
+          )
           if (cancelled) return
           setState({ ...IDLE, rows: withAvatars(rows) })
-          await loadAvatars(rows.map((row) => row.login), account)
-        } catch {
-          // Keep whatever avatars loaded.
-        }
+          await loadAvatars(
+            rows.map((row) => row.login),
+            account,
+          )
+        } catch {}
         const complete = withAvatars(rows)
         cache = { accountId: account.id, rows: complete, fetchedAt }
         if (!cancelled) setState({ ...IDLE, rows: complete })
       } catch (error) {
         if (cancelled) return
-        const missingScope = error instanceof TwitchApiError && (error.status === 401 || error.status === 403)
+        const missingScope =
+          error instanceof TwitchApiError && (error.status === 401 || error.status === 403)
         setState((prev) => ({
           ...prev,
           loading: false,

@@ -8,8 +8,6 @@ import {
 
 import { asRecord, asString, badgesFromEventSub, bodyFromFragments, eventUser } from './parse'
 
-// ---------- channel.moderate ----------
-
 export type ModerateAction = {
   kind: TwitchModerateActionKind
   targetUserId: string | null
@@ -39,16 +37,12 @@ function secondsUntil(expiresAt: string, from: string) {
   return seconds > 0 ? seconds : null
 }
 
-/**
- * Timeouts, bans and their reversals, with the moderator who did it. IRC
- * only says "x was banned", so these replace those lines.
- */
 export function parseChannelModerate(
   event: Record<string, unknown>,
   channelLogin: string,
   roomId: string | null,
   messageId: string,
-  timestamp: string
+  timestamp: string,
 ): { action: ModerateAction; message: TwitchSystemMessage } | null {
   const rawAction = asString(event.action).trim()
   const kind = actionKind(rawAction)
@@ -80,8 +74,6 @@ export function parseChannelModerate(
   }
 }
 
-// ---------- suspicious users ----------
-
 export type SuspiciousStatus = 'monitored' | 'restricted'
 
 function suspiciousStatus(value: unknown): SuspiciousStatus | 'none' | null {
@@ -97,15 +89,11 @@ function suspiciousStatus(value: unknown): SuspiciousStatus | 'none' | null {
   }
 }
 
-/**
- * A message from a monitored or restricted user, as a chat message.
- * Restricted users' messages only reach moderators this way.
- */
 export function parseSuspiciousMessage(
   event: Record<string, unknown>,
   channelLogin: string,
   roomId: string | null,
-  timestamp: string
+  timestamp: string,
 ): { message: TwitchChatMessage; status: SuspiciousStatus } | null {
   const status = suspiciousStatus(event.low_trust_status)
   const user = eventUser(event)
@@ -147,13 +135,12 @@ export function parseSuspiciousMessage(
   }
 }
 
-/** A moderator added someone to, or removed them from, the suspicious user list. */
 export function parseSuspiciousUpdate(
   event: Record<string, unknown>,
   channelLogin: string,
   roomId: string | null,
   messageId: string,
-  timestamp: string
+  timestamp: string,
 ): TwitchSystemMessage | null {
   const status = suspiciousStatus(event.low_trust_status)
   const moderator = eventUser(event, 'moderator_user')

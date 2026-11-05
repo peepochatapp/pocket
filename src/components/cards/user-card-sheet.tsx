@@ -12,8 +12,14 @@ import {
   useWindowDimensions,
   View,
   type LayoutChangeEvent,
+  type ViewInstance,
 } from 'react-native'
-import Animated, { Extrapolation, interpolate, useAnimatedStyle, useSharedValue } from 'react-native-reanimated'
+import Animated, {
+  Extrapolation,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
@@ -58,21 +64,15 @@ import {
 import { showSnackbar } from '@/lib/ui/snackbar'
 
 type Props = {
-  /** The user to show; null hides the card. */
   target: UserCardTarget | null
   channelLogin: string
   onClose: () => void
-  /** Adds "@name" to the composer. Omit where there's no composer. */
   onMention?: (displayName: string) => void
 }
 
 const BANNER_HEIGHT = 168
 const AVATAR_SIZE = 72
 
-// Dragging the card taller moves the header from the resting layout (avatar
-// and name on the left, buttons beside the name) to the expanded one (taller
-// banner, buttons in the top corner, bigger avatar and name centered).
-// Positions are from the top of the scroll content.
 const EXPANDED_BANNER_HEIGHT = 212
 const EXPANDED_AVATAR_SIZE = 84
 const NAME_LINE_HEIGHT = 28
@@ -81,15 +81,17 @@ const AVATAR_TOP = BANNER_HEIGHT - AVATAR_SIZE - Spacing.five
 const EXPANDED_AVATAR_TOP = 150
 const NAME_TOP = AVATAR_TOP + AVATAR_SIZE + Spacing.one
 const EXPANDED_NAME_TOP = 246
-/** Buttons sit level with the bottom of the name at rest. */
 const BUTTONS_TOP = NAME_TOP + NAME_LINE_HEIGHT - 48 - 2
 const HEADER_HEIGHT = NAME_TOP + NAME_LINE_HEIGHT + Spacing.one
 const EXPANDED_HEADER_HEIGHT = 290
-/** Room kept clear of the buttons for the name at rest. */
 const NAME_INSET = 48 * 2 + (Spacing.three - 4) * 2
 const TILE_GAP = Spacing.three - 4
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+const dateFormat = new Intl.DateTimeFormat(undefined, {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+})
 
 function formatDate(iso: string) {
   const date = new Date(iso)
@@ -108,7 +110,8 @@ function subscriptionLabel(data: UserCardData): string | null {
   const months = data.subage.cumulative?.months ?? 0
   const tier = data.subage.meta?.tier
   if (data.subage.meta) {
-    const prefix = data.subage.meta.type === 'prime' ? 'Prime' : tier ? `Tier ${tier}` : 'Subscribed'
+    const prefix =
+      data.subage.meta.type === 'prime' ? 'Prime' : tier ? `Tier ${tier}` : 'Subscribed'
     return months > 0 ? `${prefix} · ${plural(months, 'month')}` : prefix
   }
   return months > 0 ? `Expired · ${plural(months, 'month')}` : 'Not subscribed'
@@ -121,7 +124,6 @@ function errorText(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback
 }
 
-/** Profile, sub status and moderation tools for one chatter. */
 export function UserCardSheet({ target, channelLogin, onClose, onMention }: Props) {
   const colors = useTheme()
   const { account } = usePeepochat()
@@ -132,7 +134,6 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
 
-  // Keep the last user on screen while the sheet animates out.
   if (target && target !== shown) {
     setShown(target)
     setTimeoutOpen(false)
@@ -158,15 +159,15 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const createdAt = profile ? formatDate(profile.createdAt) : null
 
   const isSelf = Boolean(account && userId === account.id)
-  const isBlocked = Boolean(userId && blockList.ids.has(userId)) || blockList.logins.has(login.toLowerCase())
+  const isBlocked =
+    Boolean(userId && blockList.ids.has(userId)) || blockList.logins.has(login.toLowerCase())
 
-  /** `inChannel`: the action needs the channel's id, which arrives with its first message. */
   const run = async (
     key: string,
     icon: IconName,
     action: () => Promise<void>,
     success: string,
-    inChannel = true
+    inChannel = true,
   ) => {
     if (pending) return
     const broadcasterId = chatStore.getRoomId(channelLogin)
@@ -202,19 +203,24 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       'timeout',
       'timer',
       () => banTwitchUser({ ...auth(), durationSeconds: seconds }),
-      `${displayName} was timed out for ${label}.`
+      `${displayName} was timed out for ${label}.`,
     )
   }
 
   const confirmBan = () =>
-    Alert.alert(`Ban ${displayName}?`, `They won't be able to chat in ${channelLogin} until pardoned.`, [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Ban',
-        style: 'destructive',
-        onPress: () => void run('ban', 'ban', () => banTwitchUser(auth()), `${displayName} was banned.`),
-      },
-    ])
+    Alert.alert(
+      `Ban ${displayName}?`,
+      `They won't be able to chat in ${channelLogin} until pardoned.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Ban',
+          style: 'destructive',
+          onPress: () =>
+            void run('ban', 'ban', () => banTwitchUser(auth()), `${displayName} was banned.`),
+        },
+      ],
+    )
 
   const pardon = () =>
     void run(
@@ -224,14 +230,13 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
         try {
           await unbanTwitchUser(auth())
         } catch (error) {
-          // 400: they weren't banned or timed out. Nothing to undo.
           if (error instanceof TwitchApiError && error.status === 400) {
             throw new Error(`${displayName} isn't banned or timed out.`)
           }
           throw error
         }
       },
-      `${displayName} was pardoned.`
+      `${displayName} was pardoned.`,
     )
 
   const openUrl = (url: string, inApp = false) => {
@@ -252,7 +257,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       blocked ? 'blockUser' : 'unblockUser',
       () => blockedUsers.setBlocked(account!, { id: userId!, login }, blocked),
       blocked ? `${displayName} is blocked.` : `${displayName} is unblocked.`,
-      false
+      false,
     )
 
   const confirmBlock = () =>
@@ -262,12 +267,17 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Block', style: 'destructive', onPress: () => setBlocked(true) },
-      ]
+      ],
     )
 
   const closeMenu = () => setMenuAnchor(null)
-  /** Closes the menu, then runs the item's action. */
-  const item = (key: string, label: string, icon: IconName, action: () => void, destructive = false): MenuItem => ({
+  const item = (
+    key: string,
+    label: string,
+    icon: IconName,
+    action: () => void,
+    destructive = false,
+  ): MenuItem => ({
     key,
     label,
     icon,
@@ -289,7 +299,9 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       : [],
     [
       item('twitch', 'Open channel on Twitch', 'open', () => openUrl(twitchChannelUrl(login))),
-      item('logs', 'View chatlogs', 'logs', () => openUrl(chatlogsUserUrl(channelLogin, login), true)),
+      item('logs', 'View chatlogs', 'logs', () =>
+        openUrl(chatlogsUserUrl(channelLogin, login), true),
+      ),
     ],
     [
       item('copy-name', 'Copy username', 'copy', () => copy(login, 'username')),
@@ -303,7 +315,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
               isBlocked ? 'Unblock user' : 'Block user',
               isBlocked ? 'unblockUser' : 'blockUser',
               () => (isBlocked ? setBlocked(false) : confirmBlock()),
-              !isBlocked
+              !isBlocked,
             ),
           ]
         : []),
@@ -318,9 +330,11 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
                   'mod',
                   isModerator ? 'removeMod' : 'addMod',
                   () => setTwitchModerator({ ...auth(), moderator: !isModerator }),
-                  isModerator ? `${displayName} is no longer a moderator.` : `${displayName} is now a moderator.`
+                  isModerator
+                    ? `${displayName} is no longer a moderator.`
+                    : `${displayName} is now a moderator.`,
                 ),
-              isModerator
+              isModerator,
             ),
           ]
         : []),
@@ -335,9 +349,9 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
                   'vip',
                   'vip',
                   () => setTwitchVip({ ...auth(), vip: !isVip }),
-                  isVip ? `${displayName} is no longer a VIP.` : `${displayName} is now a VIP.`
+                  isVip ? `${displayName} is no longer a VIP.` : `${displayName} is now a VIP.`,
                 ),
-              isVip
+              isVip,
             ),
           ]
         : []),
@@ -351,48 +365,46 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
 
   const banner = <UserCardBanner url={card.bannerUrl} />
 
-  // Moderation sits in the footer tray, apart from the profile info.
   const hasTray = access.canBan || access.needsReauth
-  const tray =
-    hasTray ? (
-      <>
-        {access.canBan ? (
-          <>
-            <CardButton
-              label="Timeout user"
-              icon="timer"
-              trailing="chevronRight"
-              pending={pending === 'timeout'}
-              onPress={() => setTimeoutOpen(true)}
-            />
-            <View style={styles.pair}>
-              <CardButton
-                label="Ban user"
-                icon="ban"
-                destructive
-                pending={pending === 'ban'}
-                onPress={confirmBan}
-                style={styles.half}
-              />
-              <CardButton
-                label="Pardon user"
-                icon="pardon"
-                pending={pending === 'pardon'}
-                onPress={pardon}
-                style={styles.half}
-              />
-            </View>
-          </>
-        ) : (
-          <StatusNote
-            status={{
-              tone: 'info',
-              text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
-            }}
+  const tray = hasTray ? (
+    <>
+      {access.canBan ? (
+        <>
+          <CardButton
+            label="Timeout user"
+            icon="timer"
+            trailing="chevronRight"
+            pending={pending === 'timeout'}
+            onPress={() => setTimeoutOpen(true)}
           />
-        )}
-      </>
-    ) : null
+          <View style={styles.pair}>
+            <CardButton
+              label="Ban user"
+              icon="ban"
+              destructive
+              pending={pending === 'ban'}
+              onPress={confirmBan}
+              style={styles.half}
+            />
+            <CardButton
+              label="Pardon user"
+              icon="pardon"
+              pending={pending === 'pardon'}
+              onPress={pardon}
+              style={styles.half}
+            />
+          </View>
+        </>
+      ) : (
+        <StatusNote
+          status={{
+            tone: 'info',
+            text: 'Sign out and back in to use moderation tools. Pocket needs a few new Twitch permissions.',
+          }}
+        />
+      )}
+    </>
+  ) : null
 
   return (
     <Sheet
@@ -401,7 +413,8 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       maxHeight="90%"
       expandable
       background={banner}
-      footer={tray}>
+      footer={tray}
+    >
       <SheetScrollable>
         <ScrollView style={styles.mainScroll} contentContainerStyle={styles.main} bounces={false}>
           <UserCardHeader
@@ -420,7 +433,9 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
             <>
               {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
               <InfoPair
-                first={<InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} />}
+                first={
+                  <InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} />
+                }
                 second={<InfoTile label="Subscription" value={subscriptionLabel(card)} />}
               />
             </>
@@ -428,7 +443,6 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
         </ScrollView>
       </SheetScrollable>
 
-      {/* Its own sheet, stacked over the card; inside it for the same reason as the menu. */}
       <Sheet visible={timeoutOpen} onClose={() => setTimeoutOpen(false)}>
         <View style={styles.timeoutHeader}>
           <Text style={[styles.timeoutTitle, { color: colors.text }]} numberOfLines={1}>
@@ -449,7 +463,9 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       </Sheet>
 
       {/* Rendered inside the sheet so it stacks on top of it (iOS can't show sibling modals). */}
-      {menuAnchor ? <UserCardMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} /> : null}
+      {menuAnchor ? (
+        <UserCardMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} />
+      ) : null}
     </Sheet>
   )
 }
@@ -478,14 +494,18 @@ function UserCardBanner({ url }: { url: string | null | undefined }) {
           transition={150}
         />
       ) : (
-        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.shineBase, opacity: 0.45 }]} />
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.shineBase, opacity: 0.45 }]}
+        />
       )}
       <View style={[StyleSheet.absoluteFill, styles.bannerShade]} />
       <Animated.View style={[styles.bannerFade, fadeStyle]}>
         <View
           style={[
             styles.bannerFadeGradient,
-            { experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${colors.background} 100%)` },
+            {
+              experimental_backgroundImage: `linear-gradient(to bottom, transparent 0%, ${colors.background} 100%)`,
+            },
           ]}
         />
         <View style={[styles.bannerCover, { backgroundColor: colors.background }]} />
@@ -494,7 +514,6 @@ function UserCardBanner({ url }: { url: string | null | undefined }) {
   )
 }
 
-/** Avatar, name and header buttons, moving between the resting and expanded layouts. */
 function UserCardHeader({
   displayName,
   avatarUrl,
@@ -508,7 +527,7 @@ function UserCardHeader({
 }) {
   const colors = useTheme()
   const progress = useSheetExpansion()
-  const moreRef = useRef<View>(null)
+  const moreRef = useRef<ViewInstance>(null)
   const width = useSharedValue(0)
   const nameWidth = useSharedValue(0)
 
@@ -546,7 +565,10 @@ function UserCardHeader({
   }))
 
   return (
-    <Animated.View style={headerStyle} onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
+    <Animated.View
+      style={headerStyle}
+      onLayout={(event) => width.set(event.nativeEvent.layout.width)}
+    >
       <Animated.View style={[styles.avatarSlot, avatarStyle]}>
         {avatarUrl ? (
           <Image
@@ -561,7 +583,8 @@ function UserCardHeader({
               styles.avatar,
               styles.avatarFallback,
               { borderColor: colors.background, backgroundColor: colors.backgroundSelected },
-            ]}>
+            ]}
+          >
             <Text style={[styles.avatarInitials, { color: colors.text }]}>
               {displayName.slice(0, 2).toUpperCase()}
             </Text>
@@ -572,7 +595,8 @@ function UserCardHeader({
         <Animated.Text
           style={[styles.name, { color: colors.text }, nameStyle]}
           numberOfLines={1}
-          onLayout={(event) => nameWidth.set(event.nativeEvent.layout.width)}>
+          onLayout={(event) => nameWidth.set(event.nativeEvent.layout.width)}
+        >
           {displayName}
         </Animated.Text>
       </View>
@@ -583,7 +607,9 @@ function UserCardHeader({
             icon="more"
             label="More options"
             onPress={() =>
-              moreRef.current?.measureInWindow((x, y, width, height) => onMore({ x, y, width, height }))
+              moreRef.current?.measureInWindow((x, y, width, height) =>
+                onMore({ x, y, width, height }),
+              )
             }
           />
         </View>
@@ -592,15 +618,9 @@ function UserCardHeader({
   )
 }
 
-/**
- * Two info tiles side by side, which become full-width rows as the card is
- * dragged open: over the first half of the drag the second tile drops below
- * the first, and over the second half both widen. They never overlap.
- */
 function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
   const progress = useSheetExpansion()
   const window = useWindowDimensions()
-  // A close guess until the row is measured.
   const width = useSharedValue(window.width - CARD_PADDING * 2)
   const firstHeight = useSharedValue(0)
   const secondHeight = useSharedValue(0)
@@ -619,9 +639,6 @@ function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
     const half = (full - TILE_GAP) / 2
     const above = firstHeight.get()
     const own = secondHeight.get()
-    // Side by side, the second tile is pulled up into the first one's row.
-    // Pulling it up by the shorter height keeps the row as tall as the taller
-    // tile; the translate lines its top up with the first tile's.
     const overlap = Math.min(above, own)
     return {
       width: interpolate(p, [0.5, 1], [half, full], Extrapolation.CLAMP),
@@ -635,10 +652,16 @@ function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
 
   return (
     <View onLayout={(event) => width.set(event.nativeEvent.layout.width)}>
-      <Animated.View style={firstStyle} onLayout={(event) => firstHeight.set(event.nativeEvent.layout.height)}>
+      <Animated.View
+        style={firstStyle}
+        onLayout={(event) => firstHeight.set(event.nativeEvent.layout.height)}
+      >
         {first}
       </Animated.View>
-      <Animated.View style={secondStyle} onLayout={(event) => secondHeight.set(event.nativeEvent.layout.height)}>
+      <Animated.View
+        style={secondStyle}
+        onLayout={(event) => secondHeight.set(event.nativeEvent.layout.height)}
+      >
         {second}
       </Animated.View>
     </View>
@@ -656,7 +679,6 @@ type MenuItem = {
 const MENU_GAP = 6
 const MENU_EDGE = Spacing.two
 
-/** The card's extra actions, in a popover under the ellipsis button. */
 function UserCardMenu({
   anchor,
   groups,
@@ -670,21 +692,28 @@ function UserCardMenu({
   const window = useWindowDimensions()
   const [menuHeight, setMenuHeight] = useState(0)
 
-  // Right-aligned under the button; flipped above it when there's no room below.
   const below = anchor.y + anchor.height + MENU_GAP
   const above = anchor.y - MENU_GAP - menuHeight
   const fitsBelow = below + menuHeight <= window.height - insets.bottom - MENU_EDGE
   const top = fitsBelow ? below : Math.max(insets.top + MENU_EDGE, above)
   const left = Math.max(
     MENU_EDGE,
-    Math.min(window.width - MENU_EDGE - POPOVER_MENU_WIDTH, anchor.x + anchor.width - POPOVER_MENU_WIDTH)
+    Math.min(
+      window.width - MENU_EDGE - POPOVER_MENU_WIDTH,
+      anchor.x + anchor.width - POPOVER_MENU_WIDTH,
+    ),
   )
 
   const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
   const visibleGroups = groups.filter((group) => group.length > 0)
 
   return (
-    <PopoverMenu position={{ top, left }} measured={menuHeight > 0} onLayout={handleLayout} onClose={onClose}>
+    <PopoverMenu
+      position={{ top, left }}
+      measured={menuHeight > 0}
+      onLayout={handleLayout}
+      onClose={onClose}
+    >
       {visibleGroups.map((group, index) => (
         <View key={group[0]!.key}>
           {index > 0 ? <PopoverMenuDivider /> : null}
@@ -718,7 +747,8 @@ const styles = StyleSheet.create({
     height: EXPANDED_BANNER_HEIGHT,
   },
   bannerShade: {
-    experimental_backgroundImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, transparent 100%)',
+    experimental_backgroundImage:
+      'linear-gradient(to bottom, rgba(0, 0, 0, 0.35) 0%, transparent 100%)',
   },
   bannerFade: {
     position: 'absolute',

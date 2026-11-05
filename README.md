@@ -1,7 +1,9 @@
 <div align="center">
 
 ![Peepochat](assets/images/wordmark.png)
+
 # Peepochat Pocket
+
 [Peepochat](https://github.com/rcwowo/peepochat), but it fits in your pocket. A Twitch chat client for Android.
 
 </div>

@@ -22,7 +22,6 @@ import type { TwitchChannel } from '@/lib/peepochat/config'
 export type { MenuAnchor }
 
 type Props = {
-  /** The channel the menu is for; null hides it. */
   channel: TwitchChannel | null
   anchor: MenuAnchor | null
   onClose: () => void
@@ -32,7 +31,6 @@ const CARET = 12
 const ANCHOR_GAP = 10
 const EDGE = Spacing.two
 
-/** Small popover beside a rail icon: mark read, unread dot and live notification toggles, remove. */
 export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
@@ -44,7 +42,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const unreadPings = useUnreadPingsByChannel()
   const hasUnread =
     useSyncExternalStore(chatStore.subscribeMeta, () =>
-      Boolean(channel && chatStore.getMeta().activity[channel.login]?.unread)
+      Boolean(channel && chatStore.getMeta().activity[channel.login]?.unread),
     ) || Boolean(channel && unreadPings[channel.login])
   const [menuHeight, setMenuHeight] = useState(0)
 
@@ -52,16 +50,15 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
 
   const { login } = channel
   const name = channel.displayName || login
-  // A per-channel choice overrides the global setting until it matches it again.
   const unreadIndicators = channel.unreadIndicators ?? unreadByDefault
   const liveNotifications = channel.liveNotifications ?? liveByDefault
 
-  // Centre the menu on the icon, kept inside the safe area.
   const anchorMid = anchor.y + anchor.height / 2
   const minTop = insets.top + EDGE
   const maxTop = window.height - insets.bottom - EDGE - menuHeight
   const top = Math.max(minTop, Math.min(maxTop, anchorMid - menuHeight / 2))
-  const caretTop = Math.max(Radius.lg, Math.min(menuHeight - Radius.lg, anchorMid - top)) - CARET / 2
+  const caretTop =
+    Math.max(Radius.lg, Math.min(menuHeight - Radius.lg, anchorMid - top)) - CARET / 2
 
   const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
 
@@ -96,17 +93,35 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
       measured={menuHeight > 0}
       width={POPOVER_MENU_WIDTH}
       onLayout={handleLayout}
-      onClose={onClose}>
+      onClose={onClose}
+    >
       <View
         style={[
           styles.caret,
-          { top: caretTop, backgroundColor: colors.background, borderColor: colors.chromeButtonBorder },
+          {
+            top: caretTop,
+            backgroundColor: colors.background,
+            borderColor: colors.chromeButtonBorder,
+          },
         ]}
       />
-      <PopoverMenuRow icon="markRead" label="Mark as read" disabled={!hasUnread} onPress={markRead} />
+      <PopoverMenuRow
+        icon="markRead"
+        label="Mark as read"
+        disabled={!hasUnread}
+        onPress={markRead}
+      />
       <PopoverMenuDivider />
-      <PopoverMenuCheckRow label="Unread indicators" checked={unreadIndicators} onPress={toggleUnread} />
-      <PopoverMenuCheckRow label="Live notifications" checked={liveNotifications} onPress={toggleLive} />
+      <PopoverMenuCheckRow
+        label="Unread indicators"
+        checked={unreadIndicators}
+        onPress={toggleUnread}
+      />
+      <PopoverMenuCheckRow
+        label="Live notifications"
+        checked={liveNotifications}
+        onPress={toggleLive}
+      />
       <PopoverMenuDivider />
       <PopoverMenuRow icon="delete" label={`Remove ${name}`} destructive onPress={confirmRemove} />
     </PopoverMenu>
@@ -114,7 +129,6 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
 }
 
 const styles = StyleSheet.create({
-  // A rotated square; its left and bottom borders form the arrow's outline.
   caret: {
     position: 'absolute',
     left: -CARET / 2,

@@ -3,7 +3,12 @@ import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
-import { chatStore, type ChatMeta, type ChatRow, type ChatStoreOptions } from '@/lib/chat/chat-store'
+import {
+  chatStore,
+  type ChatMeta,
+  type ChatRow,
+  type ChatStoreOptions,
+} from '@/lib/chat/chat-store'
 import type { SelfChannelRole } from '@/lib/chat/moderation'
 import { CHAT_UPDATE_INTERVAL_MS, sevenTvPauseMs } from '@/lib/performance/performance'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
@@ -55,7 +60,7 @@ export function useChatSession() {
       chat.hideBlockedUsers,
       chatUpdateSpeed,
       pauseSevenTvInBackground,
-    ]
+    ],
   )
 
   useEffect(() => {
@@ -75,8 +80,6 @@ export function useChatSession() {
     chatStore.setActiveChannel(activeChannelLogin)
   }, [activeChannelLogin])
 
-  // Background mode: keep reading chat but skip rendering work while hidden.
-  // On return: render from memory, verify the sockets, then fill any gap.
   useEffect(() => {
     chatStore.setForeground(AppState.currentState === 'active')
     const subscription = AppState.addEventListener('change', (state) => {
@@ -87,8 +90,10 @@ export function useChatSession() {
 }
 
 export function useChatRows(login: string): ChatRow[] {
-  // Stable per login, or React resubscribes on every render.
-  const subscribe = useCallback((listener: () => void) => chatStore.subscribeRoom(login, listener), [login])
+  const subscribe = useCallback(
+    (listener: () => void) => chatStore.subscribeRoom(login, listener),
+    [login],
+  )
   const getSnapshot = useCallback(() => chatStore.getRows(login), [login])
   return useSyncExternalStore(subscribe, getSnapshot)
 }
@@ -103,24 +108,23 @@ const getReconnecting = () => {
   return meta.hasConnected && !meta.connected
 }
 
-/** Whether the chat reader is connected. Only re-renders when that changes. */
 export function useChatConnected(): boolean {
   return useSyncExternalStore(chatStore.subscribeMeta, getConnected)
 }
 
-/** True while a connection that worked before is being re-established. */
 export function useChatReconnecting(): boolean {
   return useSyncExternalStore(chatStore.subscribeMeta, getReconnecting)
 }
 
-/** The signed-in user's role in the channel, once known. Only re-renders when it changes. */
 export function useChatRole(login: string): SelfChannelRole | null {
   const getSnapshot = useCallback(() => chatStore.getMeta().roles[login] ?? null, [login])
   return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }
 
-/** The channel's stream while it's live, else null. Only re-renders when that changes. */
 export function useLiveStream(login: string | null | undefined): TwitchLiveStream | null {
-  const getSnapshot = useCallback(() => (login ? (chatStore.getMeta().live[login] ?? null) : null), [login])
+  const getSnapshot = useCallback(
+    () => (login ? (chatStore.getMeta().live[login] ?? null) : null),
+    [login],
+  )
   return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }

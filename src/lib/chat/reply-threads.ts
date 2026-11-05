@@ -1,10 +1,8 @@
 import type { ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
 import type { TwitchChatMessage, TwitchChatReply } from '@/lib/twitch/twitch-chat'
 
-/** The message a reply goes to, plus enough to show it when it's left the buffer. */
 export type ReplyTarget = {
   messageId: string
-  /** The first message of the thread; Twitch threads are flat under it. */
   threadId: string
   userName: string
   displayName: string
@@ -12,7 +10,6 @@ export type ReplyTarget = {
   color: string | null
 }
 
-/** The thread's first message when it has scrolled out of the buffer: what the replies' tags say about it. */
 export type ReplyThreadSnapshot = {
   id: string
   userName: string
@@ -23,19 +20,17 @@ export type ReplyThreadSnapshot = {
 
 export type ReplyThread = {
   threadId: string
-  /** The first message, if it's still in the buffer. */
   rootRow: ChatMessageRow | null
-  /** Otherwise what's known of it; null when no reply quoted it either. */
   rootSnapshot: ReplyThreadSnapshot | null
-  /** The rest of the thread, oldest first. */
   replies: ChatMessageRow[]
 }
 
 function threadIdOf(message: TwitchChatMessage) {
-  return message.reply ? message.reply.threadRootMessageId || message.reply.parentMessageId : message.id
+  return message.reply
+    ? message.reply.threadRootMessageId || message.reply.parentMessageId
+    : message.id
 }
 
-/** Replying to this message joins its thread, or starts one. */
 export function replyTargetFromMessage(message: TwitchChatMessage): ReplyTarget {
   return {
     messageId: message.id,
@@ -47,7 +42,6 @@ export function replyTargetFromMessage(message: TwitchChatMessage): ReplyTarget 
   }
 }
 
-/** The message a received reply answered. */
 export function replyTargetFromReply(reply: TwitchChatReply): ReplyTarget {
   return {
     messageId: reply.parentMessageId,
@@ -66,10 +60,6 @@ function isMember(message: TwitchChatMessage, threadId: string) {
   return reply.threadRootMessageId === threadId || reply.parentMessageId === threadId
 }
 
-/**
- * Whether replying to `target` joins a thread that already has more in it:
- * it's a reply itself, or something in the buffer already replied to it.
- */
 export function hasReplyThread(rows: readonly ChatRow[], target: ReplyTarget): boolean {
   if (target.threadId !== target.messageId) return true
   for (const row of rows) {
@@ -79,7 +69,6 @@ export function hasReplyThread(rows: readonly ChatRow[], target: ReplyTarget): b
   return false
 }
 
-/** Every buffered message in the thread. `rows` is newest first, as the store keeps it. */
 export function buildReplyThread(rows: readonly ChatRow[], seed: ReplyTarget): ReplyThread {
   const { threadId } = seed
   let rootRow: ChatMessageRow | null = null
@@ -94,7 +83,8 @@ export function buildReplyThread(rows: readonly ChatRow[], seed: ReplyTarget): R
 
   let rootSnapshot: ReplyThreadSnapshot | null = null
   if (!rootRow) {
-    const quoting = replies.find((row) => row.message.reply?.parentMessageId === threadId)?.message.reply
+    const quoting = replies.find((row) => row.message.reply?.parentMessageId === threadId)?.message
+      .reply
     if (quoting) {
       rootSnapshot = {
         id: threadId,

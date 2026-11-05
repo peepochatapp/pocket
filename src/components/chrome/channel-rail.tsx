@@ -1,6 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
   css,
@@ -36,7 +36,6 @@ import { useTheme } from '@/hooks/use-theme'
 import { useUnreadPingsByChannel } from '@/lib/notifications/notification-center'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
-// The pill sits half off-screen, so 8 wide shows as a 4px bar / half dot.
 const PILL_WIDTH = 8
 const PILL_ACTIVE_HEIGHT = 36
 const UNREAD_DOT = 8
@@ -48,11 +47,9 @@ const BADGE_OUT = ZoomOut.duration(140)
 type Props = {
   onSelectChannel: () => void
   onAddChannel: () => void
-  /** Long press without dragging; `anchor` is the icon's window position. */
   onChannelOptions: (login: string, anchor: MenuAnchor) => void
 }
 
-/** Slot index per channel login. Lives on the UI thread so drags never wait on React. */
 type Slots = Record<string, number>
 
 type ItemProps = {
@@ -111,22 +108,17 @@ const RailItem = memo(function RailItem({
   onOptions,
 }: ItemProps) {
   const colors = useTheme()
-  // CSS transitions don't follow Reanimated's reduced motion setting on their own.
   const { reduceMotion } = usePerformance()
   const login = channel.login
-  const [tile, setTile] = useState<View | null>(null)
-  // Items are absolutely positioned; `top` is this icon's offset in the list.
+  const [tile, setTile] = useState<ViewInstance | null>(null)
   const top = useSharedValue(index * CHANNEL_STRIDE)
   const lifted = useSharedValue(0)
-  /** Finger down on the icon, before it's a tap or a drag. */
   const pressed = useSharedValue(0)
   const startSlot = useSharedValue(index)
   // Set only when this tile won the drag. dragLogin is shared, so a second
   // long press must not take over (or skip) the first tile's cleanup.
   const dragging = useSharedValue(false)
 
-  // Slide into a new slot when it changes (neighbour dragged past, channel
-  // added or removed). The dragged icon follows the finger instead.
   useAnimatedReaction(
     () => slots.get()[login],
     (slot, previous) => {
@@ -134,7 +126,7 @@ const RailItem = memo(function RailItem({
       const target = slot * CHANNEL_STRIDE
       if (previous === null || previous === undefined) top.set(target)
       else if (slot !== previous) top.set(withTiming(target, { duration: 160 }))
-    }
+    },
   )
 
   const openOptions = useCallback(() => {
@@ -158,7 +150,11 @@ const RailItem = memo(function RailItem({
       })
       .onUpdate((event) => {
         if (!dragging.get()) return
-        const y = clamp(startSlot.get() * CHANNEL_STRIDE + event.translationY, 0, (count - 1) * CHANNEL_STRIDE)
+        const y = clamp(
+          startSlot.get() * CHANNEL_STRIDE + event.translationY,
+          0,
+          (count - 1) * CHANNEL_STRIDE,
+        )
         top.set(y)
         const current = slots.get()
         const from = current[login]
@@ -204,11 +200,30 @@ const RailItem = memo(function RailItem({
       })
 
     return Gesture.Exclusive(pan, tap)
-  }, [count, dragLogin, dragging, index, lifted, login, onDragEnd, onDragStart, onDrop, onSelect, openOptions, pressed, slots, startSlot, top])
+  }, [
+    count,
+    dragLogin,
+    dragging,
+    index,
+    lifted,
+    login,
+    onDragEnd,
+    onDragStart,
+    onDrop,
+    onSelect,
+    openOptions,
+    pressed,
+    slots,
+    startSlot,
+    top,
+  ])
 
   const itemStyle = useAnimatedStyle(() => ({
     zIndex: dragLogin.get() === login ? 10 : 0,
-    transform: [{ translateY: top.get() }, { scale: 1 + lifted.get() * 0.1 - pressed.get() * 0.06 }],
+    transform: [
+      { translateY: top.get() },
+      { scale: 1 + lifted.get() * 0.1 - pressed.get() * 0.06 },
+    ],
   }))
 
   // CSS transitions, not shared values: React owns the resting style, so a
@@ -225,7 +240,8 @@ const RailItem = memo(function RailItem({
         accessible
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
-        accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}>
+        accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}
+      >
         <Animated.View
           style={[
             styles.pill,
@@ -241,15 +257,22 @@ const RailItem = memo(function RailItem({
               reduceMotion ? null : transitions.tile,
               { backgroundColor: colors.backgroundElement },
               tileStyle,
-            ]}>
-            <ChannelAvatar login={login} uri={channel.profileImageUrl} size={CHANNEL_ICON_SIZE} style={styles.square} />
+            ]}
+          >
+            <ChannelAvatar
+              login={login}
+              uri={channel.profileImageUrl}
+              size={CHANNEL_ICON_SIZE}
+              style={styles.square}
+            />
           </Animated.View>
           {mentions > 0 ? <PingBadge count={mentions} /> : null}
           {live ? (
             <Animated.View
               entering={BADGE_IN}
               exiting={BADGE_OUT}
-              style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}>
+              style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}
+            >
               <Text style={styles.liveText}>LIVE</Text>
             </Animated.View>
           ) : null}
@@ -259,24 +282,24 @@ const RailItem = memo(function RailItem({
   )
 })
 
-/** Mention count on a rail icon. Pops in, and pops again each time it goes up. */
 function PingBadge({ count }: { count: number }) {
   const colors = useTheme()
   const bounce = useCountBounce(count)
   return (
     <Animated.View entering={BADGE_IN} exiting={BADGE_OUT} style={styles.ping}>
-      <Animated.View style={[styles.pingBody, { backgroundColor: colors.ping, borderColor: colors.sidebar }, bounce]}>
+      <Animated.View
+        style={[
+          styles.pingBody,
+          { backgroundColor: colors.ping, borderColor: colors.sidebar },
+          bounce,
+        ]}
+      >
         <Text style={styles.pingText}>{count > 9 ? '9+' : count}</Text>
       </Animated.View>
     </Animated.View>
   )
 }
 
-/**
- * Keeps the bottom of the rail above the keyboard, so every channel and the
- * add button stay reachable while typing. The keyboard's height already
- * covers the nav bar.
- */
 function useBottomPadding() {
   const insets = useSafeAreaInsets()
   const { height } = useReanimatedKeyboardAnimation()
@@ -297,8 +320,6 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const dragLogin = useSharedValue<string | null>(null)
   const [dragging, setDragging] = useState(false)
 
-  // Keep slots in step with the saved order. After a drop they already
-  // match, so nothing moves.
   useLayoutEffect(() => {
     slots.set(slotsFor(channels))
   }, [channels, slots])
@@ -311,7 +332,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
       setActiveChannel(login)
       onSelectChannel()
     },
-    [onSelectChannel, setActiveChannel]
+    [onSelectChannel, setActiveChannel],
   )
 
   const handleDrop = useCallback(
@@ -320,7 +341,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
       void Haptics.selectionAsync()
       reorderChannels(order)
     },
-    [reorderChannels]
+    [reorderChannels],
   )
 
   return (
@@ -328,12 +349,11 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.list}
-        // Switching channels mid-message shouldn't put the keyboard away.
         keyboardShouldPersistTaps="always"
         showsVerticalScrollIndicator={false}
-        scrollEnabled={!dragging}>
+        scrollEnabled={!dragging}
+      >
         <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
-          {/* Badges already showing at launch appear without animating. */}
           <LayoutAnimationConfig skipEntering>
             {channels.map((channel, index) => {
               const activity = meta.activity[channel.login]
@@ -344,7 +364,10 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
                   index={index}
                   count={channels.length}
                   active={channel.login === activeChannelLogin}
-                  unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
+                  unread={
+                    Boolean(activity?.unread) &&
+                    (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)
+                  }
                   mentions={unreadPings[channel.login] ?? 0}
                   live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
                   slots={slots}
@@ -371,7 +394,8 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
             backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
             borderColor: colors.chromeButtonBorder,
           },
-        ]}>
+        ]}
+      >
         <Icon name="add" size={24} color={colors.text} />
       </Pressable>
     </Animated.View>

@@ -37,10 +37,8 @@ export type UserCardData = {
   profile: TwitchUser | null
   profileError: string | null
   bannerUrl: string | null
-  /** undefined while loading, null when the user has never subscribed. */
   subage: IvrSubage | null | undefined
   subageFailed: boolean
-  /** The target's roles in the channel, per IVR. Null until loaded. */
   roles: { isModerator: boolean; isVip: boolean } | null
 }
 
@@ -53,11 +51,12 @@ const EMPTY: UserCardData = {
   roles: null,
 }
 
-/** Loads everything a user card shows. Pass null while the card is closed. */
 export function useUserCard(target: UserCardTarget | null, channelLogin: string) {
   const { account } = usePeepochat()
-  // Reloads bypass caches, but only for the user that was reloaded.
-  const [reloaded, setReloaded] = useState<{ identity: string | null; count: number }>({ identity: null, count: 0 })
+  const [reloaded, setReloaded] = useState<{ identity: string | null; count: number }>({
+    identity: null,
+    count: 0,
+  })
   const identity = target ? `${channelLogin}:${target.login}` : null
   const [state, setState] = useState<UserCardData & { identity: string | null }>({
     ...EMPTY,
@@ -67,13 +66,12 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
   useEffect(() => {
     if (!target || !identity) return
     let cancelled = false
-    // A reload keeps the old values on screen until fresh ones arrive.
     const update = (patch: Partial<UserCardData>) => {
       if (cancelled) return
       setState((previous) =>
         previous.identity === identity
           ? { ...previous, ...patch }
-          : { ...EMPTY, identity, ...patch }
+          : { ...EMPTY, identity, ...patch },
       )
     }
     const fresh = reloaded.identity === identity
@@ -82,7 +80,9 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
       loadProfile(target, account, fresh).then(
         (profile) => update({ profile, profileError: null }),
         (error: unknown) =>
-          update({ profileError: error instanceof Error ? error.message : 'Could not load this user.' })
+          update({
+            profileError: error instanceof Error ? error.message : 'Could not load this user.',
+          }),
       )
     } else {
       update({ profileError: 'Sign in with Twitch to see user details.' })
@@ -94,7 +94,7 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
 
     fetchIvrSubage(target.login, channelLogin).then(
       (subage) => update({ subage, subageFailed: false }),
-      () => update({ subage: null, subageFailed: true })
+      () => update({ subage: null, subageFailed: true }),
     )
 
     fetchIvrModVip(channelLogin, fresh)
@@ -115,7 +115,7 @@ export function useUserCard(target: UserCardTarget | null, channelLogin: string)
 
   const reload = useCallback(
     () => setReloaded((current) => ({ identity, count: current.count + 1 })),
-    [identity]
+    [identity],
   )
   const data: UserCardData = state.identity === identity ? state : EMPTY
   return { ...data, reload }

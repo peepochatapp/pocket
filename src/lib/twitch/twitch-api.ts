@@ -22,7 +22,6 @@ export type TwitchUser = {
 
 export class TwitchApiError extends Error {
   status: number
-  /** From Ratelimit-Reset on a 429, when Twitch sent it. */
   retryAfterMs: number | null
 
   constructor(message: string, status: number, retryAfterMs: number | null = null) {
@@ -66,9 +65,7 @@ function parseTwitchUser(user: TwitchUserPayload): TwitchUser {
   }
 }
 
-export async function validateTwitchToken(
-  accessToken: string
-): Promise<TwitchValidatedToken> {
+export async function validateTwitchToken(accessToken: string): Promise<TwitchValidatedToken> {
   const response = await fetch('https://id.twitch.tv/oauth2/validate', {
     headers: {
       Authorization: `OAuth ${accessToken}`,
@@ -76,10 +73,7 @@ export async function validateTwitchToken(
   })
 
   if (!response.ok) {
-    throw new TwitchApiError(
-      'Twitch token is invalid or expired.',
-      response.status
-    )
+    throw new TwitchApiError('Twitch token is invalid or expired.', response.status)
   }
 
   const payload = (await response.json()) as {
@@ -99,19 +93,13 @@ export async function validateTwitchToken(
   }
 }
 
-export async function fetchTwitchUser(
-  accessToken: string,
-  clientId: string
-): Promise<TwitchUser> {
+export async function fetchTwitchUser(accessToken: string, clientId: string): Promise<TwitchUser> {
   const response = await fetch('https://api.twitch.tv/helix/users', {
     headers: helixHeaders(accessToken, clientId),
   })
 
   if (!response.ok) {
-    throw new TwitchApiError(
-      'Could not load Twitch user profile.',
-      response.status
-    )
+    throw new TwitchApiError('Could not load Twitch user profile.', response.status)
   }
 
   const payload = (await response.json()) as {
@@ -129,14 +117,14 @@ export async function fetchTwitchUser(
 export async function fetchTwitchUsersByLogin(
   logins: string[],
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchUser[]> {
   const normalized = [
     ...new Set(
       logins.flatMap((login) => {
         const value = login.trim().replace(/^#/, '').toLowerCase()
         return value ? [value] : []
-      })
+      }),
     ),
   ]
 
@@ -149,12 +137,9 @@ export async function fetchTwitchUsersByLogin(
     params.append('login', login)
   }
 
-  const response = await fetch(
-    `https://api.twitch.tv/helix/users?${params.toString()}`,
-    {
-      headers: helixHeaders(accessToken, clientId),
-    }
-  )
+  const response = await fetch(`https://api.twitch.tv/helix/users?${params.toString()}`, {
+    headers: helixHeaders(accessToken, clientId),
+  })
 
   if (!response.ok) {
     throw new TwitchApiError('Could not load Twitch channels.', response.status)
@@ -168,7 +153,7 @@ export function buildTwitchEmoteCdnUrl(
   emoteId: string,
   format: 'default' | 'static' | 'animated' = 'default',
   themeMode: 'light' | 'dark' = 'dark',
-  scale = '2.0'
+  scale = '2.0',
 ): string {
   return `https://static-cdn.jtvnw.net/emoticons/v2/${encodeURIComponent(emoteId)}/${format}/${themeMode}/${scale}`
 }
@@ -177,7 +162,7 @@ async function helixGet<T>(
   path: string,
   accessToken: string,
   clientId: string,
-  errorMessage: string
+  errorMessage: string,
 ): Promise<T> {
   // XHR-based so live polling still completes while Pocket is in the background.
   try {
@@ -195,7 +180,6 @@ export type TwitchBadgeImage = {
   url: string
 }
 
-/** Keyed by `${setId}/${version}`. */
 export type TwitchBadgeMap = Map<string, TwitchBadgeImage>
 
 type BadgeSetsPayload = {
@@ -224,23 +208,23 @@ export async function fetchGlobalBadges(accessToken: string, clientId: string) {
       'chat/badges/global',
       accessToken,
       clientId,
-      'Could not load global chat badges.'
-    )
+      'Could not load global chat badges.',
+    ),
   )
 }
 
 export async function fetchChannelBadges(
   broadcasterId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ) {
   return toBadgeMap(
     await helixGet<BadgeSetsPayload>(
       `chat/badges?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
       accessToken,
       clientId,
-      'Could not load channel chat badges.'
-    )
+      'Could not load channel chat badges.',
+    ),
   )
 }
 
@@ -252,11 +236,10 @@ export type TwitchLiveStream = {
   gameName: string
 }
 
-/** Returns live streams for up to 100 logins. Offline channels are omitted. */
 export async function fetchLiveStreams(
   logins: string[],
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchLiveStream[]> {
   if (logins.length === 0) return []
   const params = new URLSearchParams({ first: '100' })
@@ -288,11 +271,10 @@ export type TwitchFollowedChannel = {
   displayName: string
 }
 
-/** Every channel the user follows (needs `user:read:follows`). */
 export async function fetchFollowedChannels(
   userId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchFollowedChannel[]> {
   const channels: TwitchFollowedChannel[] = []
   let cursor: string | undefined
@@ -302,7 +284,12 @@ export async function fetchFollowedChannels(
     const payload = await helixGet<{
       data?: { broadcaster_id: string; broadcaster_login: string; broadcaster_name: string }[]
       pagination?: { cursor?: string }
-    }>(`channels/followed?${params.toString()}`, accessToken, clientId, 'Could not load followed channels.')
+    }>(
+      `channels/followed?${params.toString()}`,
+      accessToken,
+      clientId,
+      'Could not load followed channels.',
+    )
     for (const channel of payload.data ?? []) {
       channels.push({
         id: channel.broadcaster_id,
@@ -316,11 +303,10 @@ export async function fetchFollowedChannels(
   return channels
 }
 
-/** Live streams among the channels the user follows (needs `user:read:follows`). */
 export async function fetchFollowedStreams(
   userId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchLiveStream[]> {
   const streams: TwitchLiveStream[] = []
   let cursor: string | undefined
@@ -336,7 +322,12 @@ export async function fetchFollowedStreams(
         game_name: string
       }[]
       pagination?: { cursor?: string }
-    }>(`streams/followed?${params.toString()}`, accessToken, clientId, 'Could not load live channels.')
+    }>(
+      `streams/followed?${params.toString()}`,
+      accessToken,
+      clientId,
+      'Could not load live channels.',
+    )
     for (const stream of payload.data ?? []) {
       streams.push({
         login: stream.user_login.toLowerCase(),
@@ -360,17 +351,11 @@ export type TwitchUserEmote = {
   animated: boolean
 }
 
-/**
- * A channel's follower emotes, if the user can use them there: they follow
- * the channel, or it's their own. Follower emotes only work in their own
- * channel, so Get User Emotes leaves them out unless the user is also
- * subscribed (then they come with the sub emotes).
- */
 export async function fetchChannelFollowerEmotes(
   broadcasterId: string,
   userId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchUserEmote[]> {
   const payload = await helixGet<{
     data?: { id: string; name: string; emote_type: string; format: string[] }[]
@@ -378,7 +363,7 @@ export async function fetchChannelFollowerEmotes(
     `chat/emotes?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
     accessToken,
     clientId,
-    'Could not load channel emotes.'
+    'Could not load channel emotes.',
   )
   const followerEmotes = (payload.data ?? []).filter((emote) => emote.emote_type === 'follower')
   if (followerEmotes.length === 0) return []
@@ -389,7 +374,7 @@ export async function fetchChannelFollowerEmotes(
       `channels/followed?${params.toString()}`,
       accessToken,
       clientId,
-      'Could not check whether you follow this channel.'
+      'Could not check whether you follow this channel.',
     )
     if ((follows.data ?? []).length === 0) return []
   }
@@ -403,17 +388,14 @@ export async function fetchChannelFollowerEmotes(
   }))
 }
 
-/** All emotes the signed-in user can use (needs `user:read:emotes`). */
 export async function fetchUserEmotes(
   userId: string,
   accessToken: string,
   clientId: string,
-  /** Called after each page with everything loaded so far. */
-  onPage?: (soFar: TwitchUserEmote[]) => void
+  onPage?: (soFar: TwitchUserEmote[]) => void,
 ): Promise<TwitchUserEmote[]> {
   const emotes: TwitchUserEmote[] = []
   let cursor: string | undefined
-  // Large accounts can have thousands of emotes; cap the pages we walk.
   for (let page = 0; page < 20; page += 1) {
     const params = new URLSearchParams({ user_id: userId })
     if (cursor) params.set('after', cursor)
@@ -424,7 +406,7 @@ export async function fetchUserEmotes(
       `chat/emotes/user?${params.toString()}`,
       accessToken,
       clientId,
-      'Could not load your Twitch emotes.'
+      'Could not load your Twitch emotes.',
     )
     for (const emote of payload.data ?? []) {
       emotes.push({
@@ -442,14 +424,12 @@ export async function fetchUserEmotes(
   return emotes
 }
 
-/** Twitch puts a readable reason in `message`; prefer it over our fallback. */
 function retryAfterMs(response: Response): number | null {
   return retryAfterFromReset(response.status, response.headers.get('Ratelimit-Reset'))
 }
 
 function retryAfterFromReset(status: number, resetHeader: string | null): number | null {
   if (status !== 429 || !resetHeader) return null
-  // Ratelimit-Reset is a Unix time in seconds.
   const reset = Number(resetHeader)
   if (!Number.isFinite(reset) || reset <= 0) return null
   return Math.max(0, reset * 1000 - Date.now())
@@ -460,16 +440,14 @@ async function throwHelixError(response: Response, fallback: string): Promise<ne
   try {
     const payload = (await response.json()) as { message?: string }
     if (payload.message?.trim()) message = payload.message.trim()
-  } catch {
-    // Keep the fallback when the body isn't JSON.
-  }
+  } catch {}
   throw new TwitchApiError(message, response.status, retryAfterMs(response))
 }
 
 export async function fetchTwitchUsersById(
   ids: string[],
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchUser[]> {
   const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))]
   if (unique.length === 0) return []
@@ -479,7 +457,7 @@ export async function fetchTwitchUsersById(
     `users?${params.toString()}`,
     accessToken,
     clientId,
-    'Could not load Twitch user.'
+    'Could not load Twitch user.',
   )
   return (payload.data ?? []).map(parseTwitchUser)
 }
@@ -490,19 +468,22 @@ export type TwitchSharedChatSession = {
   participantIds: string[]
 }
 
-/** The channel's shared chat session, or null when it isn't sharing chat. */
 export async function fetchSharedChatSession(
   broadcasterId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<TwitchSharedChatSession | null> {
   const payload = await helixGet<{
-    data?: { session_id?: string; host_broadcaster_id?: string; participants?: { broadcaster_id?: string }[] }[]
+    data?: {
+      session_id?: string
+      host_broadcaster_id?: string
+      participants?: { broadcaster_id?: string }[]
+    }[]
   }>(
     `shared_chat/session?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
     accessToken,
     clientId,
-    'Could not load shared chat session.'
+    'Could not load shared chat session.',
   )
   const session = payload.data?.[0]
   const sessionId = session?.session_id?.trim()
@@ -524,7 +505,6 @@ type ModerationAuth = {
   clientId: string
 }
 
-/** Bans a user, or times them out when `durationSeconds` is set. */
 export async function banTwitchUser({
   broadcasterId,
   moderatorId,
@@ -545,11 +525,13 @@ export async function banTwitchUser({
     body: JSON.stringify({ data }),
   })
   if (!response.ok) {
-    await throwHelixError(response, durationSeconds ? 'Could not time out user.' : 'Could not ban user.')
+    await throwHelixError(
+      response,
+      durationSeconds ? 'Could not time out user.' : 'Could not ban user.',
+    )
   }
 }
 
-/** Lifts a ban or timeout. */
 export async function unbanTwitchUser({
   broadcasterId,
   moderatorId,
@@ -579,12 +561,18 @@ export async function setTwitchModerator({
   moderator,
 }: ModerationAuth & { moderator: boolean }) {
   const params = new URLSearchParams({ broadcaster_id: broadcasterId, user_id: userId })
-  const response = await fetch(`https://api.twitch.tv/helix/moderation/moderators?${params.toString()}`, {
-    method: moderator ? 'POST' : 'DELETE',
-    headers: helixHeaders(accessToken, clientId),
-  })
+  const response = await fetch(
+    `https://api.twitch.tv/helix/moderation/moderators?${params.toString()}`,
+    {
+      method: moderator ? 'POST' : 'DELETE',
+      headers: helixHeaders(accessToken, clientId),
+    },
+  )
   if (!response.ok) {
-    await throwHelixError(response, moderator ? 'Could not add moderator.' : 'Could not remove moderator.')
+    await throwHelixError(
+      response,
+      moderator ? 'Could not add moderator.' : 'Could not remove moderator.',
+    )
   }
 }
 
@@ -605,18 +593,15 @@ export async function setTwitchVip({
   }
 }
 
-// ---------- chat commands ----------
-
 export type HelixAuth = { accessToken: string; clientId: string }
 
-/** POST/PUT/PATCH/DELETE against Helix; throws Twitch's own message when it gives one. */
 async function helixSend<T = void>(
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   params: Record<string, string>,
   { accessToken, clientId }: HelixAuth,
   fallback: string,
-  body?: unknown
+  body?: unknown,
 ): Promise<T | null> {
   const query = new URLSearchParams(params).toString()
   const headers: Record<string, string> = {
@@ -631,7 +616,7 @@ async function helixSend<T = void>(
       method,
       `https://api.twitch.tv/helix/${path}${query ? `?${query}` : ''}`,
       headers,
-      body === undefined ? undefined : JSON.stringify(body)
+      body === undefined ? undefined : JSON.stringify(body),
     )
   } catch {
     throw new TwitchApiError(fallback, 0)
@@ -641,10 +626,12 @@ async function helixSend<T = void>(
     try {
       const payload = JSON.parse(response.text) as { message?: string }
       if (payload.message?.trim()) message = payload.message.trim()
-    } catch {
-      // Keep the fallback when the body isn't JSON.
-    }
-    throw new TwitchApiError(message, response.status, retryAfterFromReset(response.status, response.header('Ratelimit-Reset')))
+    } catch {}
+    throw new TwitchApiError(
+      message,
+      response.status,
+      retryAfterFromReset(response.status, response.header('Ratelimit-Reset')),
+    )
   }
   if (response.status === 204 || !response.text) return null
   try {
@@ -675,7 +662,8 @@ export async function updateTwitchChatSettings({
   if (settings.subscriberMode !== undefined) body.subscriber_mode = settings.subscriberMode
   if (settings.uniqueChatMode !== undefined) body.unique_chat_mode = settings.uniqueChatMode
   if (settings.followerMode !== undefined) body.follower_mode = settings.followerMode
-  if (settings.followerModeDuration !== undefined) body.follower_mode_duration = settings.followerModeDuration
+  if (settings.followerModeDuration !== undefined)
+    body.follower_mode_duration = settings.followerModeDuration
   if (settings.slowMode !== undefined) body.slow_mode = settings.slowMode
   if (settings.slowModeWaitTime !== undefined) body.slow_mode_wait_time = settings.slowModeWaitTime
   await helixSend(
@@ -684,11 +672,10 @@ export async function updateTwitchChatSettings({
     { broadcaster_id: broadcasterId, moderator_id: moderatorId },
     auth,
     'Could not update chat settings.',
-    body
+    body,
   )
 }
 
-/** Deletes one chat message. Twitch refuses messages from the broadcaster, other moderators, or over 6 hours old. */
 export async function deleteTwitchChatMessage({
   broadcasterId,
   moderatorId,
@@ -700,7 +687,7 @@ export async function deleteTwitchChatMessage({
     'moderation/chat',
     { broadcaster_id: broadcasterId, moderator_id: moderatorId, message_id: messageId },
     auth,
-    'Could not delete the message.'
+    'Could not delete the message.',
   )
 }
 
@@ -717,7 +704,7 @@ export async function sendTwitchAnnouncement({
     { broadcaster_id: broadcasterId, moderator_id: moderatorId },
     auth,
     'Could not send announcement.',
-    color ? { message, color } : { message }
+    color ? { message, color } : { message },
   )
 }
 
@@ -731,7 +718,7 @@ export async function clearTwitchChat({
     'moderation/chat',
     { broadcaster_id: broadcasterId, moderator_id: moderatorId },
     auth,
-    'Could not clear chat.'
+    'Could not clear chat.',
   )
 }
 
@@ -744,9 +731,13 @@ export async function sendTwitchShoutout({
   await helixSend(
     'POST',
     'chat/shoutouts',
-    { from_broadcaster_id: fromBroadcasterId, to_broadcaster_id: toBroadcasterId, moderator_id: moderatorId },
+    {
+      from_broadcaster_id: fromBroadcasterId,
+      to_broadcaster_id: toBroadcasterId,
+      moderator_id: moderatorId,
+    },
     auth,
-    'Could not send shoutout.'
+    'Could not send shoutout.',
   )
 }
 
@@ -761,7 +752,7 @@ export async function startTwitchCommercial({
     {},
     auth,
     'Could not start commercial.',
-    { broadcaster_id: broadcasterId, length }
+    { broadcaster_id: broadcasterId, length },
   )
   const entry = payload?.data?.[0]
   return { length: entry?.length ?? length, retryAfter: entry?.retry_after ?? 0 }
@@ -779,7 +770,7 @@ export async function createTwitchStreamMarker({
     {},
     auth,
     'Could not create stream marker.',
-    trimmed ? { user_id: userId, description: trimmed } : { user_id: userId }
+    trimmed ? { user_id: userId, description: trimmed } : { user_id: userId },
   )
   return { positionSeconds: payload?.data?.[0]?.position_seconds ?? 0 }
 }
@@ -794,17 +785,25 @@ export async function startTwitchRaid({
     'raids',
     { from_broadcaster_id: fromBroadcasterId, to_broadcaster_id: toBroadcasterId },
     auth,
-    'Could not start raid.'
+    'Could not start raid.',
   )
 }
 
-export async function cancelTwitchRaid({ broadcasterId, ...auth }: HelixAuth & { broadcasterId: string }) {
-  await helixSend('DELETE', 'raids', { broadcaster_id: broadcasterId }, auth, 'Could not cancel raid.')
+export async function cancelTwitchRaid({
+  broadcasterId,
+  ...auth
+}: HelixAuth & { broadcasterId: string }) {
+  await helixSend(
+    'DELETE',
+    'raids',
+    { broadcaster_id: broadcasterId },
+    auth,
+    'Could not cancel raid.',
+  )
 }
 
 export type TwitchBlockedUser = { userId: string; userLogin: string }
 
-/** Everyone the user has blocked (needs `user:read:blocked_users`). */
 export async function fetchTwitchBlockedUsers({
   userId,
   accessToken,
@@ -819,7 +818,8 @@ export async function fetchTwitchBlockedUsers({
       data?: { user_id: string; user_login: string }[]
       pagination?: { cursor?: string }
     }>(`users/blocks?${params.toString()}`, accessToken, clientId, 'Could not load blocked users.')
-    for (const user of payload.data ?? []) users.push({ userId: user.user_id, userLogin: user.user_login })
+    for (const user of payload.data ?? [])
+      users.push({ userId: user.user_id, userLogin: user.user_login })
     cursor = payload.pagination?.cursor
     if (!cursor) break
   }
@@ -836,11 +836,9 @@ export async function setTwitchUserBlocked({
     'users/blocks',
     { target_user_id: targetUserId },
     auth,
-    blocked ? 'Could not block user.' : 'Could not unblock user.'
+    blocked ? 'Could not block user.' : 'Could not unblock user.',
   )
 }
-
-// ---------- EventSub and AutoMod ----------
 
 export type EventSubSubscriptionRequest = {
   type: string
@@ -852,14 +850,17 @@ export type EventSubSubscriptionRequest = {
 export async function createTwitchEventSubSubscription({
   subscription,
   ...auth
-}: HelixAuth & { subscription: EventSubSubscriptionRequest }): Promise<{ id: string; status: string }> {
+}: HelixAuth & { subscription: EventSubSubscriptionRequest }): Promise<{
+  id: string
+  status: string
+}> {
   const payload = await helixSend<{ data?: { id: string; status: string }[] }>(
     'POST',
     'eventsub/subscriptions',
     {},
     auth,
     'Could not subscribe to channel events.',
-    subscription
+    subscription,
   )
   const created = payload?.data?.[0]
   return { id: created?.id ?? '', status: created?.status ?? 'enabled' }
@@ -869,10 +870,15 @@ export async function deleteTwitchEventSubSubscription({
   subscriptionId,
   ...auth
 }: HelixAuth & { subscriptionId: string }) {
-  await helixSend('DELETE', 'eventsub/subscriptions', { id: subscriptionId }, auth, 'Could not unsubscribe.')
+  await helixSend(
+    'DELETE',
+    'eventsub/subscriptions',
+    { id: subscriptionId },
+    auth,
+    'Could not unsubscribe.',
+  )
 }
 
-/** Approves (ALLOW) or denies (DENY) a message AutoMod is holding. */
 export async function manageHeldAutomodMessage({
   moderatorId,
   messageId,
@@ -885,6 +891,6 @@ export async function manageHeldAutomodMessage({
     {},
     auth,
     action === 'ALLOW' ? 'Could not approve the message.' : 'Could not deny the message.',
-    { user_id: moderatorId, msg_id: messageId, action }
+    { user_id: moderatorId, msg_id: messageId, action },
   )
 }

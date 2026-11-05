@@ -1,7 +1,6 @@
 import type { ChannelChatter } from '@/lib/chat/chat-store'
 import type { EmoteCatalog, EmoteEntry, EmoteProvider } from '@/lib/emotes/emotes'
 
-/** Same limits as Peepochat (and the 7TV extension it copies). */
 export const SUGGESTION_LIMIT = 25
 const MIN_COLON_QUERY = 2
 
@@ -9,10 +8,6 @@ export type TextRange = { start: number; end: number }
 
 export type CursorWord = TextRange & { word: string }
 
-/**
- * The run of non-space text the cursor is touching. A cursor sitting right
- * after a space has no word, so finished completions stop suggesting.
- */
 export function getWordAtCursor(text: string, cursor: number): CursorWord | null {
   const position = Math.max(0, Math.min(cursor, text.length))
   if (position === 0 || /\s/.test(text.charAt(position - 1))) return null
@@ -23,19 +18,16 @@ export function getWordAtCursor(text: string, cursor: number): CursorWord | null
   return { word: text.slice(start, end), start, end }
 }
 
-/** Replaces `range` with `insert` plus a trailing space and returns the new caret. */
 export function replaceRange(
   text: string,
   range: TextRange,
-  insert: string
+  insert: string,
 ): { value: string; caret: number } {
   const right = text.slice(range.end)
   const spacer = right.startsWith(' ') ? '' : ' '
   const value = `${text.slice(0, range.start)}${insert}${spacer}${right}`
   return { value, caret: range.start + insert.length + 1 }
 }
-
-// ---------- emotes ----------
 
 export type EmoteSuggestion = EmoteEntry
 
@@ -48,7 +40,6 @@ function compareText(left: string, right: string) {
 
 const lowerCodes = new WeakMap<EmoteEntry, string>()
 
-/** `entry.code` lowercased, worked out once per emote. */
 export function lowerEmoteCode(entry: EmoteEntry): string {
   let lower = lowerCodes.get(entry)
   if (lower === undefined) {
@@ -60,14 +51,8 @@ export function lowerEmoteCode(entry: EmoteEntry): string {
 
 type IndexedEmote = { emote: EmoteEntry; lower: string; rank: number }
 
-/**
- * Every completable emote once (first one wins on a shared code), presorted
- * so a keystroke only has to walk or binary search it.
- */
 export type EmoteSearchIndex = {
-  /** Provider, then code: the `:query` display order. */
   byProvider: readonly IndexedEmote[]
-  /** By lowercased code, for prefix search. */
   byLower: readonly IndexedEmote[]
 }
 
@@ -86,14 +71,16 @@ function buildIndex(userEmotes: readonly EmoteEntry[], catalog: EmoteCatalog): E
   for (const emote of catalog.values()) add(emote)
 
   const byProvider = [...entries].sort(
-    (left, right) => left.rank - right.rank || compareText(left.emote.code, right.emote.code)
+    (left, right) => left.rank - right.rank || compareText(left.emote.code, right.emote.code),
   )
   const byLower = entries.sort((left, right) => compareText(left.lower, right.lower))
   return { byProvider, byLower }
 }
 
-/** The user's own Twitch emotes, then the channel and global third-party ones. Cached per input. */
-export function emoteSearchIndex(userEmotes: readonly EmoteEntry[], catalog: EmoteCatalog | null): EmoteSearchIndex {
+export function emoteSearchIndex(
+  userEmotes: readonly EmoteEntry[],
+  catalog: EmoteCatalog | null,
+): EmoteSearchIndex {
   const key = catalog ?? NO_CATALOG
   let byCatalog = indexes.get(userEmotes)
   if (!byCatalog) {
@@ -108,13 +95,11 @@ export function emoteSearchIndex(userEmotes: readonly EmoteEntry[], catalog: Emo
   return index
 }
 
-/** `:query` completion: emotes whose code contains the query, Twitch first. */
 export function findEmoteSuggestions(word: string, index: EmoteSearchIndex): EmoteSuggestion[] {
   if (!word.startsWith(':')) return []
   const query = word.slice(1).toLowerCase()
   if (query.length < MIN_COLON_QUERY) return []
 
-  // Already in display order, so stop at the limit.
   const matches: EmoteSuggestion[] = []
   for (const entry of index.byProvider) {
     if (!entry.lower.includes(query)) continue
@@ -132,16 +117,14 @@ function compareInline(left: IndexedEmote, right: IndexedEmote) {
   )
 }
 
-/**
- * Quick suggestions for the word being typed: emotes that start with it.
- * Mentions, `:` completion and commands have their own pickers, so they're skipped.
- */
-export function findInlineEmoteSuggestions(word: string, index: EmoteSearchIndex): EmoteSuggestion[] {
+export function findInlineEmoteSuggestions(
+  word: string,
+  index: EmoteSearchIndex,
+): EmoteSuggestion[] {
   if (word.length < MIN_COLON_QUERY || /^[@:/]/.test(word)) return []
   const query = word.toLowerCase()
   const list = index.byLower
 
-  // First code at or after the query; the prefix matches follow it.
   let low = 0
   let high = list.length
   while (low < high) {
@@ -150,14 +133,13 @@ export function findInlineEmoteSuggestions(word: string, index: EmoteSearchIndex
     else high = middle
   }
 
-  // Keep the best few, sorted, as the range is walked.
   const best: IndexedEmote[] = []
   for (let position = low; position < list.length; position += 1) {
     const entry = list[position]!
     if (!entry.lower.startsWith(query)) break
-    // Already typed out in full; nothing to suggest.
     if (entry.emote.code === word) continue
-    if (best.length === SUGGESTION_LIMIT && compareInline(entry, best[best.length - 1]!) >= 0) continue
+    if (best.length === SUGGESTION_LIMIT && compareInline(entry, best[best.length - 1]!) >= 0)
+      continue
     let slot = best.length
     while (slot > 0 && compareInline(entry, best[slot - 1]!) < 0) slot -= 1
     best.splice(slot, 0, entry)
@@ -166,13 +148,10 @@ export function findInlineEmoteSuggestions(word: string, index: EmoteSearchIndex
   return best.map((entry) => entry.emote)
 }
 
-// ---------- chatters ----------
-
 export type ChatterSuggestion = {
   login: string
   displayName: string
   nickname: string | null
-  /** Inserted after the "@". */
   mention: string
 }
 
@@ -180,14 +159,10 @@ function mentionToken(chatter: ChannelChatter) {
   return chatter.displayName.toLowerCase() === chatter.login ? chatter.displayName : chatter.login
 }
 
-/**
- * `@query` completion, ranked like Peepochat: nickname matches first, then an
- * exact login, then whoever spoke most recently.
- */
 export function findChatterSuggestions(
   word: string,
   chatters: readonly ChannelChatter[],
-  nicknames: ReadonlyMap<string, string>
+  nicknames: ReadonlyMap<string, string>,
 ): ChatterSuggestion[] {
   if (!word.startsWith('@')) return []
   const needle = word.slice(1).toLowerCase()
@@ -210,7 +185,8 @@ export function findChatterSuggestions(
   const nicknameOf = (chatter: ChannelChatter) => nicknames.get(chatter.login) ?? ''
   byNickname.sort((left, right) => {
     const exact =
-      Number(nicknameOf(left).toLowerCase() !== needle) - Number(nicknameOf(right).toLowerCase() !== needle)
+      Number(nicknameOf(left).toLowerCase() !== needle) -
+      Number(nicknameOf(right).toLowerCase() !== needle)
     return exact || right.lastSeenAt - left.lastSeenAt
   })
   byName.sort((left, right) => {
@@ -233,16 +209,13 @@ export function findChatterSuggestions(
   })
 }
 
-// ---------- nicknames ----------
-
 const MENTION_PATTERN = /@([A-Za-z0-9_]+)/g
 const WORD_CHAR = /[A-Za-z0-9_]/
 
-/**
- * Turns "@nickname" back into "@login" before sending, so the real user gets
- * pinged. Only whole mentions that exactly match a nickname are replaced.
- */
-export function applyNicknameMentions(text: string, loginByNickname: ReadonlyMap<string, string>): string {
+export function applyNicknameMentions(
+  text: string,
+  loginByNickname: ReadonlyMap<string, string>,
+): string {
   if (!text || loginByNickname.size === 0) return text
   let result = ''
   let lastIndex = 0

@@ -18,7 +18,6 @@ export function NotificationsPage() {
   const [access, requestAccess] = useNotificationAccess()
 
   const wanted = highlights.systemNotificationsEnabled
-  // Until Android has answered, trust the setting so the switch doesn't flicker.
   const systemOn = wanted && (access === null || access === 'allowed')
 
   const setSystemNotifications = (enabled: boolean) => {
@@ -34,7 +33,8 @@ export function NotificationsPage() {
     <SettingsPage>
       <SettingsSection
         title="System notifications"
-        description="Android notifications for pings and go-lives while Pocket is in the background. The notification center collects them either way.">
+        description="Android notifications for pings and go-lives while Pocket is in the background. The notification center collects them either way."
+      >
         {wanted && access === 'blocked' ? (
           <SettingsGroup>
             <SettingsButtonRow
@@ -91,13 +91,17 @@ export function NotificationsPage() {
             title="Unread indicators"
             description="Dots on channels with new messages. Channels can override this from their menu."
             value={highlights.unreadIndicatorsEnabled}
-            onValueChange={(unreadIndicatorsEnabled) => updateSettings('highlights', { unreadIndicatorsEnabled })}
+            onValueChange={(unreadIndicatorsEnabled) =>
+              updateSettings('highlights', { unreadIndicatorsEnabled })
+            }
           />
           <SettingsSwitchRow
             title="Live indicators"
             description="A LIVE tag on channels that are streaming."
             value={highlights.liveIndicatorsEnabled}
-            onValueChange={(liveIndicatorsEnabled) => updateSettings('highlights', { liveIndicatorsEnabled })}
+            onValueChange={(liveIndicatorsEnabled) =>
+              updateSettings('highlights', { liveIndicatorsEnabled })
+            }
           />
         </SettingsGroup>
       </SettingsSection>

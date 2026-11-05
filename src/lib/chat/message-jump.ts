@@ -1,11 +1,5 @@
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
-/**
- * Asks a channel's chat to scroll to a message, like Peepochat's jump from
- * search. The request is parked until that chat picks it up, since switching
- * channels mounts a new list.
- */
-
 const REQUEST_TTL_MS = 3000
 
 export type ChatMessageJumpRequest = {
@@ -36,7 +30,6 @@ export function subscribeToChatMessageJumps(listener: () => void) {
   }
 }
 
-/** The pending request for this channel, if any. Taking it clears it. */
 export function takeChatMessageJump(channelLogin: string): ChatMessageJumpRequest | null {
   const request = pending
   if (!request) return null

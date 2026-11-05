@@ -9,7 +9,6 @@ const HELIX_BATCH = 100
 // Twitch user ids are numeric. Emotes owned by Twitch itself report "0" or
 // "twitch", and one invalid id makes Helix reject the whole batch.
 const USER_ID = /^[1-9]\d*$/
-// Kept for the session: channel names and avatars rarely change.
 const owners = new Map<string, EmoteOwner>()
 const pending = new Set<string>()
 const listeners = new Set<() => void>()
@@ -18,10 +17,6 @@ export function getEmoteOwner(ownerId: string | null | undefined): EmoteOwner | 
   return ownerId ? owners.get(ownerId) : undefined
 }
 
-/**
- * Looks up the names and avatars for these Twitch user ids. Returns a number
- * that changes whenever more of them become known, for use as a memo key.
- */
 export function useEmoteOwners(ownerIds: readonly string[]): number {
   const { account } = usePeepochat()
   const [version, setVersion] = useState(0)
@@ -38,7 +33,7 @@ export function useEmoteOwners(ownerIds: readonly string[]): number {
   useEffect(() => {
     if (!account) return
     const missing = [...new Set(key.split(','))].filter(
-      (id) => USER_ID.test(id) && !owners.has(id) && !pending.has(id)
+      (id) => USER_ID.test(id) && !owners.has(id) && !pending.has(id),
     )
     if (missing.length === 0) return
     for (const id of missing) pending.add(id)

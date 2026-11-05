@@ -75,15 +75,24 @@ function PingRuleRow({
             settingsStyles.iconButton,
             rule.notify && { backgroundColor: colors.backgroundSelected },
             pressed && { opacity: PressedOpacity.icon },
-          ]}>
-          <Icon name={rule.notify ? 'bellBadge' : 'bell'} size={18} color={rule.notify ? colors.text : colors.textSecondary} />
+          ]}
+        >
+          <Icon
+            name={rule.notify ? 'bellBadge' : 'bell'}
+            size={18}
+            color={rule.notify ? colors.text : colors.textSecondary}
+          />
         </Pressable>
         <Pressable
           onPress={onRemove}
           hitSlop={6}
           accessibilityRole="button"
           accessibilityLabel={`Remove ping ${rule.pattern}`}
-          style={({ pressed }) => [settingsStyles.iconButton, pressed && { opacity: PressedOpacity.icon }]}>
+          style={({ pressed }) => [
+            settingsStyles.iconButton,
+            pressed && { opacity: PressedOpacity.icon },
+          ]}
+        >
           <Icon name="delete" size={18} color={colors.textSecondary} />
         </Pressable>
       </View>
@@ -109,34 +118,47 @@ export function PingsPage() {
   const addRule = () => {
     const pattern = newPattern.trim()
     if (!pattern) return
-    updateRules((rules) => [...rules, { id: createPingRuleId(), pattern, enabled: true, notify: true }])
+    updateRules((rules) => [
+      ...rules,
+      { id: createPingRuleId(), pattern, enabled: true, notify: true },
+    ])
     setNewPattern('')
   }
 
   return (
     <SettingsPage>
-      <SettingsSection title="Pings" description="Messages that ping you count toward a channel's mention badge.">
+      <SettingsSection
+        title="Pings"
+        description="Messages that ping you count toward a channel's mention badge."
+      >
         <SettingsGroup>
           <SettingsSwitchRow
             title="Ping on username mention"
             description={
-              login ? `Ping when a message mentions @${login} or ${login}.` : 'Sign in to ping on mentions.'
+              login
+                ? `Ping when a message mentions @${login} or ${login}.`
+                : 'Sign in to ping on mentions.'
             }
             disabled={!login}
             value={highlights.pingOnUsernameMention}
-            onValueChange={(pingOnUsernameMention) => updateSettings('highlights', { pingOnUsernameMention })}
+            onValueChange={(pingOnUsernameMention) =>
+              updateSettings('highlights', { pingOnUsernameMention })
+            }
           />
           <SettingsSwitchRow
             title="Highlight pinged messages"
             value={highlights.highlightPingedMessages}
-            onValueChange={(highlightPingedMessages) => updateSettings('highlights', { highlightPingedMessages })}
+            onValueChange={(highlightPingedMessages) =>
+              updateSettings('highlights', { highlightPingedMessages })
+            }
           />
         </SettingsGroup>
       </SettingsSection>
 
       <SettingsSection
         title="Custom pings"
-        description="Keywords or regular expressions that ping you. Matching ignores case. The bell marks pings that should notify you once notifications arrive.">
+        description="Keywords or regular expressions that ping you. Matching ignores case. The bell marks pings that should notify you once notifications arrive."
+      >
         <SettingsGroup>
           <View style={settingsStyles.inputRow}>
             <TextInput
@@ -150,7 +172,11 @@ export function PingsPage() {
               returnKeyType="done"
               style={[
                 settingsStyles.input,
-                { color: colors.text, borderColor: colors.inputBorder, backgroundColor: colors.chatBackground },
+                {
+                  color: colors.text,
+                  borderColor: colors.inputBorder,
+                  backgroundColor: colors.chatBackground,
+                },
               ]}
             />
             <Pressable
@@ -162,8 +188,11 @@ export function PingsPage() {
                 { backgroundColor: colors.primary },
                 pressed && { opacity: PressedOpacity.filled },
                 !newPattern.trim() && styles.muted,
-              ]}>
-              <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>Add</Text>
+              ]}
+            >
+              <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>
+                Add
+              </Text>
             </Pressable>
           </View>
           {highlights.pings.length === 0 ? (
@@ -174,9 +203,13 @@ export function PingsPage() {
                 key={rule.id}
                 rule={rule}
                 onChange={(patch) =>
-                  updateRules((rules) => rules.map((entry) => (entry.id === rule.id ? { ...entry, ...patch } : entry)))
+                  updateRules((rules) =>
+                    rules.map((entry) => (entry.id === rule.id ? { ...entry, ...patch } : entry)),
+                  )
                 }
-                onRemove={() => updateRules((rules) => rules.filter((entry) => entry.id !== rule.id))}
+                onRemove={() =>
+                  updateRules((rules) => rules.filter((entry) => entry.id !== rule.id))
+                }
               />
             ))
           )}

@@ -1,5 +1,3 @@
-/** Wording for shared chat notices, matching Peepochat. */
-
 export type SharedChatParticipant = {
   userId: string
   login: string
@@ -12,11 +10,10 @@ function joinEnglishList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`
 }
 
-/** "This room is sharing chat with A and B.", leaving out the room itself. */
 export function formatSharedChatNotice(
   participants: SharedChatParticipant[],
   roomId: string | null,
-  variant: 'active' | 'now'
+  variant: 'active' | 'now',
 ): string | null {
   const names = participants
     .filter((participant) => participant.userId !== roomId)
@@ -29,7 +26,6 @@ export function formatSharedChatNotice(
 
 export const SHARED_CHAT_ENDED_NOTICE = 'This room is no longer sharing a chat.'
 
-/** Same set of channels, in any order. */
 export function participantKey(ids: string[]): string {
   return [...new Set(ids)].sort().join(',')
 }

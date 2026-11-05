@@ -17,10 +17,8 @@ import { chatStore } from '@/lib/chat/chat-store'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
-// Same chatlogs instance the Peepochat web client links to.
 const CHATLOGS_URL = 'https://logs.rcw.lol'
 
-/** "2h 14m", "45m", or "Just started". */
 export function formatUptime(startedAt: string, now: number) {
   const started = Date.parse(startedAt)
   if (!Number.isFinite(started)) return 'Unknown'
@@ -30,7 +28,6 @@ export function formatUptime(startedAt: string, now: number) {
   return hours > 0 ? `${hours}h ${minutes % 60}m` : `${minutes}m`
 }
 
-/** The time now, updated every 30s so uptime keeps counting. */
 function useNow() {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -41,14 +38,11 @@ function useNow() {
 }
 
 type Props = {
-  /** The channel to manage; null hides the sheet. */
   channel: TwitchChannel | null
   onClose: () => void
-  /** Opens search scoped to this channel. */
   onSearch: (login: string) => void
 }
 
-/** Actions for a single channel: chatters, search, emotes, links and removal. */
 export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const colors = useTheme()
   const { config } = usePeepochat()
@@ -60,7 +54,6 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   // Some follow-ups open another modal, which iOS can't present while this one animates out.
   const afterDismiss = useRef<(() => void) | null>(null)
 
-  // Keep the last channel on screen while the sheet animates out.
   if (channel && channel !== shown) setShown(channel)
 
   const handleDismissed = useCallback(() => {
@@ -89,14 +82,13 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
 
   const openTwitch = () => {
     onClose()
-    // A plain link so the Twitch app can pick it up when it's installed.
     void Linking.openURL(`https://www.twitch.tv/${login}`).catch(() => {})
   }
 
   const openChatlogs = () => {
     onClose()
     void WebBrowser.openBrowserAsync(`${CHATLOGS_URL}/?channel=${encodeURIComponent(login)}`).catch(
-      () => {}
+      () => {},
     )
   }
 
@@ -120,21 +112,38 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
             <View style={styles.tiles}>
               <Tile icon="users" label="Chatters" onPress={openChatters} />
               <Tile icon="search" label="Search" onPress={openSearch} />
-              <Tile icon="refresh" label="Reload" accessibilityLabel="Reload emotes" onPress={reloadEmotes} />
+              <Tile
+                icon="refresh"
+                label="Reload"
+                accessibilityLabel="Reload emotes"
+                onPress={reloadEmotes}
+              />
             </View>
             <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
             <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
             <View style={styles.dangerGap} />
             <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
           </View>
-        }>
+        }
+      >
         <SheetScrollable>
           <ScrollView style={styles.scroll} bounces={false}>
             <View style={[styles.header, !live && styles.headerAlone]}>
               <View>
-                <ChannelAvatar login={login} uri={shown.profileImageUrl} size={60} live={live !== null} reserveRing />
+                <ChannelAvatar
+                  login={login}
+                  uri={shown.profileImageUrl}
+                  size={60}
+                  live={live !== null}
+                  reserveRing
+                />
                 {live ? (
-                  <View style={[styles.liveBadge, { backgroundColor: colors.live, borderColor: colors.background }]}>
+                  <View
+                    style={[
+                      styles.liveBadge,
+                      { backgroundColor: colors.live, borderColor: colors.background },
+                    ]}
+                  >
                     <Text style={styles.liveBadgeText}>LIVE</Text>
                   </View>
                 ) : null}
@@ -158,13 +167,15 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   )
 }
 
-/** Title, category, viewers and uptime. */
 function StreamInfo({ stream }: { stream: TwitchLiveStream }) {
   const now = useNow()
   const viewers = `${formatViewers(stream.viewerCount)} ${stream.viewerCount === 1 ? 'viewer' : 'viewers'}`
   return (
     <View style={styles.info}>
-      <InfoTile label={stream.gameName || 'Stream title'} value={stream.title.trim() || 'Untitled stream'} />
+      <InfoTile
+        label={stream.gameName || 'Stream title'}
+        value={stream.title.trim() || 'Untitled stream'}
+      />
       <View style={styles.tiles}>
         <InfoTile label="Viewers" value={viewers} style={styles.half} />
         <InfoTile label="Uptime" value={formatUptime(stream.startedAt, now)} style={styles.half} />
@@ -194,7 +205,8 @@ function Tile({
       style={({ pressed }) => [
         styles.tile,
         { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={26} color={colors.text} />
       <Text style={[styles.tileLabel, { color: colors.text }]} numberOfLines={1}>
         {label}
@@ -225,7 +237,8 @@ function Row({
       style={({ pressed }) => [
         styles.row,
         { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
-      ]}>
+      ]}
+    >
       <Icon name={icon} size={22} color={color} />
       <Text style={[styles.rowLabel, { color }]} numberOfLines={1}>
         {label}
@@ -242,7 +255,6 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.two,
     paddingBottom: Spacing.three,
   },
-  // The tray right below already brings its own spacing.
   headerAlone: {
     paddingBottom: 0,
   },
@@ -278,7 +290,6 @@ const styles = StyleSheet.create({
   body: {
     paddingHorizontal: Spacing.three,
   },
-  // The tray already pads its sides; this keeps the old, tighter spacing.
   actions: {
     gap: Spacing.three - 6,
     marginHorizontal: Spacing.three - (Spacing.four - 4),

@@ -18,7 +18,6 @@ import {
 import { getEmoteAspect, type EmoteEntry } from '@/lib/emotes/emotes'
 
 type Props = {
-  /** The emote to show; null hides the card. */
   emote: EmoteEntry | null
   onClose: () => void
 }
@@ -27,14 +26,12 @@ const PREVIEW_HEIGHT = 128
 const MAX_ASPECT = 3
 
 type DetailsState =
-  | { key: string; status: 'ready'; details: EmoteDetails }
-  | { key: string; status: 'error' }
+  { key: string; status: 'ready'; details: EmoteDetails } | { key: string; status: 'error' }
 
 function emoteKey(emote: EmoteEntry) {
   return `${emote.provider}:${emote.id}`
 }
 
-/** Big preview plus who made or uploaded an emote. */
 export function EmoteCardSheet({ emote, onClose }: Props) {
   const colors = useTheme()
   const { width: screenWidth } = useWindowDimensions()
@@ -43,7 +40,6 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
   const [result, setResult] = useState<DetailsState | null>(null)
   const [largeFailed, setLargeFailed] = useState<string | null>(null)
 
-  // Keep the last emote on screen while the sheet animates out.
   if (emote && emote !== shown) setShown(emote)
 
   const key = shown ? emoteKey(shown) : null
@@ -58,7 +54,7 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
       },
       () => {
         if (!cancelled) setResult({ key: current, status: 'error' })
-      }
+      },
     )
     return () => {
       cancelled = true
@@ -76,7 +72,10 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
   const pageUrl = emotePageUrl(shown)
   const previewUrl = largeFailed === shown.url ? shown.url : largeEmoteUrl(shown)
   const aspect = Math.min(getEmoteAspect(shown.url, shown.aspect), MAX_ASPECT)
-  const previewWidth = Math.min(PREVIEW_HEIGHT * aspect, screenWidth - CARD_PADDING * 2 - Spacing.four * 2)
+  const previewWidth = Math.min(
+    PREVIEW_HEIGHT * aspect,
+    screenWidth - CARD_PADDING * 2 - Spacing.four * 2,
+  )
   const previewHeight = previewWidth / aspect
 
   const open = (url: string) => {
@@ -95,9 +94,13 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
 
   const tiles = details
     ? [
-        isAlias ? <InfoTile key="alias" label="Alias of" value={details.name} style={styles.tile} /> : null,
+        isAlias ? (
+          <InfoTile key="alias" label="Alias of" value={details.name} style={styles.tile} />
+        ) : null,
         details.owner ? personTile('Channel', details.owner) : null,
-        details.kind ? <InfoTile key="kind" label="Type" value={details.kind} style={styles.tile} /> : null,
+        details.kind ? (
+          <InfoTile key="kind" label="Type" value={details.kind} style={styles.tile} />
+        ) : null,
         details.artist ? personTile('Artist', details.artist) : null,
         details.uploader ? personTile('Uploader', details.uploader) : null,
       ].filter(Boolean)
@@ -110,12 +113,22 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
       maxHeight="85%"
       footer={
         pageUrl ? (
-          <CardButton label={`View emote on ${provider.label}`} icon="open" onPress={() => open(pageUrl)} />
+          <CardButton
+            label={`View emote on ${provider.label}`}
+            icon="open"
+            onPress={() => open(pageUrl)}
+          />
         ) : null
-      }>
+      }
+    >
       <View style={styles.body}>
         <View style={styles.title}>
-          <Image source={provider.icon} style={styles.providerIcon} tintColor={colors.textSecondary} contentFit="contain" />
+          <Image
+            source={provider.icon}
+            style={styles.providerIcon}
+            tintColor={colors.textSecondary}
+            contentFit="contain"
+          />
           <Text style={[styles.code, { color: colors.text }]} numberOfLines={1} selectable>
             {shown.code}
           </Text>
@@ -125,7 +138,6 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
           <Image
             source={previewUrl}
             placeholder={shown.url}
-            // Stretch the small chat emote to full size while the large one loads.
             placeholderContentFit="contain"
             style={{ width: previewWidth, height: previewHeight }}
             contentFit="contain"
@@ -138,7 +150,11 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
 
         {state === null ? (
           <View style={styles.tiles}>
-            <InfoTile label={shown.provider === 'twitch' ? 'Channel' : 'Uploader'} value={null} style={styles.tile} />
+            <InfoTile
+              label={shown.provider === 'twitch' ? 'Channel' : 'Uploader'}
+              value={null}
+              style={styles.tile}
+            />
           </View>
         ) : state.status === 'error' ? (
           <CardButton
@@ -149,7 +165,6 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
         ) : tiles.length > 0 ? (
           <View style={styles.tiles}>{tiles}</View>
         ) : null}
-
       </View>
     </Sheet>
   )
@@ -192,7 +207,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: Spacing.three - 4,
   },
-  // Two per row; a lone tile stretches to full width.
   tile: {
     flexGrow: 1,
     flexBasis: '40%',

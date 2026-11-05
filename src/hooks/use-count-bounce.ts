@@ -11,7 +11,6 @@ import {
 const POP = { duration: 110, easing: Easing.out(Easing.quad) }
 const SETTLE = { damping: 12, stiffness: 320, mass: 0.6 }
 
-/** Scale style that gives a badge a quick pop whenever its count goes up. */
 export function useCountBounce(count: number) {
   const scale = useSharedValue(1)
   const previous = useRef(count)
