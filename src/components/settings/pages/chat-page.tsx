@@ -32,6 +32,20 @@ const CHAT_MODES_OPTIONS: SelectOption<ChatConfig['chatModesVisibility']>[] = [
   { value: 'hidden', label: 'Hidden' },
 ]
 
+const SWIPE_LEFT_OPTIONS: SelectOption<ChatConfig['swipeLeftAction']>[] = [
+  {
+    value: 'reply',
+    label: 'Reply to message',
+    description: 'Swipe a message to the left to reply to it.',
+  },
+  {
+    value: 'notifications',
+    label: 'Open notifications',
+    description: 'Swipe left anywhere in chat to open the notification center.',
+  },
+  { value: 'none', label: 'Nothing', description: 'Swiping left does nothing.' },
+]
+
 type QuickAction = keyof ChatConfig['messageQuickActions']
 
 const QUICK_ACTIONS: { key: QuickAction; title: string; description?: string }[] = [
@@ -134,6 +148,20 @@ export function ChatPage() {
             onValueChange={(inlineEmoteSuggestions) =>
               updateSettings('chat', { inlineEmoteSuggestions })
             }
+          />
+        </SettingsGroup>
+      </SettingsSection>
+
+      <SettingsSection
+        title="Gestures"
+        description="Swiping right always opens the channel sidebar."
+      >
+        <SettingsGroup>
+          <SettingsSelectRow
+            title="Swipe left"
+            value={chat.swipeLeftAction}
+            options={SWIPE_LEFT_OPTIONS}
+            onChange={(swipeLeftAction) => updateSettings('chat', { swipeLeftAction })}
           />
         </SettingsGroup>
       </SettingsSection>

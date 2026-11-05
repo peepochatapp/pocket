@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native'
+import { BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   Easing,
   FadeIn,
@@ -7,6 +7,8 @@ import Animated, {
   LinearTransition,
   SlideInRight,
   SlideOutRight,
+  useAnimatedStyle,
+  type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -379,11 +381,15 @@ function countLabel(count: number) {
 
 export function NotificationCenterScreen({
   visible,
+  drag,
+  animateIn,
   onClose,
   onNavigate,
   onOpenPing,
 }: {
   visible: boolean
+  drag: SharedValue<number>
+  animateIn: boolean
   onClose: () => void
   onNavigate: (login: string) => void
   onOpenPing: (login: string, messageId: string) => void
@@ -392,6 +398,10 @@ export function NotificationCenterScreen({
   const insets = useSafeAreaInsets()
   const { account, channels, config } = usePeepochat()
   const center = useNotificationCenter()
+  const { width } = useWindowDimensions()
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: (1 - drag.get()) * width }],
+  }))
   const [tab, setTab] = useState<Tab>('pings')
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null)
 
@@ -435,88 +445,91 @@ export function NotificationCenterScreen({
 
   return (
     <Animated.View
-      entering={OPEN}
+      entering={animateIn ? OPEN : undefined}
       exiting={CLOSE}
-      style={[styles.overlay, { backgroundColor: colors.chatBackground }]}
+      style={styles.overlay}
+      pointerEvents="box-none"
     >
-      <View
-        style={[
-          styles.header,
-          {
-            backgroundColor: colors.sidebar,
-            borderBottomColor: colors.divider,
-            paddingTop: insets.top,
-          },
-        ]}
-      >
-        <View style={styles.headerRow}>
-          {selecting ? (
-            <>
-              <View style={styles.slot}>
-                <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
-              </View>
-              <Text
-                style={[styles.title, { color: colors.text }]}
-                numberOfLines={1}
-                accessibilityLiveRegion="polite"
-              >
-                {selected.size} selected
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
-                hitSlop={8}
-                onPress={() =>
-                  setSelection(allSelected ? null : new Set(items.map((item) => item.id)))
-                }
-                style={({ pressed }) => [
-                  styles.textButton,
-                  pressed && { backgroundColor: colors.backgroundSelected },
-                ]}
-              >
-                <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
-                  {allSelected ? 'Deselect all' : 'Select all'}
+      <Animated.View style={[styles.panel, { backgroundColor: colors.chatBackground }, dragStyle]}>
+        <View
+          style={[
+            styles.header,
+            {
+              backgroundColor: colors.sidebar,
+              borderBottomColor: colors.divider,
+              paddingTop: insets.top,
+            },
+          ]}
+        >
+          <View style={styles.headerRow}>
+            {selecting ? (
+              <>
+                <View style={styles.slot}>
+                  <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
+                </View>
+                <Text
+                  style={[styles.title, { color: colors.text }]}
+                  numberOfLines={1}
+                  accessibilityLiveRegion="polite"
+                >
+                  {selected.size} selected
                 </Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <View style={styles.titleInset} />
-              <Text
-                style={[styles.title, { color: colors.text }]}
-                numberOfLines={1}
-                accessibilityRole="header"
-              >
-                Notifications
-              </Text>
-              <View style={styles.slot}>
-                <ChromeButton icon="close" label="Close notifications" onPress={onClose} />
-              </View>
-            </>
-          )}
-        </View>
-        {liveEnabled ? (
-          <View style={styles.tabsRow}>
-            <HeaderTabs
-              value={activeTab}
-              counts={{ pings: center.pingCount, live: center.liveCount }}
-              onChange={changeTab}
-            />
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
+                  hitSlop={8}
+                  onPress={() =>
+                    setSelection(allSelected ? null : new Set(items.map((item) => item.id)))
+                  }
+                  style={({ pressed }) => [
+                    styles.textButton,
+                    pressed && { backgroundColor: colors.backgroundSelected },
+                  ]}
+                >
+                  <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
+                    {allSelected ? 'Deselect all' : 'Select all'}
+                  </Text>
+                </Pressable>
+              </>
+            ) : (
+              <>
+                <View style={styles.titleInset} />
+                <Text
+                  style={[styles.title, { color: colors.text }]}
+                  numberOfLines={1}
+                  accessibilityRole="header"
+                >
+                  Notifications
+                </Text>
+                <View style={styles.slot}>
+                  <ChromeButton icon="close" label="Close notifications" onPress={onClose} />
+                </View>
+              </>
+            )}
           </View>
-        ) : null}
-      </View>
+          {liveEnabled ? (
+            <View style={styles.tabsRow}>
+              <HeaderTabs
+                value={activeTab}
+                counts={{ pings: center.pingCount, live: center.liveCount }}
+                onChange={changeTab}
+              />
+            </View>
+          ) : null}
+        </View>
 
-      <NotificationBody
-        center={center}
-        tab={activeTab}
-        selected={selected}
-        bottomInset={insets.bottom}
-        account={account}
-        channels={channels}
-        onSelectionChange={setSelection}
-        onNavigate={onNavigate}
-        onOpenPing={onOpenPing}
-      />
+        <NotificationBody
+          center={center}
+          tab={activeTab}
+          selected={selected}
+          bottomInset={insets.bottom}
+          account={account}
+          channels={channels}
+          onSelectionChange={setSelection}
+          onNavigate={onNavigate}
+          onOpenPing={onOpenPing}
+        />
+      </Animated.View>
     </Animated.View>
   )
 }
@@ -690,6 +703,9 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     zIndex: 10,
     elevation: 10,
+  },
+  panel: {
+    flex: 1,
   },
   header: {
     borderBottomWidth: 1,

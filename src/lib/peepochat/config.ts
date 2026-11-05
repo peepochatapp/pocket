@@ -94,6 +94,7 @@ export const TIMESTAMP_FORMAT_OPTIONS = ['24-hour', '12-hour', '12-hour-meridiem
 export const DELETED_MESSAGES_OPTIONS = ['strikethrough', 'show-on-hover', 'remove'] as const
 export const GIF_MESSAGE_OPTIONS = ['display', 'links', 'disabled'] as const
 export const CHAT_MODES_OPTIONS = ['when-permitted', 'always', 'hidden'] as const
+export const SWIPE_LEFT_ACTION_OPTIONS = ['none', 'notifications', 'reply'] as const
 
 const appearanceSchema = section({
   theme: oneOf(THEME_OPTIONS, 'system'),
@@ -143,6 +144,7 @@ const chatSchema = section({
   deletedMessagesBehavior: oneOf(DELETED_MESSAGES_OPTIONS, 'strikethrough'),
   gifMessageAppearance: oneOf(GIF_MESSAGE_OPTIONS, 'display'),
   chatModesVisibility: oneOf(CHAT_MODES_OPTIONS, 'when-permitted'),
+  swipeLeftAction: oneOf(SWIPE_LEFT_ACTION_OPTIONS, 'reply'),
   inlineEmoteSuggestions: bool(true),
   clearChatWhenInstructed: bool(true),
   hideBlockedUsers: bool(true),
@@ -221,6 +223,7 @@ export type ThemePreference = AppearanceConfig['theme']
 export type MessageTimestampFormat = ChatConfig['messageTimestampFormat']
 export type DeletedMessagesBehavior = ChatConfig['deletedMessagesBehavior']
 export type GifMessageAppearance = ChatConfig['gifMessageAppearance']
+export type SwipeLeftAction = ChatConfig['swipeLeftAction']
 export type KeepScreenOn = PerformanceConfig['keepScreenOn']
 export type ChatUpdateSpeed = PerformanceConfig['chatUpdateSpeed']
 export type EmoteQuality = PerformanceConfig['emoteQuality']
