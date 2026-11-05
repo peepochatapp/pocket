@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { AccessibilityInfo } from 'react-native'
 
 import type { IconName } from '@/components/ui/icon'
@@ -66,4 +66,35 @@ function subscribe(listener: () => void) {
 
 export function useSnackbar(): Snackbar | null {
   return useSyncExternalStore(subscribe, () => current)
+}
+
+/*
+ * Several screens can have a snackbar slot mounted at once (chat under
+ * settings, a sheet over chat). Sheets are see-through around the edges, so
+ * only the slot mounted last, the frontmost, draws the snackbar.
+ */
+let slots: number[] = []
+let nextSlot = 1
+const slotListeners = new Set<() => void>()
+
+function subscribeSlots(listener: () => void) {
+  slotListeners.add(listener)
+  return () => {
+    slotListeners.delete(listener)
+  }
+}
+
+function setSlots(next: number[]) {
+  slots = next
+  for (const listener of slotListeners) listener()
+}
+
+/** Registers a slot while mounted; true while it's the frontmost one. */
+export function useFrontSnackbarSlot(): boolean {
+  const [id] = useState(() => nextSlot++)
+  useEffect(() => {
+    setSlots([...slots, id])
+    return () => setSlots(slots.filter((slot) => slot !== id))
+  }, [id])
+  return useSyncExternalStore(subscribeSlots, () => slots[slots.length - 1] === id)
 }

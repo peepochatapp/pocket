@@ -52,7 +52,7 @@ type Props = {
 
 type Page = 'main' | 'timeout'
 type Shown = MessageMenuTarget & { channelLogin: string }
-type Item = { key: string; label: string; icon: IconName; destructive?: boolean; onPress: () => void }
+type Item = { key: string; label: string; icon: IconName; destructive?: boolean; submenu?: boolean; onPress: () => void }
 
 const MENU_WIDTH = 248
 /** Space between the lifted message and the screen edges. */
@@ -116,13 +116,10 @@ function MenuBody({
   const author = message.userName.toLowerCase()
   const isBroadcaster = self === channelLogin || Boolean(role?.isBroadcaster)
   const isModerator = isBroadcaster || Boolean(role?.isModerator)
-  const canDelete =
-    quickActions.deleteEnabled &&
-    !row.deleted &&
-    isModerator &&
-    hasScope(account, DELETE_SCOPE) &&
-    // Twitch won't delete the broadcaster's or another moderator's messages.
-    (author === self || (author !== channelLogin && !message.flags.isBroadcaster && !message.flags.isModerator))
+  // Like Peepochat, offer delete on every message once you can moderate, and
+  // let Twitch decide: it refuses some (a mod deleting the broadcaster's), and
+  // deleteMessage passes its reason on.
+  const canDelete = quickActions.deleteEnabled && !row.deleted && isModerator && hasScope(account, DELETE_SCOPE)
   const access = moderationAccess({
     account,
     channelLogin,
@@ -150,6 +147,30 @@ function MenuBody({
       setError(caught instanceof Error && caught.message ? caught.message : fallback)
     } finally {
       setPending(false)
+    }
+  }
+
+  /** Closes right away; the result shows as a snackbar, like Peepochat's toast. */
+  const deleteMessage = async () => {
+    const broadcasterId = chatStore.getRoomId(channelLogin)
+    if (!account || !broadcasterId) return
+    onClose()
+    try {
+      await deleteTwitchChatMessage({
+        broadcasterId,
+        moderatorId: account.id,
+        accessToken: account.accessToken,
+        clientId: account.clientId,
+        messageId: message.id,
+      })
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
+      showSnackbar({ message: 'Message deleted', icon: 'delete' })
+    } catch (caught) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
+      showSnackbar({
+        message: caught instanceof Error && caught.message ? caught.message : "Couldn't delete the message.",
+        icon: 'delete',
+      })
     }
   }
 
@@ -192,12 +213,17 @@ function MenuBody({
         label: 'Delete message',
         icon: 'delete',
         destructive: true,
-        onPress: () =>
-          void run((auth) => deleteTwitchChatMessage({ ...auth, messageId: message.id }), "Couldn't delete the message."),
+        onPress: () => void deleteMessage(),
       })
     }
     if (quickActions.timeoutEnabled && canBan) {
-      moderation.push({ key: 'timeout', label: `Timeout ${name}`, icon: 'timer', onPress: () => setPage('timeout') })
+      moderation.push({
+        key: 'timeout',
+        label: `Timeout ${name}`,
+        icon: 'timer',
+        submenu: true,
+        onPress: () => setPage('timeout'),
+      })
     }
     if (quickActions.banEnabled && canBan) {
       moderation.push({ key: 'ban', label: `Ban ${name}`, icon: 'ban', destructive: true, onPress: confirmBan })
@@ -352,6 +378,7 @@ function MenuBody({
                   icon={item.icon}
                   label={item.label}
                   destructive={item.destructive}
+                  submenu={item.submenu}
                   disabled={pending}
                   onPress={item.onPress}
                 />

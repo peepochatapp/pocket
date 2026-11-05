@@ -65,12 +65,15 @@ export function PopoverMenuRow({
   label,
   destructive = false,
   disabled = false,
+  submenu = false,
   onPress,
 }: {
   icon: IconName
   label: string
   destructive?: boolean
   disabled?: boolean
+  /** Opens more options instead of acting right away; shows a chevron. */
+  submenu?: boolean
   onPress: () => void
 }) {
   const colors = useTheme()
@@ -87,9 +90,10 @@ export function PopoverMenuRow({
         disabled && styles.disabled,
       ]}>
       <Icon name={icon} size={20} color={color} />
-      <Text style={[styles.label, { color }]} numberOfLines={1}>
+      <Text style={[styles.label, submenu && styles.grow, { color }]} numberOfLines={1}>
         {label}
       </Text>
+      {submenu ? <Icon name="chevronRight" size={18} color={colors.textSecondary} /> : null}
     </Pressable>
   )
 }
@@ -163,6 +167,9 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 14,
     fontFamily: Fonts.medium,
+  },
+  grow: {
+    flexGrow: 1,
   },
   box: {
     width: 20,

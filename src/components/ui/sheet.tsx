@@ -48,6 +48,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
+import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -621,6 +622,8 @@ function SheetPanel({
             </SheetExpansionContext.Provider>
           </Animated.View>
         </GestureDetector>
+        {/* Snackbars from actions in the sheet show over it, not behind it. */}
+        <SnackbarSlot bottom={bottomPad + Spacing.two} />
       </GestureHandlerRootView>
     </Modal>
   )

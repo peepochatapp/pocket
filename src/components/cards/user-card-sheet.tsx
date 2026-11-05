@@ -21,9 +21,7 @@ import {
   CardButton,
   CircleButton,
   InfoTile,
-  PageHeader,
   StatusNote,
-  type CardStatus,
 } from '@/components/cards/card-parts'
 import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
 import { type IconName } from '@/components/ui/icon'
@@ -57,8 +55,7 @@ import {
   TwitchApiError,
   unbanTwitchUser,
 } from '@/lib/twitch/twitch-api'
-
-type Page = 'main' | 'timeout'
+import { showSnackbar } from '@/lib/ui/snackbar'
 
 type Props = {
   /** The user to show; null hides the card. */
@@ -126,11 +123,11 @@ function errorText(error: unknown, fallback: string) {
 
 /** Profile, sub status and moderation tools for one chatter. */
 export function UserCardSheet({ target, channelLogin, onClose, onMention }: Props) {
+  const colors = useTheme()
   const { account } = usePeepochat()
   const selfRole = useChatRole(channelLogin)
   const [shown, setShown] = useState(target)
-  const [page, setPage] = useState<Page>('main')
-  const [status, setStatus] = useState<CardStatus | null>(null)
+  const [timeoutOpen, setTimeoutOpen] = useState(false)
   const [pending, setPending] = useState<string | null>(null)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
@@ -138,8 +135,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   // Keep the last user on screen while the sheet animates out.
   if (target && target !== shown) {
     setShown(target)
-    setPage('main')
-    setStatus(null)
+    setTimeoutOpen(false)
     setMenuAnchor(null)
   }
 
@@ -165,23 +161,28 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const isBlocked = Boolean(userId && blockList.ids.has(userId)) || blockList.logins.has(login.toLowerCase())
 
   /** `inChannel`: the action needs the channel's id, which arrives with its first message. */
-  const run = async (key: string, action: () => Promise<void>, success: string, inChannel = true) => {
+  const run = async (
+    key: string,
+    icon: IconName,
+    action: () => Promise<void>,
+    success: string,
+    inChannel = true
+  ) => {
     if (pending) return
     const broadcasterId = chatStore.getRoomId(channelLogin)
     if (!account || !userId || (inChannel && !broadcasterId)) {
-      setStatus({ tone: 'error', text: 'Still loading this user. Try again in a moment.' })
+      showSnackbar({ message: 'Still loading this user. Try again in a moment.', icon: 'info' })
       return
     }
     setPending(key)
-    setStatus(null)
     try {
       await action()
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
-      setStatus({ tone: 'success', text: success })
+      showSnackbar({ message: success, icon })
       card.reload()
     } catch (error) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error)
-      setStatus({ tone: 'error', text: errorText(error, 'That didn’t work. Try again.') })
+      showSnackbar({ message: errorText(error, 'That didn’t work. Try again.'), icon })
     } finally {
       setPending(null)
     }
@@ -196,9 +197,10 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   })
 
   const timeout = (seconds: number, label: string) => {
-    setPage('main')
+    setTimeoutOpen(false)
     void run(
       'timeout',
+      'timer',
       () => banTwitchUser({ ...auth(), durationSeconds: seconds }),
       `${displayName} was timed out for ${label}.`
     )
@@ -210,12 +212,13 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       {
         text: 'Ban',
         style: 'destructive',
-        onPress: () => void run('ban', () => banTwitchUser(auth()), `${displayName} was banned.`),
+        onPress: () => void run('ban', 'ban', () => banTwitchUser(auth()), `${displayName} was banned.`),
       },
     ])
 
   const pardon = () =>
     void run(
+      'pardon',
       'pardon',
       async () => {
         try {
@@ -240,12 +243,13 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
   const copy = (value: string, what: string) => {
     void Clipboard.setStringAsync(value)
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-    setStatus({ tone: 'info', text: `Copied ${what}.` })
+    showSnackbar({ message: `Copied ${what}`, icon: 'copy' })
   }
 
   const setBlocked = (blocked: boolean) =>
     void run(
       blocked ? 'block' : 'unblock',
+      blocked ? 'blockUser' : 'unblockUser',
       () => blockedUsers.setBlocked(account!, { id: userId!, login }, blocked),
       blocked ? `${displayName} is blocked.` : `${displayName} is unblocked.`,
       false
@@ -312,6 +316,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
               () =>
                 void run(
                   'mod',
+                  isModerator ? 'removeMod' : 'addMod',
                   () => setTwitchModerator({ ...auth(), moderator: !isModerator }),
                   isModerator ? `${displayName} is no longer a moderator.` : `${displayName} is now a moderator.`
                 ),
@@ -328,6 +333,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
               () =>
                 void run(
                   'vip',
+                  'vip',
                   () => setTwitchVip({ ...auth(), vip: !isVip }),
                   isVip ? `${displayName} is no longer a VIP.` : `${displayName} is now a VIP.`
                 ),
@@ -343,14 +349,13 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     requestUserSearch(channelLogin, login)
   }
 
-  const banner = page === 'main' ? <UserCardBanner url={card.bannerUrl} /> : null
+  const banner = <UserCardBanner url={card.bannerUrl} />
 
   // Moderation sits in the footer tray, apart from the profile info.
   const hasTray = access.canBan || access.needsReauth
   const tray =
-    page === 'main' && hasTray ? (
+    hasTray ? (
       <>
-        {status ? <StatusNote status={status} /> : null}
         {access.canBan ? (
           <>
             <CardButton
@@ -358,7 +363,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
               icon="timer"
               trailing="chevronRight"
               pending={pending === 'timeout'}
-              onPress={() => setPage('timeout')}
+              onPress={() => setTimeoutOpen(true)}
             />
             <View style={styles.pair}>
               <CardButton
@@ -397,49 +402,51 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       expandable
       background={banner}
       footer={tray}>
-      {page === 'main' ? (
-        <SheetScrollable>
-          <ScrollView style={styles.mainScroll} contentContainerStyle={styles.main} bounces={false}>
-            <UserCardHeader
-              displayName={displayName}
-              avatarUrl={profile?.profileImageUrl}
-              onSearch={searchMessages}
-              onMore={setMenuAnchor}
-            />
-
-            {card.profileError && !profile ? (
-              <View style={styles.errorBlock}>
-                <StatusNote status={{ tone: 'error', text: card.profileError }} />
-                <CardButton label="Try again" icon="refresh" onPress={card.reload} />
-              </View>
-            ) : (
-              <>
-                {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
-                <InfoPair
-                  first={<InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} />}
-                  second={<InfoTile label="Subscription" value={subscriptionLabel(card)} />}
-                />
-              </>
-            )}
-
-            {status && !hasTray ? <StatusNote status={status} /> : null}
-          </ScrollView>
-        </SheetScrollable>
-      ) : null}
-
-      {page === 'timeout' ? (
-        <View>
-          <PageHeader title={`Timeout ${displayName}`} onBack={() => setPage('main')} />
-          <SheetMenu
-            items={TIMEOUT_PRESETS.map((preset) => ({
-              key: preset.short,
-              label: preset.label,
-              icon: 'timer',
-              onPress: () => timeout(preset.seconds, preset.label),
-            }))}
+      <SheetScrollable>
+        <ScrollView style={styles.mainScroll} contentContainerStyle={styles.main} bounces={false}>
+          <UserCardHeader
+            displayName={displayName}
+            avatarUrl={profile?.profileImageUrl}
+            onSearch={searchMessages}
+            onMore={setMenuAnchor}
           />
+
+          {card.profileError && !profile ? (
+            <View style={styles.errorBlock}>
+              <StatusNote status={{ tone: 'error', text: card.profileError }} />
+              <CardButton label="Try again" icon="refresh" onPress={card.reload} />
+            </View>
+          ) : (
+            <>
+              {profile?.description ? <InfoTile label="Bio" value={profile.description} /> : null}
+              <InfoPair
+                first={<InfoTile label="Created" value={profile ? (createdAt ?? 'Unknown') : null} />}
+                second={<InfoTile label="Subscription" value={subscriptionLabel(card)} />}
+              />
+            </>
+          )}
+        </ScrollView>
+      </SheetScrollable>
+
+      {/* Its own sheet, stacked over the card; inside it for the same reason as the menu. */}
+      <Sheet visible={timeoutOpen} onClose={() => setTimeoutOpen(false)}>
+        <View style={styles.timeoutHeader}>
+          <Text style={[styles.timeoutTitle, { color: colors.text }]} numberOfLines={1}>
+            Timeout {displayName}
+          </Text>
+          <Text style={[styles.timeoutSubtitle, { color: colors.textSecondary }]}>
+            They can&apos;t chat in #{channelLogin} until it ends.
+          </Text>
         </View>
-      ) : null}
+        <SheetMenu
+          items={TIMEOUT_PRESETS.map((preset) => ({
+            key: preset.short,
+            label: preset.label,
+            icon: 'timer',
+            onPress: () => timeout(preset.seconds, preset.label),
+          }))}
+        />
+      </Sheet>
 
       {/* Rendered inside the sheet so it stacks on top of it (iOS can't show sibling modals). */}
       {menuAnchor ? <UserCardMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} /> : null}
@@ -773,6 +780,19 @@ const styles = StyleSheet.create({
   },
   half: {
     flex: 1,
+  },
+  timeoutHeader: {
+    paddingHorizontal: Spacing.four - 4,
+    paddingBottom: Spacing.three - 4,
+    gap: 2,
+  },
+  timeoutTitle: {
+    fontSize: 17,
+    fontFamily: Fonts.bold,
+  },
+  timeoutSubtitle: {
+    fontSize: 13,
+    fontFamily: Fonts.regular,
   },
   errorBlock: {
     gap: Spacing.three - 4,
