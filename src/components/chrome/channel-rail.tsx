@@ -33,6 +33,7 @@ import { usePerformance } from '@/context/performance-context'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useCountBounce } from '@/hooks/use-count-bounce'
 import { useTheme } from '@/hooks/use-theme'
+import { useUnreadPingsByChannel } from '@/lib/notifications/notification-center'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
 // The pill sits half off-screen, so 8 wide shows as a 4px bar / half dot.
@@ -291,6 +292,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const { config, channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
   const { highlights } = config
   const meta = useChatMeta()
+  const unreadPings = useUnreadPingsByChannel()
   const slots = useSharedValue<Slots>(slotsFor(channels))
   const dragLogin = useSharedValue<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -343,7 +345,7 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
                   count={channels.length}
                   active={channel.login === activeChannelLogin}
                   unread={Boolean(activity?.unread) && (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)}
-                  mentions={activity?.mentions ?? 0}
+                  mentions={unreadPings[channel.login] ?? 0}
                   live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
                   slots={slots}
                   dragLogin={dragLogin}

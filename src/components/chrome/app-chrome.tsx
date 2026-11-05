@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type PropsWithChildren,
 } from 'react'
 import { BackHandler, Platform, Pressable, StyleSheet, View } from 'react-native'
@@ -36,11 +35,12 @@ import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { requestChatMessageJump } from '@/lib/chat/message-jump'
-import { useNotificationUnreadCount } from '@/lib/notifications/notification-center'
+import { useHasUnreadPings, useNotificationUnreadCount } from '@/lib/notifications/notification-center'
 import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 import type { ChatSearchResult } from '@/lib/search/chat-search'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
+import { showSnackbar } from '@/lib/ui/snackbar'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
 
@@ -109,20 +109,13 @@ function useRefreshChannelProfiles() {
   }, [account, attempt, channels, updateChannel])
 }
 
-/** Whether someone pinged the user in a channel they aren't looking at. */
-function hasPingsSnapshot() {
-  const { activity } = chatStore.getMeta()
-  for (const login in activity) if (activity[login]!.mentions > 0) return true
-  return false
-}
-
 export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
   const { channels, activeChannelLogin, setActiveChannel, config } = usePeepochat()
   const activeLive = useLiveStream(activeChannelLogin)
   const showLive = config.highlights.liveIndicatorsEnabled && activeLive !== null
   useRefreshChannelProfiles()
-  const hasPings = useSyncExternalStore(chatStore.subscribeMeta, hasPingsSnapshot)
+  const hasPings = useHasUnreadPings()
   const notificationCount = useNotificationUnreadCount()
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -274,6 +267,19 @@ export function AppChrome({ children }: PropsWithChildren) {
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
+  // A ping from the notification center: its channel, scrolled to the message
+  // if chat still has it.
+  const openPing = useCallback(
+    (login: string, messageId: string) => {
+      if (!channels.some((channel) => channel.login === login)) return
+      const found = chatStore.getRows(login).some((row) => row.id === messageId)
+      openChannel(login)
+      if (found) requestChatMessageJump(login, messageId)
+      else showSnackbar({ message: 'This message is no longer available.' })
+    },
+    [channels, openChannel]
+  )
+
   const jumpToResult = useCallback(
     (result: ChatSearchResult) => {
       openChannel(result.channel)
@@ -361,7 +367,9 @@ export function AppChrome({ children }: PropsWithChildren) {
 
       <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
 
-      <NotificationCenterScreen visible={notificationsOpen} onClose={closeNotifications} onNavigate={openChannel} />
+      <NotificationCenterScreen visible={notificationsOpen} onClose={closeNotifications} onNavigate={openChannel}
+        onOpenPing={openPing}
+      />
 
       <SearchScreen visible={searchOpen} request={searchRequest} onClose={closeSearch} onJump={jumpToResult} />
 

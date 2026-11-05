@@ -232,6 +232,7 @@ type RowHandlers = {
   selecting: boolean
   peek?: boolean
   onNavigate: (login: string) => void
+  onOpenPing: (login: string, messageId: string) => void
   onToggleSelect: (id: string) => void
   onStartSelect: (id: string) => void
 }
@@ -244,7 +245,7 @@ const PingRow = memo(function PingRow({
   selected,
   selecting,
   peek,
-  onNavigate,
+  onOpenPing,
   onToggleSelect,
   onStartSelect,
 }: RowHandlers & {
@@ -257,7 +258,7 @@ const PingRow = memo(function PingRow({
   const colors = useTheme()
   const unread = notification.readAt === null
   const parts = splitPingMatch(notification.text, notification.ruleId, notification.matchPattern)
-  const { id, channelLogin } = notification
+  const { id, channelLogin, messageId } = notification
   return (
     <SwipeableNotificationRow
       unread={unread}
@@ -265,7 +266,11 @@ const PingRow = memo(function PingRow({
       selected={selected}
       peek={peek}
       avatar={<ChannelAvatar login={notification.userName} uri={avatarUri} size={AVATAR_SIZE} />}
-      onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
+      onPress={() => {
+        if (selecting) return onToggleSelect(id)
+        notificationCenter.markRead('pings', id)
+        onOpenPing(channelLogin, messageId)
+      }}
       onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
       onToggleRead={() => (unread ? notificationCenter.markRead('pings', id) : notificationCenter.markUnread('pings', id))}
       onRemove={() => removeWithUndo('pings', [id])}>
@@ -357,10 +362,13 @@ export function NotificationCenterScreen({
   visible,
   onClose,
   onNavigate,
+  onOpenPing,
 }: {
   visible: boolean
   onClose: () => void
   onNavigate: (login: string) => void
+  /** Opens a ping's channel, scrolled to the message. */
+  onOpenPing: (login: string, messageId: string) => void
 }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
@@ -467,6 +475,7 @@ export function NotificationCenterScreen({
         channels={channels}
         onSelectionChange={setSelection}
         onNavigate={onNavigate}
+        onOpenPing={onOpenPing}
       />
     </Animated.View>
   )
@@ -481,6 +490,7 @@ function NotificationBody({
   channels,
   onSelectionChange,
   onNavigate,
+  onOpenPing,
 }: {
   center: ReturnType<typeof useNotificationCenter>
   tab: Tab
@@ -490,6 +500,7 @@ function NotificationBody({
   channels: ReturnType<typeof usePeepochat>['channels']
   onSelectionChange: (next: ReadonlySet<string> | null) => void
   onNavigate: (login: string) => void
+  onOpenPing: (login: string, messageId: string) => void
 }) {
   const now = useNow(30_000)
   const { pingNotifications, liveNotifications } = center
@@ -532,7 +543,7 @@ function NotificationBody({
 
   const peekId = useSwipePeek(items[0]?.id)
 
-  const handlers = { selecting, onNavigate, onToggleSelect, onStartSelect }
+  const handlers = { selecting, onNavigate, onOpenPing, onToggleSelect, onStartSelect }
   const extraData = `${now}:${avatarsVersion}:${channelMeta.size}:${selecting}:${selected ? [...selected].join(',') : ''}:${peekId}`
   const listPadding = { paddingBottom: bottomInset + FLOATING_CLEARANCE }
 

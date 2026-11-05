@@ -48,6 +48,8 @@ export type NotificationCenterSnapshot = {
   liveNotifications: LiveNotification[]
   pingCount: number
   liveCount: number
+  /** Unread pings per channel: the ping badges in the channel rail. */
+  unreadPingsByChannel: Readonly<Record<string, number>>
   /** What the bell shows. */
   totalCount: number
 }
@@ -69,11 +71,16 @@ function countUnread(items: Readable[]) {
 function buildSnapshot(): NotificationCenterSnapshot {
   const pingCount = countUnread(state.pings)
   const liveCount = countUnread(state.live)
+  const unreadPingsByChannel: Record<string, number> = {}
+  for (const ping of state.pings) {
+    if (ping.readAt === null) unreadPingsByChannel[ping.channelLogin] = (unreadPingsByChannel[ping.channelLogin] ?? 0) + 1
+  }
   return {
     pingNotifications: state.pings,
     liveNotifications: state.live,
     pingCount,
     liveCount,
+    unreadPingsByChannel,
     totalCount: pingCount + liveCount,
   }
 }
@@ -350,6 +357,8 @@ function subscribe(listener: () => void) {
 
 const getSnapshot = () => snapshot
 const getTotal = () => snapshot.totalCount
+const getUnreadPingsByChannel = () => snapshot.unreadPingsByChannel
+const getHasUnreadPings = () => snapshot.pingCount > 0
 
 export function useNotificationCenter(): NotificationCenterSnapshot {
   return useSyncExternalStore(subscribe, getSnapshot)
@@ -357,6 +366,15 @@ export function useNotificationCenter(): NotificationCenterSnapshot {
 
 export function useNotificationUnreadCount(): number {
   return useSyncExternalStore(subscribe, getTotal)
+}
+
+/** Unread pings per channel login. Pings in a channel the user is looking at arrive already read. */
+export function useUnreadPingsByChannel(): Readonly<Record<string, number>> {
+  return useSyncExternalStore(subscribe, getUnreadPingsByChannel)
+}
+
+export function useHasUnreadPings(): boolean {
+  return useSyncExternalStore(subscribe, getHasUnreadPings)
 }
 
 export function formatLiveNotificationText(gameName: string, title: string) {
