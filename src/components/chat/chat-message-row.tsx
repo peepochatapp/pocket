@@ -1,5 +1,5 @@
 import { Image } from 'expo-image'
-import { memo, useEffect, useState, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Linking, Pressable, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native'
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated'
 
@@ -12,6 +12,7 @@ import {
 } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
 import { Icon, type IconName } from '@/components/ui/icon'
+import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
 import type { ChatAutomodRow, ChatMessageRow, ChatNoticeRow, ChatRow, SourceChannel } from '@/lib/chat/chat-store'
 import type { MessageToken } from '@/lib/chat/message-tokens'
@@ -39,7 +40,11 @@ export type ChatPressHandlers = {
 type RowProps = ChatPressHandlers & {
   row: ChatRow
   colors: ThemeColors
-  onLongPress?: (row: ChatMessageRow) => void
+  /**
+   * `anchor` is the row's window position, when it could be measured, and
+   * `touchX` is where the press landed across the screen.
+   */
+  onLongPress?: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
   /** Opens the approve/deny sheet. Omit when the user can't act on held messages. */
   onAutomodPress?: (row: ChatAutomodRow) => void
 }
@@ -895,18 +900,37 @@ export const ChatRowView = memo(function ChatRowView({
   /** Flashes the row after a jump from search. */
   jumpHighlighted?: boolean
   /**
-   * The row was long-pressed: true while its actions sheet is open, false
+   * The row was long-pressed: true while its actions menu is open, false
    * once it's closing (the tint fades out), undefined for every other row.
    */
   selected?: boolean
 }) {
+  const rowRef = useRef<View>(null)
+  const touchX = useRef<number | undefined>(undefined)
+  // Measure the whole row, so the actions menu can lift it from where it sits.
+  const handleLongPress = useMemo(
+    () =>
+      onLongPress
+        ? (pressed: ChatMessageRow) => {
+            const view = rowRef.current
+            const pressX = touchX.current
+            if (!view) return onLongPress(pressed, undefined, pressX)
+            view.measureInWindow((x, y, width, height) => onLongPress(pressed, { x, y, width, height }, pressX))
+          }
+        : undefined,
+    [onLongPress]
+  )
   // Same tree with or without the flash, so the row isn't remounted.
   return (
-    <View>
+    <View
+      ref={rowRef}
+      collapsable={false}
+      // Watched without claiming the touch, so the menu can open on the side it was pressed.
+      onTouchStart={onLongPress ? (event) => (touchX.current = event.nativeEvent.pageX) : undefined}>
       <RowBody
         row={row}
         colors={colors}
-        onLongPress={onLongPress}
+        onLongPress={handleLongPress}
         onAutomodPress={onAutomodPress}
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
@@ -987,7 +1011,7 @@ function JumpFlash({ colors }: { colors: ThemeColors }) {
 const TINT_IN = { duration: 120, easing: Easing.out(Easing.quad) }
 const TINT_OUT = { duration: 220, easing: Easing.in(Easing.quad) }
 
-/** Marks the message an actions sheet is open for, so it's clear which one was picked. */
+/** Marks the message an actions menu is open for, so it's clear which one was picked. */
 function SelectionTint({ active, colors }: { active: boolean; colors: ThemeColors }) {
   const opacity = useSharedValue(0)
   useEffect(() => {

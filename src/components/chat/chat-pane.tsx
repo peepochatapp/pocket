@@ -29,9 +29,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { ChatRowView, JUMP_HIGHLIGHT_MS, type ChatPressHandlers } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
-import { MessageActionsSheet } from '@/components/chat/message-actions-sheet'
+import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/message-actions-menu'
 import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
+import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
@@ -77,7 +78,7 @@ function rowType(row: ChatRow) {
   return row.kind
 }
 
-/** The long-pressed message, and whether its actions sheet is still open. */
+/** The long-pressed message, and whether its actions menu is still open. */
 type Selection = { id: string | null; active: boolean }
 
 function ChatMessages({
@@ -93,7 +94,7 @@ function ChatMessages({
   channelLogin: string
   colors: ThemeColors
   selection: Selection
-  onLongPress: (row: ChatMessageRow) => void
+  onLongPress: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
   const allRows = useChatRows(channelLogin)
@@ -460,8 +461,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const composerRef = useRef<ChatComposerHandle>(null)
   const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
-  const [selected, setSelected] = useState<ChatMessageRow | null>(null)
-  // Stays on the last long-pressed message so its tint can fade out after the sheet closes.
+  const [selected, setSelected] = useState<MessageMenuTarget | null>(null)
+  // Stays on the last long-pressed message so its tint can fade out after the menu closes.
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selection = useMemo<Selection>(() => ({ id: selectedId, active: selected !== null }), [selectedId, selected])
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -495,9 +496,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 
-  const handleLongPress = useCallback((row: ChatMessageRow) => {
-    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
-    setSelected(row)
+  const handleLongPress = useCallback((row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+    setSelected({ row, anchor: anchor ?? null, touchX: touchX ?? null })
     setSelectedId(row.id)
   }, [])
 
@@ -583,8 +584,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         overlayRef={overlayRef}
       />
 
-      <MessageActionsSheet
-        row={selected}
+      <MessageActionsMenu
+        target={selected}
         channelLogin={channelLogin}
         canSend={canSend}
         onClose={() => setSelected(null)}
