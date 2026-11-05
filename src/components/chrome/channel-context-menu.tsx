@@ -16,6 +16,7 @@ import { usePeepochat } from '@/context/peepochat-context'
 import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
+import { useUnreadPingsByChannel } from '@/lib/notifications/notification-center'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
 export type { MenuAnchor }
@@ -40,10 +41,11 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const removeChannel = useRemoveChannel()
   const unreadByDefault = config.highlights.unreadIndicatorsEnabled
   const liveByDefault = config.highlights.livePushNotificationsEnabled
-  const hasUnread = useSyncExternalStore(chatStore.subscribeMeta, () => {
-    const activity = channel ? chatStore.getMeta().activity[channel.login] : undefined
-    return Boolean(activity?.unread || activity?.mentions)
-  })
+  const unreadPings = useUnreadPingsByChannel()
+  const hasUnread =
+    useSyncExternalStore(chatStore.subscribeMeta, () =>
+      Boolean(channel && chatStore.getMeta().activity[channel.login]?.unread)
+    ) || Boolean(channel && unreadPings[channel.login])
   const [menuHeight, setMenuHeight] = useState(0)
 
   if (!channel || !anchor) return null

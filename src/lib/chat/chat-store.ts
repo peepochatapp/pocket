@@ -168,9 +168,9 @@ export type ChannelChatter = {
   isVip: boolean
 }
 
+/** Ping badges come from unread pings in the notification center, not from here. */
 export type ChannelActivity = {
   unread: boolean
-  mentions: number
 }
 
 export type ChatMeta = {
@@ -797,16 +797,16 @@ class ChatStore {
     return this.foreground ? this.activeChannel : ''
   }
 
-  /** Clears the channel's unread dot and mention count, and tells notifications it was seen. */
+  /** Clears the channel's unread dot, and tells notifications it was seen (which clears its pings). */
   markRead(login: string) {
     const normalized = normalizeChannelLogin(login)
     if (!normalized) return
     chatEvents.emit('read', { channel: normalized })
-    if (this.meta.activity[normalized]?.unread || this.meta.activity[normalized]?.mentions) {
+    if (this.meta.activity[normalized]?.unread) {
       this.updateMeta({
         activity: {
           ...this.meta.activity,
-          [normalized]: { unread: false, mentions: 0 },
+          [normalized]: { unread: false },
         },
       })
     }
@@ -1635,23 +1635,14 @@ class ChatStore {
   /** Messages that arrived while we were disconnected: unread dots and mention events. */
   private noteGap(room: Room, rows: ChatRow[], after: number) {
     let unread = false
-    let mentions = 0
     for (const row of rows) {
       if (row.kind !== 'chat' || rowTime(row) <= after || this.isOwnMessage(row.message)) continue
       if (this.isHiddenUser(row.message)) continue
       unread = true
-      if (!row.mentionsSelf) continue
-      mentions += 1
-      this.emitMention(room.login, row.message, 'gap')
+      if (row.mentionsSelf) this.emitMention(room.login, row.message, 'gap')
     }
-    if (!unread || room.login === this.activeChannel) return
-    const current = this.meta.activity[room.login]
-    this.updateMeta({
-      activity: {
-        ...this.meta.activity,
-        [room.login]: { unread: true, mentions: (current?.mentions ?? 0) + mentions },
-      },
-    })
+    if (!unread || room.login === this.activeChannel || this.meta.activity[room.login]?.unread) return
+    this.updateMeta({ activity: { ...this.meta.activity, [room.login]: { unread: true } } })
   }
 
   /**
@@ -1904,12 +1895,10 @@ class ChatStore {
 
     // Only other people's live messages make a channel unread.
     if (!historical && !own && login !== this.activeChannel && !this.isHiddenUser(message)) {
-      const current = this.meta.activity[login]
-      const mentions = (current?.mentions ?? 0) + (row.mentionsSelf ? 1 : 0)
-      if (!current?.unread || mentions !== current.mentions) {
+      if (!this.meta.activity[login]?.unread) {
         this.meta = {
           ...this.meta,
-          activity: { ...this.meta.activity, [login]: { unread: true, mentions } },
+          activity: { ...this.meta.activity, [login]: { unread: true } },
         }
         this.metaDirty = true
       }
