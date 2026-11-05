@@ -125,6 +125,8 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
           <Image
             source={previewUrl}
             placeholder={shown.url}
+            // Stretch the small chat emote to full size while the large one loads.
+            placeholderContentFit="contain"
             style={{ width: previewWidth, height: previewHeight }}
             contentFit="contain"
             cachePolicy="memory-disk"
