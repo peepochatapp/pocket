@@ -1,11 +1,5 @@
 import { getJson } from '@/lib/net/http'
 
-/**
- * Cheermotes ("Cheer100", "Kappa500"...) from Helix, ported from Peepochat.
- * A word in a message with bits is a cheer when it's a known prefix followed
- * by an amount; the amount picks the tier, which sets the image and color.
- */
-
 export type CheermoteTier = {
   minBits: number
   id: string
@@ -15,7 +9,6 @@ export type CheermoteTier = {
 
 export type CheermoteSet = {
   prefix: string
-  /** Highest tier first. */
   tiers: CheermoteTier[]
 }
 
@@ -26,7 +19,6 @@ export type CheermoteMatch = {
   url: string
 }
 
-/** Longest prefix first, so "CheerWhal" wins over "Cheer". */
 export type CheermoteCatalog = CheermoteSet[]
 
 type HelixImages = Record<string, string> | undefined
@@ -45,7 +37,6 @@ const AMOUNT_PATTERN = /^[1-9][0-9]*$/
 
 function pickImage(images: HelixImages) {
   if (!images) return ''
-  // 2x reads crisply at Pocket's emote size; fall back to whatever exists.
   return images['2'] ?? images['1.5'] ?? images['1'] ?? Object.values(images)[0] ?? ''
 }
 
@@ -68,7 +59,6 @@ function buildCatalog(data: HelixCheermote[]): CheermoteCatalog {
 
 const CDN = 'https://d3aqoihi2n8ty8.cloudfront.net/actions/cheer/dark/animated'
 
-/** The plain "Cheer" set, used until Helix answers or when signed out. */
 export const DEFAULT_CHEERMOTES: CheermoteCatalog = [
   {
     prefix: 'Cheer',
@@ -97,7 +87,8 @@ export function matchCheermote(catalog: CheermoteCatalog, word: string): Cheermo
     const amountText = word.slice(length)
     if (!AMOUNT_PATTERN.test(amountText)) continue
     const amount = Number(amountText)
-    const tier = set.tiers.find((candidate) => amount >= candidate.minBits) ?? set.tiers[set.tiers.length - 1]
+    const tier =
+      set.tiers.find((candidate) => amount >= candidate.minBits) ?? set.tiers[set.tiers.length - 1]
     if (!tier) continue
     return { prefix: set.prefix, amount, color: tier.color, url: tier.url }
   }
@@ -106,17 +97,16 @@ export function matchCheermote(catalog: CheermoteCatalog, word: string): Cheermo
 
 const cache = new Map<string, Promise<CheermoteCatalog>>()
 
-/** Global cheermotes plus the channel's own. Cached per channel for the session. */
 export function fetchCheermotes(
   broadcasterId: string,
   accessToken: string,
-  clientId: string
+  clientId: string,
 ): Promise<CheermoteCatalog> {
   let pending = cache.get(broadcasterId)
   if (!pending) {
     pending = getJson<{ data?: HelixCheermote[] }>(
       `https://api.twitch.tv/helix/bits/cheermotes?broadcaster_id=${encodeURIComponent(broadcasterId)}`,
-      { Authorization: `Bearer ${accessToken}`, 'Client-Id': clientId }
+      { Authorization: `Bearer ${accessToken}`, 'Client-Id': clientId },
     )
       .then((payload) => {
         const catalog = buildCatalog(payload.data ?? [])

@@ -12,7 +12,12 @@ import {
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
-import { backupFileName, createBackup, parseBackup, type ParsedBackup } from '@/lib/peepochat/backup'
+import {
+  backupFileName,
+  createBackup,
+  parseBackup,
+  type ParsedBackup,
+} from '@/lib/peepochat/backup'
 import { showSnackbar, showUndoSnackbar } from '@/lib/ui/snackbar'
 
 const INCLUDED = [
@@ -45,20 +50,25 @@ function describeBackup(backup: ParsedBackup) {
   const { summary } = backup
   const lines: string[] = []
   const from = summary.source === 'pocket' ? 'Peepochat Pocket' : 'Peepochat'
-  lines.push(summary.appVersion ? `From ${from} v${summary.appVersion.replace(/ \(Pocket\)$/, '')}` : `From ${from}`)
+  lines.push(
+    summary.appVersion
+      ? `From ${from} v${summary.appVersion.replace(/ \(Pocket\)$/, '')}`
+      : `From ${from}`,
+  )
   if (summary.exportedAt) lines.push(`Saved ${new Date(summary.exportedAt).toLocaleString()}`)
   if (summary.accountLogin) lines.push(`Account: @${summary.accountLogin}`)
   lines.push(
     `${summary.channelCount} channel${summary.channelCount === 1 ? '' : 's'}, ` +
       `${summary.pingRuleCount} custom ping${summary.pingRuleCount === 1 ? '' : 's'}, ` +
-      `${summary.nicknameCount} nickname${summary.nicknameCount === 1 ? '' : 's'}`
+      `${summary.nicknameCount} nickname${summary.nicknameCount === 1 ? '' : 's'}`,
   )
   return lines.join('\n')
 }
 
 export function DataPage() {
   const colors = useTheme()
-  const { config, account, restoreBackup, resetSettings, restoreSettings, deleteAllData } = usePeepochat()
+  const { config, account, restoreBackup, resetSettings, restoreSettings, deleteAllData } =
+    usePeepochat()
   const [busy, setBusy] = useState<Busy>(null)
 
   const run = async (kind: Exclude<Busy, null>, task: () => Promise<void>) => {
@@ -85,7 +95,8 @@ export function DataPage() {
 
   const share = () =>
     run('share', async () => {
-      if (!(await Sharing.isAvailableAsync())) throw new Error("Sharing isn't available on this device.")
+      if (!(await Sharing.isAvailableAsync()))
+        throw new Error("Sharing isn't available on this device.")
       const file = new File(Paths.cache, backupFileName())
       if (file.exists) file.delete()
       file.create()
@@ -98,7 +109,9 @@ export function DataPage() {
 
   const restore = () =>
     run('restore', async () => {
-      const picked = await File.pickFileAsync({ mimeTypes: ['application/json', 'text/plain', '*/*'] })
+      const picked = await File.pickFileAsync({
+        mimeTypes: ['application/json', 'text/plain', '*/*'],
+      })
       if (picked.canceled) return
       const backup = parseBackup(await picked.result.text())
       const differentAccount =
@@ -118,23 +131,27 @@ export function DataPage() {
               showSnackbar({ message: 'Backup restored', icon: 'restore' })
             },
           },
-        ]
+        ],
       )
     })
 
   const confirmReset = () =>
-    Alert.alert('Reset all settings?', 'Every setting goes back to its default. Your channels and sign-in stay.', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Reset',
-        style: 'destructive',
-        onPress: () => {
-          const before = config
-          resetSettings()
-          showUndoSnackbar('Settings reset to defaults', () => restoreSettings(before), 'reset')
+    Alert.alert(
+      'Reset all settings?',
+      'Every setting goes back to its default. Your channels and sign-in stay.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: () => {
+            const before = config
+            resetSettings()
+            showUndoSnackbar('Settings reset to defaults', () => restoreSettings(before), 'reset')
+          },
         },
-      },
-    ])
+      ],
+    )
 
   const confirmDelete = () =>
     Alert.alert(
@@ -143,7 +160,7 @@ export function DataPage() {
       [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Delete', style: 'destructive', onPress: () => void deleteAllData() },
-      ]
+      ],
     )
 
   const spinner = <ActivityIndicator color={colors.textSecondary} />
@@ -155,7 +172,9 @@ export function DataPage() {
           {INCLUDED.map((item) => (
             <View key={item.title} style={styles.item}>
               <Text style={[styles.itemTitle, { color: colors.text }]}>{item.title}</Text>
-              <Text style={[styles.itemDescription, { color: colors.textSecondary }]}>{item.description}</Text>
+              <Text style={[styles.itemDescription, { color: colors.textSecondary }]}>
+                {item.description}
+              </Text>
             </View>
           ))}
         </SettingsGroup>
@@ -163,7 +182,8 @@ export function DataPage() {
 
       <SettingsSection
         title="Backup & restore"
-        description="Save a snapshot, or replace your current setup with one from Pocket or Peepochat.">
+        description="Save a snapshot, or replace your current setup with one from Pocket or Peepochat."
+      >
         <SettingsGroup>
           {Platform.OS === 'android' ? (
             <SettingsButtonRow

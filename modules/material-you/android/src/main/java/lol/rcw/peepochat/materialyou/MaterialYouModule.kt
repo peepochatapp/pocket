@@ -8,10 +8,6 @@ class MaterialYouModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("MaterialYou")
 
-    /**
-     * The system's dynamic tonal palettes (Android 12+), keyed by palette then shade,
-     * as #RRGGBB. Shades run 0 (white) to 1000 (black). Null on older versions.
-     */
     Function("getPalette") {
       if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return@Function null
       val context = appContext.reactContext ?: return@Function null

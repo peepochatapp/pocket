@@ -1,7 +1,11 @@
 import { Image } from 'expo-image'
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native'
 
-import { SettingsGroup, SettingsPage, SettingsSection } from '@/components/settings/settings-primitives'
+import {
+  SettingsGroup,
+  SettingsPage,
+  SettingsSection,
+} from '@/components/settings/settings-primitives'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
@@ -17,9 +21,12 @@ const LINKS = {
   peepochat: 'https://chat.rcw.lol',
 }
 
-// Same list as Peepochat's About tab.
 const CREDITS = [
-  { name: 'Twitch', description: "The very platform you're chatting on.", href: 'https://www.twitch.tv' },
+  {
+    name: 'Twitch',
+    description: "The very platform you're chatting on.",
+    href: 'https://www.twitch.tv',
+  },
   { name: 'BetterTTV', href: 'https://betterttv.com' },
   { name: 'FrankerFaceZ', href: 'https://www.frankerfacez.com' },
   { name: '7TV', href: 'https://7tv.app' },
@@ -28,25 +35,40 @@ const CREDITS = [
     description: 'Provides chat history when you join a channel.',
     href: 'https://recent-messages.robotty.de/',
   },
-  { name: 'api.ivr.fi', description: 'Provides some extra info in user cards.', href: 'https://api.ivr.fi/v2/docs' },
+  {
+    name: 'api.ivr.fi',
+    description: 'Provides some extra info in user cards.',
+    href: 'https://api.ivr.fi/v2/docs',
+  },
 ]
 
 function open(url: string) {
   void Linking.openURL(url).catch(() => {})
 }
 
-function LinkRow({ title, description, href }: { title: string; description?: string; href: string }) {
+function LinkRow({
+  title,
+  description,
+  href,
+}: {
+  title: string
+  description?: string
+  href: string
+}) {
   const colors = useTheme()
   return (
     <Pressable
       onPress={() => open(href)}
       accessibilityRole="link"
       android_ripple={{ color: colors.backgroundSelected }}
-      style={styles.linkRow}>
+      style={styles.linkRow}
+    >
       <View style={styles.linkText}>
         <Text style={[styles.linkTitle, { color: colors.text }]}>{title}</Text>
         {description ? (
-          <Text style={[styles.linkDescription, { color: colors.textSecondary }]}>{description}</Text>
+          <Text style={[styles.linkDescription, { color: colors.textSecondary }]}>
+            {description}
+          </Text>
         ) : null}
       </View>
       <Icon name="open" size={16} color={colors.textSecondary} />
@@ -63,15 +85,20 @@ export function AboutPage() {
         <Text style={[styles.appName, { color: colors.text }]}>Peepochat Pocket</Text>
         <Text style={[styles.version, { color: colors.textSecondary }]}>v{pocketVersion()}</Text>
         <Pressable onPress={() => open(LINKS.peepochat)} accessibilityRole="link" hitSlop={8}>
-          <Text style={[styles.heroLink, { color: colors.chatLink }]}>Mobile companion to Peepochat</Text>
+          <Text style={[styles.heroLink, { color: colors.chatLink }]}>
+            Mobile companion to Peepochat
+          </Text>
         </Pressable>
       </View>
 
       <SettingsSection title="Developed by">
-        <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+        <View
+          style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}
+        >
           <Text style={[styles.cardTitle, { color: colors.text }]}>rcwOwO</Text>
           <Text style={[styles.cardBody, { color: colors.textSecondary }]}>
-            Peepochat is built by myself, rcwOwO. I love to build tools for both Twitch streamers and viewers.
+            Peepochat is built by myself, rcwOwO. I love to build tools for both Twitch streamers
+            and viewers.
           </Text>
           <View style={styles.cardLinks}>
             <Pressable onPress={() => open(LINKS.rcw)} accessibilityRole="link" hitSlop={8}>
@@ -91,13 +118,14 @@ export function AboutPage() {
             styles.patreon,
             { backgroundColor: colors.card, borderColor: colors.cardBorder },
             pressed && { backgroundColor: colors.backgroundElement },
-          ]}>
+          ]}
+        >
           <Image source={OWO_SUPPORTER_BADGE} style={styles.badge} contentFit="contain" />
           <View style={styles.patreonText}>
             <Text style={[styles.cardTitle, { color: colors.text }]}>Become an OwO+ member!</Text>
             <Text style={[styles.cardBody, { color: colors.textSecondary }]}>
-              Help keep the project free for everyone and earn an exclusive badge next to your name for all
-              Peepochat users!
+              Help keep the project free for everyone and earn an exclusive badge next to your name
+              for all Peepochat users!
             </Text>
           </View>
           <Icon name="open" size={16} color={colors.textSecondary} />
@@ -106,10 +134,16 @@ export function AboutPage() {
 
       <SettingsSection
         title="Services we rely on"
-        description="Peepochat wouldn't work without these projects and services.">
+        description="Peepochat wouldn't work without these projects and services."
+      >
         <SettingsGroup>
           {CREDITS.map((credit) => (
-            <LinkRow key={credit.name} title={credit.name} description={credit.description} href={credit.href} />
+            <LinkRow
+              key={credit.name}
+              title={credit.name}
+              description={credit.description}
+              href={credit.href}
+            />
           ))}
         </SettingsGroup>
       </SettingsSection>

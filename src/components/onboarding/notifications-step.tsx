@@ -15,14 +15,15 @@ import { formatLiveNotificationText } from '@/lib/notifications/notification-cen
 
 const APP_ICON = require('@/../assets/images/icon.png')
 
-/** Drawn like an Android notification, with the same text the app posts. */
 function NotificationPreview({ title, body, when }: { title: string; body: string; when: string }) {
   const colors = useTheme()
   return (
     <View style={[styles.notification, { backgroundColor: colors.backgroundElement }]}>
       <View style={styles.appRow}>
         <Image source={APP_ICON} style={styles.appIcon} />
-        <Text style={[styles.appName, { color: colors.textSecondary }]}>Peepochat Pocket · {when}</Text>
+        <Text style={[styles.appName, { color: colors.textSecondary }]}>
+          Peepochat Pocket · {when}
+        </Text>
       </View>
       <Text style={[styles.notificationTitle, { color: colors.text }]} numberOfLines={1}>
         {title}
@@ -62,7 +63,12 @@ export function NotificationsStep({
           {blocked ? (
             <PrimaryButton label="Open notification settings" onPress={onOpenSettings} />
           ) : (
-            <PrimaryButton label="Turn on notifications" onPress={onEnable} busy={busy} disabled={access === null} />
+            <PrimaryButton
+              label="Turn on notifications"
+              onPress={onEnable}
+              busy={busy}
+              disabled={access === null}
+            />
           )}
           <SecondaryButton label="Not now" onPress={onSkip} disabled={busy} />
           <TrayNote>
@@ -71,7 +77,8 @@ export function NotificationsStep({
               : 'You can change this later in Settings → Notifications.'}
           </TrayNote>
         </>
-      }>
+      }
+    >
       <View style={styles.previews}>
         <NotificationPreview
           title="joemama pinged you in #dhinkha"

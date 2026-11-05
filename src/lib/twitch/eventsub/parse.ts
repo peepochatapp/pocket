@@ -18,11 +18,11 @@ export type EventSubMessageBody = {
 
 function cheermoteBits(cheermote: unknown): number {
   const raw = asRecord(cheermote)?.bits
-  const bits = typeof raw === 'number' ? raw : typeof raw === 'string' ? Number.parseInt(raw, 10) : 0
+  const bits =
+    typeof raw === 'number' ? raw : typeof raw === 'string' ? Number.parseInt(raw, 10) : 0
   return Number.isFinite(bits) && bits > 0 ? bits : 0
 }
 
-/** Text, Twitch emotes and bits from a v2 `fragments` array. */
 export function bodyFromFragments(fragments: unknown): EventSubMessageBody {
   if (!Array.isArray(fragments)) return { text: '', emotes: [], bits: null }
 
@@ -54,7 +54,6 @@ export function bodyFromFragments(fragments: unknown): EventSubMessageBody {
   return { text, emotes, bits: bits > 0 ? bits : null }
 }
 
-/** v1 events put the text in `message` and emotes (without positions) in `fragments.emotes`. */
 function emotesFromV1Fragments(text: string, fragments: unknown): TwitchEmote[] {
   const list = asRecord(fragments)?.emotes
   if (!Array.isArray(list) || !text) return []
@@ -69,12 +68,18 @@ function emotesFromV1Fragments(text: string, fragments: unknown): TwitchEmote[] 
     if (start < 0) continue
     const end = start + code.length - 1
     searchFrom = end + 1
-    emotes.push({ id: emoteId, code, provider: 'twitch', imageUrl: buildTwitchEmoteCdnUrl(emoteId), start, end })
+    emotes.push({
+      id: emoteId,
+      code,
+      provider: 'twitch',
+      imageUrl: buildTwitchEmoteCdnUrl(emoteId),
+      start,
+      end,
+    })
   }
   return emotes
 }
 
-/** Message text and emotes from an event, whichever version it is. */
 export function parseEventSubMessageBody(event: Record<string, unknown>): EventSubMessageBody {
   const message = event.message
   if (typeof message === 'string') {
@@ -101,7 +106,6 @@ export function badgesFromEventSub(value: unknown): TwitchBadge[] {
   return badges
 }
 
-/** The logins a channel.moderate event acts on, to replace IRC's anonymous notices. */
 export function extractModerateTargetNames(event: Record<string, unknown>): string[] {
   const action = asString(event.action).trim()
   const target = action ? asRecord(event[action]) : null
@@ -112,10 +116,9 @@ export function extractModerateTargetNames(event: Record<string, unknown>): stri
   return [...new Set(names)]
 }
 
-/** The user an event is about, from its user_id / user_login / user_name fields. */
 export function eventUser(
   event: Record<string, unknown>,
-  prefix = 'user'
+  prefix = 'user',
 ): { userId: string | null; userName: string; displayName: string } | null {
   const userId = asString(event[`${prefix}_id`]).trim() || null
   const login = asString(event[`${prefix}_login`]).trim().toLowerCase()

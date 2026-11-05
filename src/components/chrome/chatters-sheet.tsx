@@ -20,7 +20,6 @@ type ListRow =
 const HEADER_HEIGHT = 36
 const ROW_HEIGHT = 40
 
-// Same groups and order as Peepochat's chatters panel.
 const GROUPS: { id: string; label: string; matches: (chatter: ChannelChatter) => boolean }[] = [
   { id: 'broadcaster', label: 'Broadcaster', matches: (chatter) => chatter.isBroadcaster },
   { id: 'moderators', label: 'Moderators', matches: (chatter) => chatter.isModerator },
@@ -56,13 +55,17 @@ function buildRows(chatters: ChannelChatter[], query: string, sort: Sort): ListR
     const members = buckets[index]!
     if (members.length === 0) return
     members.sort((left, right) => compare(left, right, sort))
-    rows.push({ kind: 'header', key: `header:${group.id}`, label: group.label, count: members.length })
+    rows.push({
+      kind: 'header',
+      key: `header:${group.id}`,
+      label: group.label,
+      count: members.length,
+    })
     for (const { chatter } of members) rows.push({ kind: 'chatter', key: chatter.login, chatter })
   })
   return rows
 }
 
-/** Everyone seen talking in a channel this session, grouped by role. */
 export function ChattersSheet({ login, onClose }: { login: string | null; onClose: () => void }) {
   const colors = useTheme()
   const [shownLogin, setShownLogin] = useState(login)
@@ -70,32 +73,27 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
   const [sort, setSort] = useState<Sort>('alpha')
   const [card, setCard] = useState<UserCardTarget | null>(null)
 
-  // Keep the list on screen while the sheet animates out.
   if (login && login !== shownLogin) {
     setShownLogin(login)
     setQuery('')
     setCard(null)
   }
 
-  // Only listen to the store while the sheet is open; while it animates out,
-  // the last channel's cached list stays on screen.
   const subscribe = useCallback(
-    (listener: () => void) =>
-      login ? chatStore.subscribeChatters(login, listener) : () => {},
-    [login]
+    (listener: () => void) => (login ? chatStore.subscribeChatters(login, listener) : () => {}),
+    [login],
   )
   const getSnapshot = useCallback(
     () => (shownLogin ? chatStore.getChatters(shownLogin) : NO_CHATTERS),
-    [shownLogin]
+    [shownLogin],
   )
   const allChatters = useSyncExternalStore(subscribe, getSnapshot)
   const { blocked } = useChatDisplay()
   const chatters = useMemo(
     () => (blocked ? allChatters.filter((chatter) => !blocked(null, chatter.login)) : allChatters),
-    [allChatters, blocked]
+    [allChatters, blocked],
   )
 
-  // Typing stays responsive while big channels filter and sort.
   const listQuery = useDeferredValue(query)
   const rows = useMemo(() => buildRows(chatters, listQuery, sort), [chatters, listQuery, sort])
 
@@ -115,7 +113,7 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
       offset: layout[index] ?? 0,
       index,
     }),
-    [layout, rows]
+    [layout, rows],
   )
 
   const renderItem = useCallback(
@@ -136,16 +134,19 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
             })
           }
           accessibilityRole="button"
-          style={({ pressed }) => pressed && { backgroundColor: colors.backgroundElement }}>
+          style={({ pressed }) => pressed && { backgroundColor: colors.backgroundElement }}
+        >
           <Text style={[styles.chatter, { color: colors.text }]} numberOfLines={1}>
             {item.chatter.displayName}
           </Text>
         </Pressable>
       ),
-    [colors]
+    [colors],
   )
 
-  const empty = listQuery.trim() ? 'No chatters match that name.' : 'Chatters appear here as they talk.'
+  const empty = listQuery.trim()
+    ? 'No chatters match that name.'
+    : 'Chatters appear here as they talk.'
 
   return (
     <Sheet visible={login !== null} onClose={onClose} maxHeight="85%" fill>
@@ -159,7 +160,8 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
           style={[
             styles.search,
             { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          ]}>
+          ]}
+        >
           <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
             value={query}
@@ -182,7 +184,8 @@ export function ChattersSheet({ login, onClose }: { login: string | null; onClos
               backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
               borderColor: colors.chromeButtonBorder,
             },
-          ]}>
+          ]}
+        >
           <Icon name={sort === 'alpha' ? 'sortAlpha' : 'clock'} size={18} color={colors.text} />
         </Pressable>
       </View>

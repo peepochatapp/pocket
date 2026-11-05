@@ -9,11 +9,9 @@ export type SheetMenuItem = {
   label: string
   icon: IconName
   destructive?: boolean
-  /** Falls back to the menu's onSelect when omitted. */
   onPress?: () => void
 }
 
-/** A list of tappable rows for use inside a Sheet. */
 export function SheetMenu({
   items,
   onSelect,
@@ -35,7 +33,8 @@ export function SheetMenu({
             style={({ pressed }) => [
               styles.item,
               pressed && { backgroundColor: colors.backgroundElement },
-            ]}>
+            ]}
+          >
             <Icon name={item.icon} size={20} color={color} />
             <Text style={[styles.label, { color }]}>{item.label}</Text>
           </Pressable>

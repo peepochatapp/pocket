@@ -4,7 +4,11 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { emoteSource, useChatDisplay } from '@/components/chat/chat-display'
 import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
-import { usageLine, type ChatCommand, type CommandCompletion } from '@/lib/chat/commands/definitions'
+import {
+  usageLine,
+  type ChatCommand,
+  type CommandCompletion,
+} from '@/lib/chat/commands/definitions'
 import type { ChatterSuggestion, EmoteSuggestion } from '@/lib/chat/completion'
 import { EMOTE_PROVIDERS } from '@/lib/emotes/emote-details'
 import { getEmoteAspect, type EmoteEntry } from '@/lib/emotes/emotes'
@@ -17,7 +21,6 @@ function emoteWidth(emote: EmoteEntry, size: number) {
   return Math.round(size * Math.min(getEmoteAspect(emote.url, emote.aspect), 3))
 }
 
-/** A callback that keeps its identity, so memoized rows skip re-rendering on each keystroke. */
 function useStableCallback<T>(callback: (value: T) => void) {
   const ref = useRef(callback)
   useEffect(() => {
@@ -26,10 +29,6 @@ function useStableCallback<T>(callback: (value: T) => void) {
   return useCallback((value: T) => ref.current(value), [])
 }
 
-/**
- * Slash command picker. While the command name is being typed it lists
- * matches; once arguments start it shows how to use the command.
- */
 export function CommandSuggestions({
   completion,
   highlightFirst,
@@ -37,7 +36,6 @@ export function CommandSuggestions({
   onPick,
 }: {
   completion: CommandCompletion
-  /** The send key would pick the first command, so mark it. */
   highlightFirst: boolean
   colors: ThemeColors
   onPick: (command: ChatCommand) => void
@@ -47,9 +45,13 @@ export function CommandSuggestions({
   if (completion.kind === 'usage') {
     return (
       <View style={[card, styles.usage]}>
-        <Text style={[styles.usageLine, { color: colors.text }]}>{usageLine(completion.command)}</Text>
+        <Text style={[styles.usageLine, { color: colors.text }]}>
+          {usageLine(completion.command)}
+        </Text>
         {completion.command.usageDetail ? (
-          <Text style={[styles.detail, { color: colors.textSecondary }]}>{completion.command.usageDetail}</Text>
+          <Text style={[styles.detail, { color: colors.textSecondary }]}>
+            {completion.command.usageDetail}
+          </Text>
         ) : null}
       </View>
     )
@@ -62,7 +64,8 @@ export function CommandSuggestions({
         keyboardShouldPersistTaps="always"
         nestedScrollEnabled
         accessibilityRole="list"
-        accessibilityLabel="Command suggestions">
+        accessibilityLabel="Command suggestions"
+      >
         {completion.commands.map((command, index) => (
           <Pressable
             key={command.name}
@@ -72,11 +75,16 @@ export function CommandSuggestions({
             android_ripple={{ color: colors.backgroundSelected }}
             style={({ pressed }) => [
               styles.commandRow,
-              (pressed || (highlightFirst && index === 0)) && { backgroundColor: colors.backgroundElement },
-            ]}>
+              (pressed || (highlightFirst && index === 0)) && {
+                backgroundColor: colors.backgroundElement,
+              },
+            ]}
+          >
             <Text style={[styles.commandName, { color: colors.text }]} numberOfLines={1}>
               /{command.name}
-              {command.usage ? <Text style={{ color: colors.textSecondary }}> {command.usage}</Text> : null}
+              {command.usage ? (
+                <Text style={{ color: colors.textSecondary }}> {command.usage}</Text>
+              ) : null}
             </Text>
             <Text style={[styles.detail, { color: colors.textSecondary }]} numberOfLines={1}>
               {command.description}
@@ -88,7 +96,6 @@ export function CommandSuggestions({
   )
 }
 
-/** The full `:query` list; the first row is what the send key picks. */
 export function EmoteSuggestionList({
   emotes,
   colors,
@@ -106,7 +113,8 @@ export function EmoteSuggestionList({
         keyboardShouldPersistTaps="always"
         nestedScrollEnabled
         accessibilityRole="list"
-        accessibilityLabel="Emote suggestions">
+        accessibilityLabel="Emote suggestions"
+      >
         {emotes.map((emote, index) => (
           <EmoteSuggestionRow
             key={`${emote.provider}:${emote.id}`}
@@ -142,7 +150,8 @@ const EmoteSuggestionRow = memo(function EmoteSuggestionRow({
       style={({ pressed }) => [
         styles.emoteRow,
         (pressed || highlighted) && { backgroundColor: colors.backgroundElement },
-      ]}>
+      ]}
+    >
       <View style={styles.emoteSlot}>
         <Image
           source={emoteSource(emote, display)}
@@ -155,7 +164,11 @@ const EmoteSuggestionRow = memo(function EmoteSuggestionRow({
       <Text style={[styles.emoteCode, { color: colors.text }]} numberOfLines={1}>
         {emote.code}
       </Text>
-      <Image source={EMOTE_PROVIDERS[emote.provider].icon} style={styles.providerIcon} contentFit="contain" />
+      <Image
+        source={EMOTE_PROVIDERS[emote.provider].icon}
+        style={styles.providerIcon}
+        contentFit="contain"
+      />
     </Pressable>
   )
 })
@@ -164,7 +177,6 @@ type ChipItem =
   | { kind: 'emote'; key: string; emote: EmoteSuggestion }
   | { kind: 'chatter'; key: string; chatter: ChatterSuggestion }
 
-/** A sideways row of emote or chatter matches. */
 export function SuggestionChips({
   items,
   highlightFirst,
@@ -172,7 +184,6 @@ export function SuggestionChips({
   onPick,
 }: {
   items: ChipItem[]
-  /** The send key would pick the first chip, so mark it. */
   highlightFirst: boolean
   colors: ThemeColors
   onPick: (item: ChipItem) => void
@@ -184,7 +195,8 @@ export function SuggestionChips({
       keyboardShouldPersistTaps="always"
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={styles.chips}
-      accessibilityRole="list">
+      accessibilityRole="list"
+    >
       {items.map((item, index) => (
         <SuggestionChip
           key={item.key}
@@ -219,10 +231,12 @@ const SuggestionChip = memo(function SuggestionChip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor: highlighted || pressed ? colors.backgroundSelected : colors.backgroundElement,
+          backgroundColor:
+            highlighted || pressed ? colors.backgroundSelected : colors.backgroundElement,
           borderColor: highlighted ? colors.chatLink : colors.chromeButtonBorder,
         },
-      ]}>
+      ]}
+    >
       {item.kind === 'emote' ? (
         <EmoteChip emote={item.emote} colors={colors} />
       ) : (
@@ -322,7 +336,6 @@ const styles = StyleSheet.create({
   chips: {
     gap: Spacing.two - 2,
     paddingHorizontal: Spacing.half,
-    // Room for the shadow, which the scroll view would otherwise clip.
     paddingVertical: Spacing.one,
   },
   chip: {
@@ -334,7 +347,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.two + 2,
     borderRadius: 18,
     borderWidth: 1,
-    // They float over chat, so lift them off it.
     boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
   },
   chipText: {

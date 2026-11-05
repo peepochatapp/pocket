@@ -7,6 +7,7 @@ import {
   Text,
   TextInput,
   View,
+  type TextInputInstance,
 } from 'react-native'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
@@ -16,10 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import {
-  useFollowedChannels,
-  type FollowedChannelRow,
-} from '@/hooks/twitch/use-followed-channels'
+import { useFollowedChannels, type FollowedChannelRow } from '@/hooks/twitch/use-followed-channels'
 import { useTheme } from '@/hooks/use-theme'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
@@ -40,19 +38,16 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   const [query, setQuery] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
-  const inputRef = useRef<TextInput>(null)
-  // Bumped on close so a lookup that finishes afterwards is ignored.
+  const inputRef = useRef<TextInputInstance>(null)
   const session = useRef(0)
 
   const needle = normalizeChannelLogin(query)
   const added = useMemo(() => new Set(channels.map((channel) => channel.login)), [channels])
 
-  // Same shape as Peepochat's dialog: Live, then Offline, filtered locally,
-  // with an "Add <login>" row when the exact login isn't in the list.
   const sections = useMemo<Section[]>(() => {
     const matches = needle
       ? followed.rows.filter(
-          (row) => row.login.includes(needle) || row.displayName.toLowerCase().includes(needle)
+          (row) => row.login.includes(needle) || row.displayName.toLowerCase().includes(needle),
         )
       : followed.rows
     const live = matches.filter((row) => row.live)
@@ -122,8 +117,8 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   const submit = () => {
     if (!needle) return
     const items = sections.flatMap((section) => section.data)
-    // An exact login wins over earlier partial matches (a live one sorts first).
-    const first = items.find((item) => item.kind === 'channel' && item.channel.login === needle) ?? items[0]
+    const first =
+      items.find((item) => item.kind === 'channel' && item.channel.login === needle) ?? items[0]
     if (first?.kind === 'channel') {
       open(first.channel.login, first.channel.displayName, first.channel.profileImageUrl)
     } else {
@@ -147,10 +142,16 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
       onClose={close}
       onOpened={() => inputRef.current?.focus()}
       maxHeight="85%"
-      fill>
+      fill
+    >
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Add a channel</Text>
-        <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+        <View
+          style={[
+            styles.search,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
+          ]}
+        >
           <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
             ref={inputRef}
@@ -168,9 +169,7 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
             onSubmitEditing={submit}
             style={[styles.searchInput, { color: colors.text }]}
           />
-          {adding ? (
-            <ActivityIndicator size="small" color={colors.textSecondary} />
-          ) : null}
+          {adding ? <ActivityIndicator size="small" color={colors.textSecondary} /> : null}
         </View>
         {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
       </View>
@@ -186,7 +185,9 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
           initialNumToRender={14}
           renderSectionHeader={({ section }) =>
             section.title ? (
-              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>{section.title}</Text>
+              <Text style={[styles.sectionTitle, { color: colors.textSecondary }]}>
+                {section.title}
+              </Text>
             ) : null
           }
           renderItem={({ item }) => {
@@ -195,11 +196,18 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
                 <Pressable
                   onPress={() => void addByLogin(item.login)}
                   android_ripple={{ color: colors.backgroundSelected }}
-                  style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && { backgroundColor: colors.backgroundElement },
+                  ]}
+                >
                   <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
                     <Icon name="add" size={20} color={colors.text} />
                   </View>
-                  <Text style={[styles.rowName, styles.rowText, { color: colors.text }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.rowName, styles.rowText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
                     Add <Text style={{ color: colors.chatLink }}>{item.login}</Text>
                   </Text>
                 </Pressable>
@@ -211,7 +219,11 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
               <Pressable
                 onPress={() => open(channel.login, channel.displayName, channel.profileImageUrl)}
                 android_ripple={{ color: colors.backgroundSelected }}
-                style={({ pressed }) => [styles.row, pressed && { backgroundColor: colors.backgroundElement }]}>
+                style={({ pressed }) => [
+                  styles.row,
+                  pressed && { backgroundColor: colors.backgroundElement },
+                ]}
+              >
                 <ChannelAvatar
                   login={channel.login}
                   uri={channel.profileImageUrl}
@@ -223,14 +235,22 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
                     {channel.displayName}
                   </Text>
                   {channel.live ? (
-                    <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
+                    <Text
+                      style={[styles.rowMeta, { color: colors.textSecondary }]}
+                      numberOfLines={1}
+                    >
                       <Text style={{ color: colors.live }}>● </Text>
                       {formatViewers(channel.live.viewerCount)}
                       {channel.live.gameName ? ` · ${channel.live.gameName}` : ''}
                     </Text>
                   ) : null}
                 </View>
-                <Text style={[styles.rowAction, { color: isAdded ? colors.textSecondary : colors.chatLink }]}>
+                <Text
+                  style={[
+                    styles.rowAction,
+                    { color: isAdded ? colors.textSecondary : colors.chatLink },
+                  ]}
+                >
                   {isAdded ? 'Open' : 'Add'}
                 </Text>
               </Pressable>
@@ -241,12 +261,12 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
               <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
             ) : followed.loading ? (
               <SkeletonRows />
-            ) : null
+            ) : undefined
           }
           ListFooterComponent={
             followed.missingScope && sections.length > 0 ? (
               <Text style={[styles.hint, { color: colors.textSecondary }]}>{emptyMessage}</Text>
-            ) : null
+            ) : undefined
           }
         />
       </SheetScrollable>
@@ -254,7 +274,6 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
   )
 }
 
-/** Stand-in rows while the followed channels load. Widths vary so it reads as a list. */
 const SKELETON_WIDTHS = ['46%', '62%', '38%', '54%', '42%', '58%'] as const
 
 function SkeletonRows() {

@@ -34,16 +34,13 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 import { setDynamicColorsEnabled } from '@/lib/theme/dynamic-colors'
 
 const ACCESS_TOKEN_KEY = 'twitch_access_token'
-// Left over from the device code login, which could refresh tokens.
 const LEGACY_REFRESH_TOKEN_KEY = 'twitch_refresh_token'
 const SAVE_DEBOUNCE_MS = 250
-/** Set once onboarding finishes, so signing in partway through doesn't skip the rest. */
 const SETUP_COMPLETE_KEY = 'peepochat-pocket::setup-complete'
 
 type PeepochatContextValue = {
   config: AppConfig
   isHydrating: boolean
-  /** Onboarding is done. Stays true after signing out, so signing back in goes straight to chat. */
   setupComplete: boolean
   completeSetup: () => void
   account: TwitchAccount | null
@@ -53,31 +50,22 @@ type PeepochatContextValue = {
   addChannel: (channel: TwitchChannel) => void
   updateChannel: (login: string, patch: Partial<TwitchChannel>) => void
   removeChannel: (login: string) => void
-  /** Puts a removed channel back at `index`, for undo. */
   restoreChannel: (channel: TwitchChannel, index: number, makeActive: boolean) => void
   setActiveChannel: (login: string) => void
   reorderChannels: (orderedLogins: string[]) => void
-  /** Shallow-merge a patch into one settings section. */
   updateSettings: <K extends SettingsSection>(
     section: K,
-    patch: Partial<AppConfig[K]> | ((current: AppConfig[K]) => Partial<AppConfig[K]>)
+    patch: Partial<AppConfig[K]> | ((current: AppConfig[K]) => Partial<AppConfig[K]>),
   ) => void
-  /** Replace settings and channels with a backup's, keeping the sign-in. */
   restoreBackup: (backup: ParsedBackup) => void
-  /** Put every setting back to its default. Channels and sign-in stay. */
   resetSettings: () => void
-  /** Puts back every setting from `previous` (sign-in and channels stay as they are), to undo a reset. */
   restoreSettings: (previous: AppConfig) => void
-  /** Forget everything on this device, including the sign-in. */
   deleteAllData: () => Promise<void>
 }
 
 const PeepochatContext = createContext<PeepochatContextValue | null>(null)
 
-function withTwitch(
-  config: AppConfig,
-  patch: Partial<AppConfig['twitch']>
-): AppConfig {
+function withTwitch(config: AppConfig, patch: Partial<AppConfig['twitch']>): AppConfig {
   return normalizeConfig({ ...config, twitch: { ...config.twitch, ...patch } })
 }
 
@@ -102,18 +90,14 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
 
       const parsed = stored ? parseAppConfig(stored) : createDefaultConfig()
       parsed.twitch.account =
-        parsed.twitch.account && token
-          ? { ...parsed.twitch.account, accessToken: token }
-          : null
+        parsed.twitch.account && token ? { ...parsed.twitch.account, accessToken: token } : null
 
-      // Saved chat loads before the splash hides, so chat shows before any network call.
       if (parsed.twitch.account) await chatStore.restoreCache()
       if (cancelled) return
 
       hydrated.current = true
-      // Installs from before onboarding existed count as set up if they were ever used.
       setSetupComplete(
-        storedSetupComplete ?? Boolean(parsed.twitch.account || parsed.twitch.channels.length > 0)
+        storedSetupComplete ?? Boolean(parsed.twitch.account || parsed.twitch.channels.length > 0),
       )
       setConfig(normalizeConfig(parsed))
       setIsHydrating(false)
@@ -124,7 +108,6 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     }
   }, [])
 
-  // Persist after changes settle. Tokens live in secure storage, not here.
   useEffect(() => {
     if (!hydrated.current) return
     const save = () => {
@@ -155,10 +138,8 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     return () => subscription.remove()
   }, [])
 
-  // Pins the app's light/dark mode; "system" hands it back to the OS.
   const theme = config.appearance.theme
   useEffect(() => {
-    // Missing on web.
     Appearance.setColorScheme?.(theme === 'system' ? 'unspecified' : theme)
   }, [theme])
 
@@ -202,7 +183,6 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       setSecureItem(ACCESS_TOKEN_KEY, null),
     ])
     setSetupComplete(false)
-    // The save effect writes this empty config back, which is what we want.
     setConfig(createDefaultConfig())
   }, [])
 
@@ -221,30 +201,26 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
           { ...channel, login },
         ],
         activeChannelLogin: login,
-      })
+      }),
     )
   }, [])
 
-  const updateChannel = useCallback(
-    (login: string, patch: Partial<TwitchChannel>) => {
-      const normalized = normalizeChannelLogin(login)
-      setConfig((prev) =>
-        withTwitch(prev, {
-          channels: prev.twitch.channels.map((channel) =>
-            channel.login === normalized ? { ...channel, ...patch, login: normalized } : channel
-          ),
-        })
-      )
-    },
-    []
-  )
+  const updateChannel = useCallback((login: string, patch: Partial<TwitchChannel>) => {
+    const normalized = normalizeChannelLogin(login)
+    setConfig((prev) =>
+      withTwitch(prev, {
+        channels: prev.twitch.channels.map((channel) =>
+          channel.login === normalized ? { ...channel, ...patch, login: normalized } : channel,
+        ),
+      }),
+    )
+  }, [])
 
   const removeChannel = useCallback((login: string) => {
     const normalized = normalizeChannelLogin(login)
     setConfig((prev) => {
       const index = prev.twitch.channels.findIndex((channel) => channel.login === normalized)
       const channels = prev.twitch.channels.filter((channel) => channel.login !== normalized)
-      // Land on the neighbour above, like Discord does when leaving a server.
       const activeChannelLogin =
         prev.twitch.activeChannelLogin === normalized
           ? (channels[Math.max(0, index - 1)]?.login ?? '')
@@ -253,17 +229,23 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     })
   }, [])
 
-  const restoreChannel = useCallback((channel: TwitchChannel, index: number, makeActive: boolean) => {
-    setConfig((prev) => {
-      if (prev.twitch.channels.some((existing) => existing.login === channel.login)) return prev
-      const channels = [...prev.twitch.channels]
-      channels.splice(Math.min(Math.max(0, index), channels.length), 0, channel)
-      return withTwitch(prev, {
-        channels,
-        activeChannelLogin: makeActive || !prev.twitch.activeChannelLogin ? channel.login : prev.twitch.activeChannelLogin,
+  const restoreChannel = useCallback(
+    (channel: TwitchChannel, index: number, makeActive: boolean) => {
+      setConfig((prev) => {
+        if (prev.twitch.channels.some((existing) => existing.login === channel.login)) return prev
+        const channels = [...prev.twitch.channels]
+        channels.splice(Math.min(Math.max(0, index), channels.length), 0, channel)
+        return withTwitch(prev, {
+          channels,
+          activeChannelLogin:
+            makeActive || !prev.twitch.activeChannelLogin
+              ? channel.login
+              : prev.twitch.activeChannelLogin,
+        })
       })
-    })
-  }, [])
+    },
+    [],
+  )
 
   const setActiveChannel = useCallback((login: string) => {
     const normalized = normalizeChannelLogin(login)
@@ -271,7 +253,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     setConfig((prev) =>
       prev.twitch.activeChannelLogin === normalized
         ? prev
-        : withTwitch(prev, { activeChannelLogin: normalized })
+        : withTwitch(prev, { activeChannelLogin: normalized }),
     )
   }, [])
 
@@ -329,7 +311,7 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       resetSettings,
       restoreSettings,
       deleteAllData,
-    ]
+    ],
   )
 
   return <PeepochatContext.Provider value={value}>{children}</PeepochatContext.Provider>

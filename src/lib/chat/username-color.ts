@@ -1,9 +1,3 @@
-/**
- * Username colors, ported from Peepochat's `getReadableUsernameColor`.
- * Colors are nudged until they reach 4.5:1 contrast with the chat background.
- */
-
-// Twitch assigns one of these when a user never picked a color.
 const TWITCH_DEFAULT_COLORS = [
   '#FF0000',
   '#0000FF',
@@ -25,7 +19,6 @@ const TWITCH_DEFAULT_COLORS = [
 type Rgb = { r: number; g: number; b: number; luminance: number }
 
 const cache = new Map<string, string>()
-// Custom colors are unbounded over a long session in a busy chat.
 const CACHE_LIMIT = 4096
 
 export function defaultUsernameColor(login: string): string {
@@ -39,7 +32,7 @@ export function defaultUsernameColor(login: string): string {
 export function readableUsernameColor(
   color: string | null,
   login: string,
-  background: string
+  background: string,
 ): string {
   const base = color || defaultUsernameColor(login)
   const key = `${background}|${base}`

@@ -2,13 +2,6 @@ import { Directory, File, Paths } from 'expo-file-system'
 
 import type { TwitchChatMessage, TwitchSystemMessage } from '@/lib/twitch/twitch-chat'
 
-/**
- * Each channel's recent chat, saved on the device so a cold start (Android
- * killed the process, or the app was swiped away) can show chat before any
- * network call. These are messages Pocket received itself; recent-messages is
- * only used to fill gaps on top.
- */
-
 export type CachedItem =
   | { kind: 'chat'; message: TwitchChatMessage; historical: boolean; deleted: boolean }
   | { kind: 'notice'; message: TwitchSystemMessage }
@@ -18,7 +11,6 @@ export type ChannelCache = {
   login: string
   roomId: string | null
   savedAt: number
-  /** Oldest first. */
   items: CachedItem[]
 }
 
@@ -45,14 +37,18 @@ function cacheFile(login: string) {
 function isChannelCache(value: unknown): value is ChannelCache {
   if (!value || typeof value !== 'object') return false
   const cache = value as Partial<ChannelCache>
-  return cache.version === CACHE_VERSION && typeof cache.login === 'string' && Array.isArray(cache.items)
+  return (
+    cache.version === CACHE_VERSION && typeof cache.login === 'string' && Array.isArray(cache.items)
+  )
 }
 
 export async function loadChannelCaches(): Promise<ChannelCache[]> {
   try {
     const directory = cacheDirectory()
     if (!directory.exists) return []
-    const files = directory.list().filter((entry): entry is File => entry instanceof File && entry.name.endsWith('.json'))
+    const files = directory
+      .list()
+      .filter((entry): entry is File => entry instanceof File && entry.name.endsWith('.json'))
     const caches = await Promise.all(
       files.map(async (file) => {
         try {
@@ -64,7 +60,7 @@ export async function loadChannelCaches(): Promise<ChannelCache[]> {
         } catch {
           return null
         }
-      })
+      }),
     )
     return caches.filter((cache): cache is ChannelCache => cache !== null)
   } catch {
@@ -80,25 +76,19 @@ export function saveChannelCache(cache: Omit<ChannelCache, 'version'>) {
     const file = cacheFile(cache.login)
     if (!file.exists) file.create()
     file.write(JSON.stringify({ ...cache, version: CACHE_VERSION } satisfies ChannelCache))
-  } catch {
-    // Saving is best effort; live chat doesn't depend on it.
-  }
+  } catch {}
 }
 
 export function deleteChannelCache(login: string) {
   try {
     const file = cacheFile(login)
     if (file.exists) file.delete()
-  } catch {
-    // Ignore.
-  }
+  } catch {}
 }
 
 export function clearChatCache() {
   try {
     const directory = cacheDirectory()
     if (directory.exists) directory.delete()
-  } catch {
-    // Ignore.
-  }
+  } catch {}
 }

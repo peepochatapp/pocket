@@ -4,17 +4,17 @@ export type IrcTaggedLine = {
 }
 
 export function splitTaggedLine(raw: string): IrcTaggedLine | null {
-  const spaceAfterTags = raw.indexOf(" ")
+  const spaceAfterTags = raw.indexOf(' ')
   if (spaceAfterTags === -1) return null
 
   const tagsSection = raw.slice(1, spaceAfterTags)
   const rest = raw.slice(spaceAfterTags + 1)
   const tags = new Map<string, string>()
 
-  for (const pair of tagsSection.split(";")) {
-    const eqIdx = pair.indexOf("=")
+  for (const pair of tagsSection.split(';')) {
+    const eqIdx = pair.indexOf('=')
     if (eqIdx === -1) {
-      tags.set(pair, "")
+      tags.set(pair, '')
     } else {
       tags.set(pair.slice(0, eqIdx), pair.slice(eqIdx + 1))
     }

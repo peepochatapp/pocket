@@ -1,6 +1,5 @@
 import { createContext, useContext } from 'react'
 
-/** Things the app shell can do for screens inside it. */
 export type ChromeActions = {
   openAddChannel: () => void
 }

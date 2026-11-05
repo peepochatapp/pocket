@@ -24,12 +24,7 @@ function readDataSaver() {
   return BackgroundConnection?.isDataSaverEnabled?.() ?? false
 }
 
-/**
- * Android's Remove animations, Battery Saver and Data Saver, kept current.
- * Each is also re-read when Pocket comes back, in case an event was missed.
- */
 export function useSystemPerformance(): SystemPerformanceState {
-  // Reanimated read the setting at startup; use that until the live value arrives.
   const reducedAtStart = useReducedMotion()
   const [reduceMotion, setReduceMotion] = useState(reducedAtStart)
   const [powerSave, setPowerSave] = useState(false)
@@ -56,8 +51,12 @@ export function useSystemPerformance(): SystemPerformanceState {
         if (state === 'active') refresh()
       }),
     ]
-    const power = ExpoBattery?.addListener('Expo.powerModeDidChange', (event) => setPowerSave(event.lowPowerMode))
-    const data = BackgroundConnection?.addListener('onDataSaverChanged', (event) => setDataSaver(event.enabled))
+    const power = ExpoBattery?.addListener('Expo.powerModeDidChange', (event) =>
+      setPowerSave(event.lowPowerMode),
+    )
+    const data = BackgroundConnection?.addListener('onDataSaverChanged', (event) =>
+      setDataSaver(event.enabled),
+    )
     return () => {
       mounted = false
       for (const subscription of subscriptions) subscription.remove()

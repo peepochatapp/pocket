@@ -17,11 +17,6 @@ import {
 import { openChannelUrl } from '@/lib/notifications/open-channel'
 import { isLiveNotificationsEnabledForChannel } from '@/lib/peepochat/config'
 
-/**
- * Feeds chat events into the notification center, and posts Android
- * notifications for pings and go-lives while Pocket is in the background (as
- * Peepochat only notifies while its tab isn't focused). Mount once at the app root.
- */
 export function useNotifications() {
   const { account, config } = usePeepochat()
   const configRef = useRef(config)
@@ -45,37 +40,44 @@ export function useNotifications() {
       return channel?.displayName || login
     }
 
-    const unsubscribeMention = chatEvents.on('mention', ({ channel, message, ping, source, inBackground }) => {
-      const notification = {
-        channelLogin: channel,
-        messageId: message.id,
-        userName: message.userName,
-        displayName: message.displayName || message.userName,
-        text: message.text,
-        receivedAt: message.receivedAt,
-        ruleId: ping.ruleId,
-        matchPattern: ping.pattern,
-      }
-      if (source !== 'live') {
-        addMissedPingNotifications([notification])
-        return
-      }
+    const unsubscribeMention = chatEvents.on(
+      'mention',
+      ({ channel, message, ping, source, inBackground }) => {
+        const notification = {
+          channelLogin: channel,
+          messageId: message.id,
+          userName: message.userName,
+          displayName: message.displayName || message.userName,
+          text: message.text,
+          receivedAt: message.receivedAt,
+          ruleId: ping.ruleId,
+          matchPattern: ping.pattern,
+        }
+        if (source !== 'live') {
+          addMissedPingNotifications([notification])
+          return
+        }
 
-      const visible = chatStore.visibleChannel === channel
-      const added = addPingNotification({ ...notification, readAt: visible ? new Date().toISOString() : null })
-      const { highlights } = configRef.current
-      if (!added || !inBackground || !ping.notify) return
-      if (!highlights.systemNotificationsEnabled || !highlights.pingPushNotificationsEnabled) return
-      const shown = BackgroundConnection?.showChatNotification?.({
-        kind: 'ping',
-        key: `ping:${channel}:${message.id}`,
-        channelLogin: channel,
-        title: `${notification.displayName} pinged you in #${channelLabel(channel)}`,
-        body: message.text,
-        url: openChannelUrl(channel),
-      })
-      devChatLogger.debug('notify:ping-shown', { channel, shown: Boolean(shown) })
-    })
+        const visible = chatStore.visibleChannel === channel
+        const added = addPingNotification({
+          ...notification,
+          readAt: visible ? new Date().toISOString() : null,
+        })
+        const { highlights } = configRef.current
+        if (!added || !inBackground || !ping.notify) return
+        if (!highlights.systemNotificationsEnabled || !highlights.pingPushNotificationsEnabled)
+          return
+        const shown = BackgroundConnection?.showChatNotification?.({
+          kind: 'ping',
+          key: `ping:${channel}:${message.id}`,
+          channelLogin: channel,
+          title: `${notification.displayName} pinged you in #${channelLabel(channel)}`,
+          body: message.text,
+          url: openChannelUrl(channel),
+        })
+        devChatLogger.debug('notify:ping-shown', { channel, shown: Boolean(shown) })
+      },
+    )
 
     const unsubscribeLive = chatEvents.on('live', ({ channel, stream, inBackground }) => {
       const config = configRef.current

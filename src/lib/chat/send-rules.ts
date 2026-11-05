@@ -42,7 +42,6 @@ export class ChatRateLimiter {
     this.perChannel.set(channel, channelSends)
   }
 
-  /** Twitch rejected the last message, so it doesn't count. */
   unrecordLast(channel: string) {
     this.global.pop()
     const channelSends = this.perChannel.get(channel)
@@ -55,23 +54,20 @@ function prune(times: number[], now: number) {
   while (times.length > 0 && times[0]! < now - WINDOW_MS) times.shift()
 }
 
-// ---------- notices about our own messages ----------
-
 export type SendBlock = {
   kind: 'ban' | 'timeout'
   message: string
-  /** When a timeout ends; null for bans and unknown lengths. */
   expiresAt: number | null
 }
 
 function timeoutSeconds(message: TwitchSystemMessage): number | null {
-  if (message.banDurationSeconds && message.banDurationSeconds > 0) return message.banDurationSeconds
+  if (message.banDurationSeconds && message.banDurationSeconds > 0)
+    return message.banDurationSeconds
   const match = message.text.match(/timed out for (\d+) (?:more )?seconds/i)
   const seconds = match ? Number.parseInt(match[1]!, 10) : NaN
   return Number.isFinite(seconds) && seconds > 0 ? seconds : null
 }
 
-/** A NOTICE saying we're banned or timed out in the channel. */
 export function classifySendBlock(message: TwitchSystemMessage): SendBlock | null {
   const msgId = message.msgId ?? ''
   const lower = message.text.toLowerCase()
@@ -80,12 +76,15 @@ export function classifySendBlock(message: TwitchSystemMessage): SendBlock | nul
   }
   if (msgId === 'msg_timedout' || lower.includes('timed out')) {
     const seconds = timeoutSeconds(message)
-    return { kind: 'timeout', message: message.text, expiresAt: seconds ? Date.now() + seconds * 1000 : null }
+    return {
+      kind: 'timeout',
+      message: message.text,
+      expiresAt: seconds ? Date.now() + seconds * 1000 : null,
+    }
   }
   return null
 }
 
-/** Twitch dropped a message we sent (slow mode, duplicate, emote-only, ...). */
 export function isSendRejection(message: TwitchSystemMessage): boolean {
   return classifySendBlock(message) !== null || (message.msgId ?? '').startsWith('msg_')
 }

@@ -29,14 +29,10 @@ import type { TwitchChannel } from '@/lib/peepochat/config'
 
 type Props = {
   channel: TwitchChannel | null
-  /** The channel is streaming right now. */
   live: boolean
   progress: SharedValue<number>
-  /** Settled sidebar state; decides what the right-hand button does. */
   sidebarOpen: boolean
-  /** Someone pinged the user in a channel they aren't looking at. */
   hasPings: boolean
-  /** Unread notifications for the bell's badge. */
   notificationCount: number
   onToggleSidebar: () => void
   onChannelPress: () => void
@@ -45,8 +41,6 @@ type Props = {
   onSettingsPress: () => void
 }
 
-// Space between the search and settings buttons. The settings button sits
-// centred in its slot, so pull search right to close the gap.
 const BUTTON_GAP = Spacing.two + 2
 const SLOT_INSET = (SIDEBAR_RAIL_WIDTH - TOP_BAR_BUTTON_SIZE) / 2
 const BADGE_IN = ZoomIn.duration(180)
@@ -59,24 +53,22 @@ export function formatViewers(count: number) {
   return String(count)
 }
 
-
-/** Fades one icon out and the other in as the sidebar opens, with a quarter turn. */
 function useSwapStyles(progress: SharedValue<number>) {
   const closedStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
-    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [0, 90], Extrapolation.CLAMP)}deg` }],
+    transform: [
+      { rotate: `${interpolate(progress.get(), [0, 1], [0, 90], Extrapolation.CLAMP)}deg` },
+    ],
   }))
   const openStyle = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
-    transform: [{ rotate: `${interpolate(progress.get(), [0, 1], [-90, 0], Extrapolation.CLAMP)}deg` }],
+    transform: [
+      { rotate: `${interpolate(progress.get(), [0, 1], [-90, 0], Extrapolation.CLAMP)}deg` },
+    ],
   }))
   return [closedStyle, openStyle] as const
 }
 
-/**
- * Sidebar closed: menu, channel, notifications. Open: close, then search and
- * settings on the right. Each slot cross-fades as the sidebar moves.
- */
 export function TopBar({
   channel,
   live,
@@ -97,7 +89,6 @@ export function TopBar({
   const [menuIconStyle, closeIconStyle] = useSwapStyles(progress)
   const [bellIconStyle, gearIconStyle] = useSwapStyles(progress)
 
-  // Switching channels fades the new name and picture in, rising slightly.
   const swap = useSharedValue(1)
   const login = channel?.login ?? null
   const shownLogin = useRef(login)
@@ -129,18 +120,20 @@ export function TopBar({
   const badge = notificationCount > 99 ? '99+' : String(notificationCount)
 
   return (
-    <View
-      style={[
-        styles.root,
-        { backgroundColor: colors.sidebar, paddingTop: insets.top },
-      ]}>
-      {/* Badges already showing at launch appear without animating. */}
+    <View style={[styles.root, { backgroundColor: colors.sidebar, paddingTop: insets.top }]}>
       <LayoutAnimationConfig skipEntering>
         <View style={styles.row}>
           <View style={styles.slot}>
             <ChromeButton
-              label={sidebarOpen ? 'Close channel sidebar' : hasPings ? 'Open channel sidebar, new pings' : 'Open channel sidebar'}
-              onPress={onToggleSidebar}>
+              label={
+                sidebarOpen
+                  ? 'Close channel sidebar'
+                  : hasPings
+                    ? 'Open channel sidebar, new pings'
+                    : 'Open channel sidebar'
+              }
+              onPress={onToggleSidebar}
+            >
               <Animated.View style={[styles.iconLayer, menuIconStyle]}>
                 <Icon name="menu" size={22} color={colors.text} />
               </Animated.View>
@@ -149,16 +142,28 @@ export function TopBar({
               </Animated.View>
             </ChromeButton>
             {hasPings ? (
-              <Animated.View entering={BADGE_IN} exiting={BADGE_OUT} pointerEvents="none" style={styles.dot}>
+              <Animated.View
+                entering={BADGE_IN}
+                exiting={BADGE_OUT}
+                pointerEvents="none"
+                style={styles.dot}
+              >
                 <Animated.View
-                  style={[styles.dotBody, { backgroundColor: colors.ping, borderColor: colors.sidebar }, closedFade]}
+                  style={[
+                    styles.dotBody,
+                    { backgroundColor: colors.ping, borderColor: colors.sidebar },
+                    closedFade,
+                  ]}
                 />
               </Animated.View>
             ) : null}
           </View>
 
           <View style={styles.center}>
-            <Animated.View style={[styles.centerLayer, channelStyle]} pointerEvents={sidebarOpen ? 'none' : 'box-none'}>
+            <Animated.View
+              style={[styles.centerLayer, channelStyle]}
+              pointerEvents={sidebarOpen ? 'none' : 'box-none'}
+            >
               <Pressable
                 disabled={!channel || sidebarOpen}
                 onPress={onChannelPress}
@@ -167,9 +172,16 @@ export function TopBar({
                 accessibilityElementsHidden={sidebarOpen}
                 importantForAccessibility={sidebarOpen ? 'no-hide-descendants' : 'auto'}
                 hitSlop={8}
-                style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}>
+                style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}
+              >
                 {channel ? (
-                  <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={34} live={live} reserveRing />
+                  <ChannelAvatar
+                    login={channel.login}
+                    uri={channel.profileImageUrl}
+                    size={34}
+                    live={live}
+                    reserveRing
+                  />
                 ) : null}
                 <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
                   {title}
@@ -185,7 +197,8 @@ export function TopBar({
               style={[styles.centerLayer, styles.searchLayer, searchStyle]}
               pointerEvents={sidebarOpen ? 'box-none' : 'none'}
               accessibilityElementsHidden={!sidebarOpen}
-              importantForAccessibility={sidebarOpen ? 'auto' : 'no-hide-descendants'}>
+              importantForAccessibility={sidebarOpen ? 'auto' : 'no-hide-descendants'}
+            >
               <ChromeButton label="Search messages" onPress={onSearchPress}>
                 <Icon name="search" size={22} color={colors.text} />
               </ChromeButton>
@@ -201,7 +214,8 @@ export function TopBar({
                     ? `Notifications, ${notificationCount} unread`
                     : 'Notifications'
               }
-              onPress={sidebarOpen ? onSettingsPress : onNotificationsPress}>
+              onPress={sidebarOpen ? onSettingsPress : onNotificationsPress}
+            >
               <Animated.View style={[styles.iconLayer, bellIconStyle]}>
                 <Icon name="bell" size={22} color={colors.text} />
               </Animated.View>
@@ -210,15 +224,23 @@ export function TopBar({
               </Animated.View>
             </ChromeButton>
             {notificationCount > 0 ? (
-              <Animated.View entering={BADGE_IN} exiting={BADGE_OUT} pointerEvents="none" style={styles.badge}>
+              <Animated.View
+                entering={BADGE_IN}
+                exiting={BADGE_OUT}
+                pointerEvents="none"
+                style={styles.badge}
+              >
                 <Animated.View
                   style={[
                     styles.badgeBody,
                     { backgroundColor: colors.primary, borderColor: colors.sidebar },
                     closedFade,
                     badgeBounce,
-                  ]}>
-                  <Text style={[styles.badgeText, { color: colors.primaryForeground }]}>{badge}</Text>
+                  ]}
+                >
+                  <Text style={[styles.badgeText, { color: colors.primaryForeground }]}>
+                    {badge}
+                  </Text>
                 </Animated.View>
               </Animated.View>
             ) : null}
@@ -261,7 +283,6 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     right: BUTTON_GAP - SLOT_INSET,
   },
-  // Both sit on the button's top-right edge, like the mockup.
   dot: {
     position: 'absolute',
     top: (TOP_BAR_HEIGHT - TOP_BAR_BUTTON_SIZE) / 2 - 1,

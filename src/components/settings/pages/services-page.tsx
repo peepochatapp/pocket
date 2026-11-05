@@ -25,7 +25,10 @@ export function ServicesPage() {
 
   return (
     <SettingsPage>
-      <SettingsSection title="Emote services" description="Third-party emotes shown in chat and the emote picker.">
+      <SettingsSection
+        title="Emote services"
+        description="Third-party emotes shown in chat and the emote picker."
+      >
         <SettingsGroup>
           {PROVIDERS.map((provider) => (
             <SettingsSwitchRow

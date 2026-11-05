@@ -1,11 +1,6 @@
 import { getJson } from '@/lib/net/http'
 import { getJsonItem, setJsonItem } from '@/lib/peepochat/storage'
 
-/**
- * OwO+ badges: shown next to Patreon members' names, from the same
- * api.rcw.lol endpoints and with the same cache lifetimes as Peepochat.
- */
-
 export type MemberBadge = {
   title: string
   url: string
@@ -29,13 +24,11 @@ async function cachedFetch<T>(key: string, url: string, ttlMs: number): Promise<
     void setJsonItem(key, { cachedAt: Date.now(), data } satisfies Cached<T>).catch(() => {})
     return data
   } catch (error) {
-    // Offline: an expired list beats no badges.
     if (cached) return cached.data
     throw error
   }
 }
 
-/** Twitch user id to that member's badge. */
 export async function loadMemberBadges(): Promise<Map<string, MemberBadge>> {
   const [definitions, assignments] = await Promise.all([
     cachedFetch<BadgeDefinition[]>(DEFINITIONS_KEY, `${BASE_URL}/badges`, DEFINITIONS_TTL_MS),
@@ -54,5 +47,4 @@ export async function loadMemberBadges(): Promise<Map<string, MemberBadge>> {
   return index
 }
 
-/** How often to refresh the member list while Pocket runs. */
 export const MEMBER_BADGES_REFRESH_MS = ASSIGNMENTS_TTL_MS

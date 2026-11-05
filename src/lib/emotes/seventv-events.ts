@@ -29,7 +29,6 @@ const DEFAULT_HEARTBEAT_INTERVAL_MS = 25_000
 const HEARTBEAT_TIMEOUT_MULTIPLIER = 3
 const RECONNECT_MIN_MS = 1_000
 const RECONNECT_MAX_MS = 120_000
-/** Close code for "already subscribed": a client bug, so don't loop. */
 const ALREADY_SUBSCRIBED = 4009
 
 export type SevenTvEmoteSetUpdate = {
@@ -54,7 +53,12 @@ export type SevenTvEventHandlers = {
 
 type SubscriptionType = 'emote_set.*' | 'user.*'
 type Condition = { object_id: string } | { ctx: 'channel'; platform: 'TWITCH'; id: string }
-type Subscription = { type: SubscriptionType; condition: Condition; refCount: number; confirmed: boolean }
+type Subscription = {
+  type: SubscriptionType
+  condition: Condition
+  refCount: number
+  confirmed: boolean
+}
 
 type Json = Record<string, unknown>
 
@@ -71,7 +75,9 @@ function asArray(value: unknown): unknown[] {
 }
 
 function conditionKey(condition: Condition) {
-  return 'object_id' in condition ? `object_id=${condition.object_id}` : `channel:TWITCH:${condition.id}`
+  return 'object_id' in condition
+    ? `object_id=${condition.object_id}`
+    : `channel:TWITCH:${condition.id}`
 }
 
 function subscriptionKey(type: SubscriptionType, condition: Condition) {
@@ -79,10 +85,11 @@ function subscriptionKey(type: SubscriptionType, condition: Condition) {
 }
 
 function actorName(body: Json) {
-  return isRecord(body.actor) ? asString(body.actor.display_name) || asString(body.actor.username) : ''
+  return isRecord(body.actor)
+    ? asString(body.actor.display_name) || asString(body.actor.username)
+    : ''
 }
 
-/** Entries in a change list that are about emotes (others are set metadata). */
 function emoteEntries(...lists: unknown[]): Json[] {
   return lists.flatMap(asArray).filter((entry): entry is Json => {
     if (!isRecord(entry)) return false
@@ -104,7 +111,6 @@ export class SevenTvEventClient {
   private generation = 0
   private sessionReady = false
   private sessionId = ''
-  /** Closed on purpose; subscriptions are kept for `resume()`. */
   private paused = false
 
   get isPaused() {
@@ -115,7 +121,6 @@ export class SevenTvEventClient {
     this.handlers = handlers
   }
 
-  /** Follow one Twitch channel: its emote set, its 7TV user, and channel-scoped sets. */
   subscribeRoom(roomId: string, emoteSetId: string, userId: string) {
     if (emoteSetId) this.retain('emote_set.*', { object_id: emoteSetId })
     if (userId) this.retain('user.*', { object_id: userId })
@@ -128,14 +133,12 @@ export class SevenTvEventClient {
     this.release('emote_set.*', { ctx: 'channel', platform: 'TWITCH', id: roomId })
   }
 
-  /** Close the socket but keep the subscriptions. Nothing reconnects until `resume()`. */
   pause() {
     if (this.paused) return
     this.paused = true
     this.closeConnection()
   }
 
-  /** Reopen after `pause()`. Returns false if it wasn't paused. Changes made meanwhile were missed. */
   resume(): boolean {
     if (!this.paused) return false
     this.paused = false
@@ -146,10 +149,10 @@ export class SevenTvEventClient {
     return true
   }
 
-  /** Reopen the socket if it died while JS was paused. */
   ensureAlive() {
     if (this.paused || this.desired.size === 0) return
-    const stale = Date.now() - this.lastHeartbeatAt > this.heartbeatIntervalMs * HEARTBEAT_TIMEOUT_MULTIPLIER
+    const stale =
+      Date.now() - this.lastHeartbeatAt > this.heartbeatIntervalMs * HEARTBEAT_TIMEOUT_MULTIPLIER
     if (!this.socket || this.socket.readyState > WebSocket.OPEN || (this.sessionReady && stale)) {
       this.shouldReconnect = true
       this.openSocket()
@@ -280,7 +283,6 @@ export class SevenTvEventClient {
     this.sessionReady = true
     this.lastHeartbeatAt = Date.now()
     this.startHeartbeatMonitor()
-    // A resumed session keeps its subscriptions; a new one needs them again.
     if (!previousSession || previousSession !== this.sessionId) {
       for (const subscription of this.desired.values()) {
         subscription.confirmed = false
@@ -312,7 +314,8 @@ export class SevenTvEventClient {
     const added: SevenTvEmote[] = []
     for (const entry of emoteEntries(body.pushed, body.added)) {
       const value = entry.value
-      if (isRecord(value) && asString(value.id) && asString(value.name)) added.push(value as SevenTvEmote)
+      if (isRecord(value) && asString(value.id) && asString(value.name))
+        added.push(value as SevenTvEmote)
     }
 
     const removed: SevenTvEmoteSetUpdate['removed'] = []
@@ -333,7 +336,13 @@ export class SevenTvEventClient {
     }
 
     if (added.length === 0 && removed.length === 0 && renamed.length === 0) return
-    this.handlers.onEmoteSetUpdate?.({ emoteSetId, actorName: actorName(body), added, removed, renamed })
+    this.handlers.onEmoteSetUpdate?.({
+      emoteSetId,
+      actorName: actorName(body),
+      added,
+      removed,
+      renamed,
+    })
   }
 
   private onUserUpdate(body: Json) {
@@ -348,7 +357,12 @@ export class SevenTvEventClient {
         const oldId = isRecord(field.old_value) ? asString(field.old_value.id) : ''
         const emoteSetId = isRecord(field.value) ? asString(field.value.id) : ''
         if (!oldId || !emoteSetId || oldId === emoteSetId) continue
-        this.handlers.onUserEmoteSetChange?.({ userId, actorName: actorName(body), emoteSetId, connectionIndex })
+        this.handlers.onUserEmoteSetChange?.({
+          userId,
+          actorName: actorName(body),
+          emoteSetId,
+          connectionIndex,
+        })
       }
     }
   }
@@ -356,7 +370,10 @@ export class SevenTvEventClient {
   private startHeartbeatMonitor() {
     this.clearHeartbeat()
     this.heartbeatTimer = setInterval(() => {
-      if (Date.now() - this.lastHeartbeatAt > this.heartbeatIntervalMs * HEARTBEAT_TIMEOUT_MULTIPLIER) {
+      if (
+        Date.now() - this.lastHeartbeatAt >
+        this.heartbeatIntervalMs * HEARTBEAT_TIMEOUT_MULTIPLIER
+      ) {
         this.socket?.close()
       }
     }, this.heartbeatIntervalMs)
@@ -371,7 +388,7 @@ export class SevenTvEventClient {
         this.reconnectTimer = null
         if (this.shouldReconnect && this.desired.size > 0) this.openSocket()
       },
-      delay + Math.floor(Math.random() * 500)
+      delay + Math.floor(Math.random() * 500),
     )
   }
 

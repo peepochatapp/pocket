@@ -2,13 +2,16 @@ import { AppState } from 'react-native'
 
 import { Colors, type ThemeColors } from '@/constants/theme'
 
-import { getSystemPalette, type SystemPalette, type TonalPalette } from '../../../modules/material-you'
+import {
+  getSystemPalette,
+  type SystemPalette,
+  type TonalPalette,
+} from '../../../modules/material-you'
 
 type Scheme = 'light' | 'dark'
 type PaletteName = keyof SystemPalette
 type Tone = readonly [PaletteName, number]
 
-// Android names shades 0 (white) to 1000 (black); Material tone is the reverse, 100 to 0.
 const SHADE_TONES = [0, 10, 50, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000].map((shade) => ({
   shade: String(shade),
   tone: 100 - shade / 10,
@@ -20,10 +23,12 @@ function hexToRgb(hex: string) {
 }
 
 function rgbToHex(rgb: readonly number[]) {
-  return `#${rgb.map((c) => Math.round(c).toString(16).padStart(2, '0')).join('').toUpperCase()}`
+  return `#${rgb
+    .map((c) => Math.round(c).toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase()}`
 }
 
-/** A tone between the shades Android provides, blended from its two neighbors. */
 function toneOf(palette: TonalPalette, tone: number) {
   for (let i = 0; i < SHADE_TONES.length - 1; i++) {
     const lighter = SHADE_TONES[i]
@@ -42,8 +47,6 @@ function withAlpha(hex: string, alpha: number) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
 }
 
-// Tones are picked to match the built-in theme's lightness, so layouts read the same.
-// Status colors (live, raids, AutoMod, errors) keep their meaning and stay fixed.
 const ROLES: Record<Scheme, Partial<Record<keyof ThemeColors, Tone>>> = {
   light: {
     text: ['neutral1', 6],
@@ -117,9 +120,6 @@ function buildColors(palette: SystemPalette, scheme: Scheme): ThemeColors {
   return colors
 }
 
-// The palette is read once, then again whenever the app comes back to the
-// foreground, since changing the wallpaper means leaving the app.
-
 let enabled = true
 let palette: SystemPalette | null | undefined
 let paletteKey = ''
@@ -144,13 +144,11 @@ AppState.addEventListener('change', (state) => {
   if (state === 'active' && readPalette()) notify()
 })
 
-/** True when the device offers wallpaper colors (Android 12+). */
 export function isDynamicColorAvailable() {
   if (palette === undefined) readPalette()
   return palette !== null
 }
 
-/** Follows the "Use device colors" setting. */
 export function setDynamicColorsEnabled(value: boolean) {
   if (value === enabled) return
   enabled = value
@@ -164,7 +162,6 @@ export function subscribeDynamicColors(listener: () => void) {
   }
 }
 
-/** Wallpaper-based light and dark themes, or null to use the built-in ones. */
 export function getDynamicThemes() {
   if (!enabled) return null
   if (palette === undefined) readPalette()

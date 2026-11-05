@@ -5,7 +5,6 @@ import type { EventSubDesiredSubscription } from './client'
 export type EventSubChannel = {
   login: string
   roomId: string
-  /** Broadcaster or moderator here. */
   canModerate: boolean
 }
 

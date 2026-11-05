@@ -1,8 +1,4 @@
-import {
-  twitchEmoteUrl,
-  type EmoteCatalog,
-  type EmoteEntry,
-} from '@/lib/emotes/emotes'
+import { twitchEmoteUrl, type EmoteCatalog, type EmoteEntry } from '@/lib/emotes/emotes'
 import { matchCheermote, type CheermoteCatalog } from '@/lib/twitch/cheermotes'
 import type { TwitchChatGif, TwitchEmote } from '@/lib/twitch/twitch-chat'
 
@@ -17,9 +13,7 @@ export type MessageToken =
   | { kind: 'mention'; text: string; login: string }
   | { kind: 'link'; text: string; url: string }
   | EmoteToken
-  /** A bits cheer, like "Cheer100": the tier's image, then the amount in its color. */
   | { kind: 'cheer'; text: string; url: string; amount: number; color: string }
-  /** A Tier 2/3 subscriber GIF. `text` is the part of the message it replaces. */
   | { kind: 'gif'; text: string; url: string; id: string }
 
 export type TokenizedMessage = {
@@ -37,29 +31,27 @@ function linkUrl(word: string) {
 }
 
 export type TokenizeOptions = {
-  /** Twitch emotes from the IRC tag, sorted by position. */
   twitchEmotes: readonly TwitchEmote[]
   gifs?: readonly TwitchChatGif[]
   catalog: EmoteCatalog | null
-  /** Set only for messages with bits; words like "Cheer100" become cheers. */
   cheermotes?: CheermoteCatalog | null
   selfLogin: string | null
-  /** Stack zero-width emotes on the emote before them. Off renders them inline. */
   zeroWidth?: boolean
 }
 
 type Span = { start: number; end: number; emote?: TwitchEmote; gif?: TwitchChatGif }
 
-/**
- * Splits a chat message into render tokens. Each word becomes its own token so
- * the row can wrap word-by-word around inline emotes (spacing comes from the
- * row's column gap, so tokens carry no whitespace).
- */
 export function tokenizeMessage(text: string, options: TokenizeOptions): TokenizedMessage {
-  const { twitchEmotes, gifs = [], catalog, cheermotes = null, selfLogin, zeroWidth = true } = options
+  const {
+    twitchEmotes,
+    gifs = [],
+    catalog,
+    cheermotes = null,
+    selfLogin,
+    zeroWidth = true,
+  } = options
   const tokens: MessageToken[] = []
   const self = selfLogin?.toLowerCase() ?? null
-  // A word can only spell the login if the whole text contains it.
   const selfInText = self ? text.toLowerCase().includes(self) : false
   let mentionsSelf = false
 
@@ -72,11 +64,16 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
     tokens.push({ kind: 'emote', emote, overlays: null })
   }
 
-  // Cheers win over emotes with the same code, like in Peepochat.
   const pushCheer = (word: string) => {
     const cheer = cheermotes ? matchCheermote(cheermotes, word) : null
     if (!cheer) return false
-    tokens.push({ kind: 'cheer', text: word, url: cheer.url, amount: cheer.amount, color: cheer.color })
+    tokens.push({
+      kind: 'cheer',
+      text: word,
+      url: cheer.url,
+      amount: cheer.amount,
+      color: cheer.color,
+    })
     return true
   }
 
@@ -130,7 +127,12 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
     pushWords(text.slice(cursor, span.start))
     cursor = span.end + 1
     if (span.gif) {
-      tokens.push({ kind: 'gif', text: text.slice(span.start, cursor), url: span.gif.url, id: span.gif.id })
+      tokens.push({
+        kind: 'gif',
+        text: text.slice(span.start, cursor),
+        url: span.gif.url,
+        id: span.gif.id,
+      })
       continue
     }
     const emote = span.emote!
@@ -148,11 +150,6 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
   return { tokens, mentionsSelf }
 }
 
-/**
- * Whether a message mentions `selfLogin`, by the same rules as
- * `tokenizeMessage` but without building tokens. Cheap enough to run on every
- * message while Pocket is in the background.
- */
 export function textMentionsLogin(text: string, selfLogin: string | null): boolean {
   const self = selfLogin?.toLowerCase()
   if (!self || !text.toLowerCase().includes(self)) return false

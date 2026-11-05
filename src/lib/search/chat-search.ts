@@ -1,12 +1,6 @@
 import type { ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
-/**
- * Tag-based chat search, ported from Peepochat's `chat-search.ts`. A query is
- * filters (`in:`, `from:`, `role:`, `has:`) plus free keywords; every keyword
- * must match the message text or the sender's name.
- */
-
 export const CHAT_SEARCH_FILTER_KEYS = ['in', 'from', 'role', 'has'] as const
 
 export type ChatSearchFilterKey = (typeof CHAT_SEARCH_FILTER_KEYS)[number]
@@ -48,7 +42,6 @@ export type ChatSearchSuggestion =
 
 export type ChatSearchResult = {
   row: ChatMessageRow
-  /** Normalized login of the channel the message is in. */
   channel: string
 }
 
@@ -146,7 +139,6 @@ export function isChatSearchQueryActive(parsed: ParsedChatSearchQuery) {
   return parsed.filters.length > 0 || parsed.keywords.length > 0
 }
 
-/** The word under the cursor, keeping a quoted filter value in one piece. */
 export function getChatSearchTokenAtCursor(query: string, cursor: number): ChatSearchToken {
   const clamped = Math.max(0, Math.min(cursor, query.length))
   let quoted = false
@@ -173,7 +165,6 @@ export function getChatSearchTokenAtCursor(query: string, cursor: number): ChatS
   return { start, end, text: query.slice(start, end) }
 }
 
-/** Swaps the token for `insert`. A finished filter gets a trailing space so it turns into a chip. */
 export function replaceChatSearchToken(query: string, token: ChatSearchToken, insert: string) {
   const spacer = insert.endsWith(':') ? '' : ' '
   const trailing = query.slice(token.end).replace(/^\s*/, '')
@@ -189,11 +180,10 @@ function isIncompleteQuotedFilter(text: string, filter: ParsedFilter) {
   return valuePart.startsWith('"') && !valuePart.slice(1).includes('"')
 }
 
-/**
- * Pulls finished filters out of typed text so they can become chips. A filter
- * counts as finished once something (even a space) follows it.
- */
-export function splitCommittedSearchQuery(text: string): { filters: ChatSearchFilter[]; remainder: string } {
+export function splitCommittedSearchQuery(text: string): {
+  filters: ChatSearchFilter[]
+  remainder: string
+} {
   const parsed = parseChatSearchQuery(text)
   if (parsed.filters.length === 0) return { filters: [], remainder: text }
 
@@ -218,7 +208,9 @@ export function splitCommittedSearchQuery(text: string): { filters: ChatSearchFi
 
 export function serializeChatSearchQuery(filters: ChatSearchFilter[], remainder: string) {
   const filterText = filters
-    .map((filter) => `${filter.key}:${/\s/.test(filter.value) ? `"${filter.value}"` : filter.value}`)
+    .map(
+      (filter) => `${filter.key}:${/\s/.test(filter.value) ? `"${filter.value}"` : filter.value}`,
+    )
     .join(' ')
   if (!filterText) return remainder
   const rest = remainder.replace(/^\s+/, '')
@@ -239,10 +231,15 @@ export function resolveChannelSearchLogin(value: string, channels: ChatSearchCha
   return match?.login ?? ''
 }
 
-/** Channels to search. With no `in:` filter (or `in:*`) that's every channel. */
-export function resolveSearchChannelLogins(parsed: ParsedChatSearchQuery, channels: ChatSearchChannel[]) {
+export function resolveSearchChannelLogins(
+  parsed: ParsedChatSearchQuery,
+  channels: ChatSearchChannel[],
+) {
   const inFilters = parsed.filters.filter((filter) => filter.key === 'in')
-  if (inFilters.length === 0 || inFilters.some((filter) => isAllChannelsSearchValue(filter.value))) {
+  if (
+    inFilters.length === 0 ||
+    inFilters.some((filter) => isAllChannelsSearchValue(filter.value))
+  ) {
     return channels.map((channel) => channel.login)
   }
   const resolved = new Set<string>()
@@ -256,7 +253,10 @@ export function resolveSearchChannelLogins(parsed: ParsedChatSearchQuery, channe
 function matchesFrom(row: ChatMessageRow, value: string) {
   const needle = value.trim().replace(/^@/, '').toLowerCase()
   if (!needle) return false
-  return row.message.userName.toLowerCase() === needle || row.message.displayName.toLowerCase() === needle
+  return (
+    row.message.userName.toLowerCase() === needle ||
+    row.message.displayName.toLowerCase() === needle
+  )
 }
 
 function matchesRole(row: ChatMessageRow, value: string) {
@@ -280,13 +280,14 @@ function matchesRole(row: ChatMessageRow, value: string) {
 
 function matchesHas(row: ChatMessageRow, value: string) {
   const { message, tokens } = row
-  // Rows built in the background have no tokens yet; fall back to the raw message.
   const tokenized = !row.unprepared
   switch (value.trim().toLowerCase()) {
     case 'link':
     case 'links':
     case 'url':
-      return tokenized ? tokens.some((token) => token.kind === 'link') : URL_PATTERN.test(message.text)
+      return tokenized
+        ? tokens.some((token) => token.kind === 'link')
+        : URL_PATTERN.test(message.text)
     case 'emote':
     case 'emotes':
       return tokenized ? tokens.some((token) => token.kind === 'emote') : message.emotes.length > 0
@@ -295,7 +296,9 @@ function matchesHas(row: ChatMessageRow, value: string) {
       return (message.gifs?.length ?? 0) > 0
     case 'mention':
     case 'mentions':
-      return tokenized ? tokens.some((token) => token.kind === 'mention') : MENTION_PATTERN.test(message.text)
+      return tokenized
+        ? tokens.some((token) => token.kind === 'mention')
+        : MENTION_PATTERN.test(message.text)
     default:
       return false
   }
@@ -309,24 +312,24 @@ function matchesFilters(row: ChatMessageRow, parsed: ParsedChatSearchQuery) {
   return parsed.filters.every((filter) => filter.key !== 'has' || matchesHas(row, filter.value))
 }
 
-/** Matches any keyword, for highlighting results. Null without keywords. */
 export function keywordHighlightPattern(parsed: ParsedChatSearchQuery): RegExp | null {
   const keywords = parsed.keywords.filter(Boolean)
   if (keywords.length === 0) return null
-  // Longest first, so "pog" doesn't win over "pogchamp".
   const alternatives = [...keywords].sort((a, b) => b.length - a.length).map(escapeRegExp)
   return new RegExp(`(${alternatives.join('|')})`, 'gi')
 }
 
 export type ChatSearchOptions = {
   includeDeleted: boolean
-  /** Login to nickname; keywords match nicknames too. */
   nicknames: ReadonlyMap<string, string>
-  /** Users left out of results, e.g. blocked ones. */
   isHiddenUser?: ((userId: string | null, login: string) => boolean) | null
 }
 
-export function matchChatSearchRow(row: ChatMessageRow, parsed: ParsedChatSearchQuery, options: ChatSearchOptions) {
+export function matchChatSearchRow(
+  row: ChatMessageRow,
+  parsed: ParsedChatSearchQuery,
+  options: ChatSearchOptions,
+) {
   if (!options.includeDeleted && row.deleted) return false
   if (options.isHiddenUser?.(row.message.userId, row.message.userName)) return false
   if (!matchesFilters(row, parsed)) return false
@@ -340,22 +343,25 @@ export function matchChatSearchRow(row: ChatMessageRow, parsed: ParsedChatSearch
   return parsed.keywords.every((keyword) => {
     const needle = keyword.toLowerCase()
     return (
-      text.includes(needle) || displayName.includes(needle) || userName.includes(needle) || nickname.includes(needle)
+      text.includes(needle) ||
+      displayName.includes(needle) ||
+      userName.includes(needle) ||
+      nickname.includes(needle)
     )
   })
 }
 
-/** Matching messages across channels, newest first. `rowsByChannel` holds each channel's rows, newest first. */
 export function searchChatRows(
   rowsByChannel: readonly { channel: string; rows: readonly ChatRow[] }[],
   parsed: ParsedChatSearchQuery,
-  options: ChatSearchOptions
+  options: ChatSearchOptions,
 ): ChatSearchResult[] {
   if (!isChatSearchQueryActive(parsed)) return []
   const results: ChatSearchResult[] = []
   for (const { channel, rows } of rowsByChannel) {
     for (const row of rows) {
-      if (row.kind === 'chat' && matchChatSearchRow(row, parsed, options)) results.push({ row, channel })
+      if (row.kind === 'chat' && matchChatSearchRow(row, parsed, options))
+        results.push({ row, channel })
     }
   }
   if (rowsByChannel.length > 1) {
@@ -370,10 +376,9 @@ export function searchChatRows(
   return results
 }
 
-/** People who spoke in these channels, most recent first, for `from:` suggestions. */
 export function collectRecentSearchUsers(
   rowsByChannel: readonly { rows: readonly ChatRow[] }[],
-  isHiddenUser?: ChatSearchOptions['isHiddenUser']
+  isHiddenUser?: ChatSearchOptions['isHiddenUser'],
 ): ChatSearchUser[] {
   const seen = new Set<string>()
   const users: { user: ChatSearchUser; at: string }[] = []
@@ -404,11 +409,6 @@ function filterSuggestions(): ChatSearchSuggestion[] {
   }))
 }
 
-/**
- * Suggestions for the word being typed: filter names, then values once a
- * filter's colon is in. With nothing typed it offers the filter names, so
- * they're a tap away on a phone keyboard.
- */
 export function getChatSearchSuggestions({
   token,
   channels,
@@ -439,11 +439,17 @@ export function getChatSearchSuggestions({
   switch (key) {
     case 'in': {
       const suggestions: ChatSearchSuggestion[] = []
-      if (!needle || '*'.startsWith(needle)) suggestions.push({ kind: 'channel', id: 'in:*', insert: 'in:*', channel: null })
+      if (!needle || '*'.startsWith(needle))
+        suggestions.push({ kind: 'channel', id: 'in:*', insert: 'in:*', channel: null })
       for (const channel of channels) {
         if (suggestions.length >= MAX_VALUE_SUGGESTIONS) break
         if (startsWith(channel.login, channel.displayName)) {
-          suggestions.push({ kind: 'channel', id: `in:${channel.login}`, insert: `in:${channel.login}`, channel })
+          suggestions.push({
+            kind: 'channel',
+            id: `in:${channel.login}`,
+            insert: `in:${channel.login}`,
+            channel,
+          })
         }
       }
       return suggestions
@@ -473,7 +479,6 @@ export function getChatSearchSuggestions({
   }
 }
 
-/** How a committed filter reads on its chip: names instead of logins where we know them. */
 export function describeChatSearchFilter(filter: ChatSearchFilter, channels: ChatSearchChannel[]) {
   if (filter.key === 'in') {
     if (isAllChannelsSearchValue(filter.value)) return 'All channels'

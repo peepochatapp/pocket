@@ -10,7 +10,8 @@ export type ChatModes = {
   uniqueMode: boolean
 }
 
-export type ChatModeKey = 'emoteOnly' | 'subscribersOnly' | 'followersOnly' | 'slowMode' | 'uniqueMode'
+export type ChatModeKey =
+  'emoteOnly' | 'subscribersOnly' | 'followersOnly' | 'slowMode' | 'uniqueMode'
 
 export const DEFAULT_CHAT_MODES: ChatModes = {
   emoteOnly: false,
@@ -82,13 +83,13 @@ function joinList(items: string[]): string {
   return `${items.slice(0, -1).join(', ')}, and ${items[items.length - 1]}`
 }
 
-/** "This room is in slow mode (30 seconds) and emote-only mode." Null when no mode is on. */
 export function formatChatModesSummary(modes: ChatModes): string | null {
-  const parts = CHAT_MODE_ROWS.filter((row) => modes[row.key]).map((row) => modeLabel(modes, row.key))
+  const parts = CHAT_MODE_ROWS.filter((row) => modes[row.key]).map((row) =>
+    modeLabel(modes, row.key),
+  )
   return parts.length > 0 ? `This room is in ${joinList(parts)}.` : null
 }
 
-/** One line per mode that turned on, off, or changed its duration. */
 export function describeChatModeChanges(previous: ChatModes, next: ChatModes): string[] {
   const lines: string[] = []
   for (const { key } of CHAT_MODE_ROWS) {
@@ -104,7 +105,6 @@ export function describeChatModeChanges(previous: ChatModes, next: ChatModes): s
   return lines
 }
 
-/** Twitch NOTICEs that repeat what the ROOMSTATE messages above already say. */
 export const MODE_CHANGE_NOTICE_IDS = new Set([
   'emote_only_on',
   'emote_only_off',

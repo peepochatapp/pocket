@@ -25,14 +25,11 @@ class StartOptions : Record {
 }
 
 class ChatNotificationOptions : Record {
-  /** "ping" or "live". */
   @Field var kind: String = "ping"
-  /** Unique per notification; the same key replaces the earlier one. */
   @Field var key: String = ""
   @Field var channelLogin: String = ""
   @Field var title: String = ""
   @Field var body: String = ""
-  /** Opened in Pocket when the notification is tapped. */
   @Field var url: String = ""
 }
 
@@ -63,7 +60,6 @@ class BackgroundConnectionModule : Module() {
       if (instance?.get() === this@BackgroundConnectionModule) instance = null
     }
 
-    /** Starts (or updates) the service. Only works while the app is on screen. */
     Function("start") { options: StartOptions ->
       val intent = Intent(context, BackgroundConnectionService::class.java)
         .setAction(BackgroundConnectionService.ACTION_START)
@@ -114,7 +110,6 @@ class BackgroundConnectionModule : Module() {
       ChatNotifications.cancelAll(context)
     }
 
-    /** Android's Data Saver is on and Pocket isn't exempt from it. */
     Function("isDataSaverEnabled") { isDataSaverEnabled() }
 
     Function("openNotificationSettings") {
@@ -168,7 +163,6 @@ class BackgroundConnectionModule : Module() {
     private var instance: WeakReference<BackgroundConnectionModule>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
-    /** Sends an event to JS if the React instance is still around. */
     fun emit(name: String, body: Map<String, Any?>) {
       val module = instance?.get() ?: return
       mainHandler.post {

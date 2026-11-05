@@ -13,8 +13,6 @@ import {
   TWITCH_CLIENT_ID,
 } from '@/lib/twitch/twitch-oauth'
 
-// How long to wait for the callback link after Pocket comes back to the
-// foreground before deciding the browser was closed without finishing.
 const RETURN_GRACE_MS = 1500
 
 export type TwitchSignInStatus = 'idle' | 'waiting' | 'finishing'
@@ -57,7 +55,6 @@ export function useTwitchSignIn() {
           throw new Error('This token was issued for a different Twitch application.')
         }
         const user = await fetchTwitchUser(result.accessToken, validated.clientId)
-        // Signing in swaps this screen out, so there's no state to reset after.
         await setAccount({
           id: user.id,
           login: user.login,
@@ -74,7 +71,7 @@ export function useTwitchSignIn() {
         setError(err instanceof Error ? err.message : 'Twitch login failed unexpectedly.')
       }
     },
-    [setAccount]
+    [setAccount],
   )
 
   // Warm starts arrive as link events; if Android killed Pocket while the

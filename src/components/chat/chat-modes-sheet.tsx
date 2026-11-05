@@ -1,7 +1,11 @@
 import { useState, useSyncExternalStore } from 'react'
 import { StyleSheet, Text, View } from 'react-native'
 
-import { SettingsGroup, SettingsSelectRow, SettingsSwitchRow } from '@/components/settings/settings-primitives'
+import {
+  SettingsGroup,
+  SettingsSelectRow,
+  SettingsSwitchRow,
+} from '@/components/settings/settings-primitives'
 import { Sheet } from '@/components/ui/sheet'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -30,22 +34,30 @@ type Props = {
   canManage: boolean
 }
 
-/** Toggles a channel's chat modes, like Peepochat's sword menu. */
 export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Props) {
   const colors = useTheme()
   const { account } = usePeepochat()
-  const modes = useSyncExternalStore(chatStore.subscribeMeta, () => chatStore.getMeta().modes[channelLogin] ?? null)
+  const modes = useSyncExternalStore(
+    chatStore.subscribeMeta,
+    () => chatStore.getMeta().modes[channelLogin] ?? null,
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  // Shown until Twitch's ROOMSTATE confirms the change, so switches don't flick back.
-  const [optimistic, setOptimistic] = useState<{ base: ChatModes | null; patch: Partial<ChatModes> } | null>(null)
-  const [preferredFollowers, setPreferredFollowers] = useState<number>(DEFAULT_FOLLOWERS_ONLY_MINUTES)
+  const [optimistic, setOptimistic] = useState<{
+    base: ChatModes | null
+    patch: Partial<ChatModes>
+  } | null>(null)
+  const [preferredFollowers, setPreferredFollowers] = useState<number>(
+    DEFAULT_FOLLOWERS_ONLY_MINUTES,
+  )
   const [preferredSlow, setPreferredSlow] = useState<number>(DEFAULT_SLOW_MODE_SECONDS)
 
   if (optimistic && optimistic.base !== modes) setOptimistic(null)
   const shown: ChatModes = { ...(modes ?? DEFAULT_CHAT_MODES), ...optimistic?.patch }
   const followersDuration = shown.followersOnly ? shown.followersOnlyMinutes : preferredFollowers
-  const slowDuration = shown.slowMode ? shown.slowModeSeconds || DEFAULT_SLOW_MODE_SECONDS : preferredSlow
+  const slowDuration = shown.slowMode
+    ? shown.slowModeSeconds || DEFAULT_SLOW_MODE_SECONDS
+    : preferredSlow
   const disabled = !canManage || busy || modes === null
 
   const apply = async (settings: ChatSettingsPatch, patch: Partial<ChatModes>) => {
@@ -87,13 +99,15 @@ export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Pr
         return apply({ uniqueChatMode: enabled }, { uniqueMode: enabled })
       case 'followersOnly':
         return apply(
-          enabled ? { followerMode: true, followerModeDuration: followersDuration } : { followerMode: false },
-          { followersOnly: enabled, followersOnlyMinutes: enabled ? followersDuration : 0 }
+          enabled
+            ? { followerMode: true, followerModeDuration: followersDuration }
+            : { followerMode: false },
+          { followersOnly: enabled, followersOnlyMinutes: enabled ? followersDuration : 0 },
         )
       case 'slowMode':
         return apply(
           enabled ? { slowMode: true, slowModeWaitTime: slowDuration } : { slowMode: false },
-          { slowMode: enabled, slowModeSeconds: enabled ? slowDuration : 0 }
+          { slowMode: enabled, slowModeSeconds: enabled ? slowDuration : 0 },
         )
     }
   }
@@ -101,13 +115,17 @@ export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Pr
   const pickFollowers = (minutes: number) => {
     setPreferredFollowers(minutes)
     if (shown.followersOnly) {
-      void apply({ followerMode: true, followerModeDuration: minutes }, { followersOnlyMinutes: minutes })
+      void apply(
+        { followerMode: true, followerModeDuration: minutes },
+        { followersOnlyMinutes: minutes },
+      )
     }
   }
 
   const pickSlow = (seconds: number) => {
     setPreferredSlow(seconds)
-    if (shown.slowMode) void apply({ slowMode: true, slowModeWaitTime: seconds }, { slowModeSeconds: seconds })
+    if (shown.slowMode)
+      void apply({ slowMode: true, slowModeWaitTime: seconds }, { slowModeSeconds: seconds })
   }
 
   return (
@@ -158,7 +176,6 @@ export function ChatModesSheet({ visible, onClose, channelLogin, canManage }: Pr
   )
 }
 
-/** Shows the current length; tapping opens a sheet of lengths over this one. */
 function DurationRow({
   title,
   options,
@@ -174,7 +191,6 @@ function DurationRow({
   disabled: boolean
   onPick: (value: number) => void
 }) {
-  // The channel may already use a length that isn't one of the presets.
   const values = options.includes(value) ? options : [value, ...options]
   return (
     <SettingsSelectRow

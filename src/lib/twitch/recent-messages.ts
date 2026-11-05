@@ -3,18 +3,15 @@ import { HttpError } from '@/lib/net/http'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 import { parseIrcPrivmsg, type TwitchChatMessage } from '@/lib/twitch/twitch-chat'
 
-const RECENT_MESSAGES_BASE =
-  'https://recent-messages.robotty.de/api/v2/recent-messages'
+const RECENT_MESSAGES_BASE = 'https://recent-messages.robotty.de/api/v2/recent-messages'
 
-// Same wording as Peepochat.
-export const RECENT_MESSAGES_UNAVAILABLE_TEXT = "Recent chat history isn't available for this channel."
+export const RECENT_MESSAGES_UNAVAILABLE_TEXT =
+  "Recent chat history isn't available for this channel."
 export const RECENT_MESSAGES_ERROR_TEXT = "Couldn't load recent messages right now."
 
 export type RecentMessagesOutcome =
   | { status: 'success'; messages: TwitchChatMessage[] }
-  /** The service won't serve this channel (opted out, banned, invalid login). */
   | { status: 'unavailable' }
-  /** The service is down or unreachable. */
   | { status: 'error'; message: string }
 
 function isDeletedLine(raw: string) {
@@ -23,13 +20,9 @@ function isDeletedLine(raw: string) {
   return /(?:^|;)rm-deleted=1(?:;|$)/.test(raw.slice(1, tagsEnd))
 }
 
-/**
- * Recent chat history from recent-messages.robotty.de (same source Peepochat
- * uses), so a channel isn't empty when you open it.
- */
 export async function fetchRecentMessages(
   channelLogin: string,
-  limit: number
+  limit: number,
 ): Promise<RecentMessagesOutcome> {
   const login = normalizeChannelLogin(channelLogin)
   if (!login) return { status: 'success', messages: [] }

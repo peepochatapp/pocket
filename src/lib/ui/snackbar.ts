@@ -3,20 +3,17 @@ import { AccessibilityInfo } from 'react-native'
 
 import type { IconName } from '@/components/ui/icon'
 
-/** A short message about something that just happened, optionally with a way to undo it. */
 export type Snackbar = {
   id: number
   message: string
   icon?: IconName
   action?: { label: string; onPress: () => void }
-  /** How long it stays up, in ms. */
   duration: number
 }
 
 type ShowOptions = Omit<Snackbar, 'id' | 'duration'> & { duration?: number }
 
 const SHORT_MS = 3_000
-/** Long enough to read the message and reach the button. */
 const WITH_ACTION_MS = 5_000
 
 let current: Snackbar | null = null
@@ -28,7 +25,6 @@ function emit() {
   for (const listener of listeners) listener()
 }
 
-/** Shows a snackbar, replacing any that's up. Returns its id. */
 export function showSnackbar(options: ShowOptions): number {
   const id = nextId++
   current = {
@@ -43,7 +39,6 @@ export function showSnackbar(options: ShowOptions): number {
   return id
 }
 
-/** Hides the snackbar, or only the one with `id` if that's still the one showing. */
 export function dismissSnackbar(id?: number) {
   if (!current || (id !== undefined && current.id !== id)) return
   current = null
@@ -52,7 +47,6 @@ export function dismissSnackbar(id?: number) {
   emit()
 }
 
-/** Shows "<message>" with an Undo button that runs `undo`. */
 export function showUndoSnackbar(message: string, undo: () => void, icon?: IconName) {
   return showSnackbar({ message, icon, action: { label: 'Undo', onPress: undo } })
 }
@@ -68,11 +62,6 @@ export function useSnackbar(): Snackbar | null {
   return useSyncExternalStore(subscribe, () => current)
 }
 
-/*
- * Several screens can have a snackbar slot mounted at once (chat under
- * settings, a sheet over chat). Sheets are see-through around the edges, so
- * only the slot mounted last, the frontmost, draws the snackbar.
- */
 let slots: number[] = []
 let nextSlot = 1
 const slotListeners = new Set<() => void>()
@@ -89,7 +78,6 @@ function setSlots(next: number[]) {
   for (const listener of slotListeners) listener()
 }
 
-/** Registers a slot while mounted; true while it's the frontmost one. */
 export function useFrontSnackbarSlot(): boolean {
   const [id] = useState(() => nextSlot++)
   useEffect(() => {

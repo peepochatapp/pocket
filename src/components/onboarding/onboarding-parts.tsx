@@ -1,6 +1,13 @@
 import { useEffect, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import Animated, { FadeIn, FadeInLeft, FadeInRight, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated'
+import Animated, {
+  FadeIn,
+  FadeInLeft,
+  FadeInRight,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Icon, type IconName } from '@/components/ui/icon'
@@ -9,12 +16,10 @@ import { useTheme } from '@/hooks/use-theme'
 
 export type StepDirection = 1 | -1
 
-/** Content slides in from the side it came from: forward from the right, back from the left. */
 export function stepEntering(direction: StepDirection) {
   return (direction > 0 ? FadeInRight : FadeInLeft).duration(260)
 }
 
-/** Back button and how far along the steps are. Stays mounted while steps change. */
 export function OnboardingHeader({
   onBack,
   progress,
@@ -27,7 +32,10 @@ export function OnboardingHeader({
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   return (
-    <Animated.View entering={FadeIn.duration(200)} style={[styles.header, { paddingTop: insets.top + Spacing.two }]}>
+    <Animated.View
+      entering={FadeIn.duration(200)}
+      style={[styles.header, { paddingTop: insets.top + Spacing.two }]}
+    >
       <Pressable
         onPress={onBack ?? undefined}
         disabled={!onBack}
@@ -41,18 +49,19 @@ export function OnboardingHeader({
             borderColor: colors.chromeButtonBorder,
             opacity: onBack ? 1 : 0,
           },
-        ]}>
+        ]}
+      >
         <Icon name="back" size={22} color={colors.text} />
       </Pressable>
       <View
         style={styles.progress}
         accessibilityRole="progressbar"
-        accessibilityLabel={`Step ${progress} of ${total}`}>
+        accessibilityLabel={`Step ${progress} of ${total}`}
+      >
         {Array.from({ length: total }, (_, index) => (
           <ProgressSegment key={index} filled={index < progress} />
         ))}
       </View>
-      {/* Balances the back button so the bar sits centered. */}
       <View style={styles.back} />
     </Animated.View>
   )
@@ -68,17 +77,16 @@ function ProgressSegment({ filled }: { filled: boolean }) {
   return (
     <View style={[styles.segment, { backgroundColor: colors.backgroundSelected }]}>
       <Animated.View
-        style={[styles.segmentFill, { backgroundColor: colors.chatLink, transformOrigin: 'left' }, fillStyle]}
+        style={[
+          styles.segmentFill,
+          { backgroundColor: colors.chatLink, transformOrigin: 'left' },
+          fillStyle,
+        ]}
       />
     </View>
   )
 }
 
-/**
- * One onboarding step: title and description, then the step's own content,
- * with its actions on a tray pinned to the bottom like the app's sheets.
- * `fill` hands the body the remaining height (for lists) instead of scrolling it.
- */
 export function StepLayout({
   direction,
   title,
@@ -118,7 +126,8 @@ export function StepLayout({
           <ScrollView
             style={styles.step}
             contentContainerStyle={styles.scrollContent}
-            keyboardShouldPersistTaps="handled">
+            keyboardShouldPersistTaps="handled"
+          >
             {heading}
             {children ? <View style={styles.body}>{children}</View> : null}
           </ScrollView>
@@ -129,7 +138,6 @@ export function StepLayout({
   )
 }
 
-/** Tinted tray for a screen's actions, running through the bottom safe area. */
 export function ActionTray({ children }: { children: ReactNode }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
@@ -142,13 +150,13 @@ export function ActionTray({ children }: { children: ReactNode }) {
           borderTopColor: colors.inputBorder,
           paddingBottom: insets.bottom + Spacing.three,
         },
-      ]}>
+      ]}
+    >
       {children}
     </View>
   )
 }
 
-/** The one main action on a screen, in the app's purple shine. */
 export function PrimaryButton({
   label,
   onPress,
@@ -177,7 +185,8 @@ export function PrimaryButton({
           experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
           opacity: disabled ? 0.45 : pressed || busy ? 0.8 : 1,
         },
-      ]}>
+      ]}
+    >
       {busy ? (
         <ActivityIndicator color={colors.primaryForeground} />
       ) : (
@@ -187,7 +196,6 @@ export function PrimaryButton({
   )
 }
 
-/** A quieter alternative, in the app's tile-button style. */
 export function SecondaryButton({
   label,
   icon,
@@ -215,7 +223,8 @@ export function SecondaryButton({
           backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
           opacity: disabled ? 0.5 : 1,
         },
-      ]}>
+      ]}
+    >
       {busy ? (
         <ActivityIndicator size="small" color={colors.text} />
       ) : icon ? (
@@ -226,13 +235,13 @@ export function SecondaryButton({
   )
 }
 
-/** Small print under the actions. Errors use the destructive color. */
 export function TrayNote({ children, error = false }: { children: ReactNode; error?: boolean }) {
   const colors = useTheme()
   return (
     <Text
       style={[styles.note, { color: error ? colors.destructive : colors.textSecondary }]}
-      accessibilityLiveRegion={error ? 'polite' : 'none'}>
+      accessibilityLiveRegion={error ? 'polite' : 'none'}
+    >
       {children}
     </Text>
   )

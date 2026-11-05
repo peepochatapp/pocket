@@ -12,7 +12,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
-import { AVATAR_SIZE, SwipeableNotificationRow } from '@/components/notifications/swipeable-notification-row'
+import {
+  AVATAR_SIZE,
+  SwipeableNotificationRow,
+} from '@/components/notifications/swipeable-notification-row'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
 import { SlidingIndicator } from '@/components/ui/sliding-indicator'
@@ -38,10 +41,8 @@ const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 const BUTTON_IN = FadeIn.duration(160)
 const BUTTON_OUT = FadeOut.duration(120)
 const ROW_LAYOUT = LinearTransition.duration(200)
-/** Room under the last row so the floating buttons don't cover it. */
 const FLOATING_CLEARANCE = 80
 const FLOATING_BUTTON_HEIGHT = 48
-/** Padding around, and gap between, the header tabs. */
 const TAB_INSET = 3
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
@@ -66,8 +67,11 @@ function escapeRegExp(value: string) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-/** Splits the text around what set the ping off, so it can be highlighted. */
-function splitPingMatch(text: string, ruleId: string, pattern: string): [string, string, string] | null {
+function splitPingMatch(
+  text: string,
+  ruleId: string,
+  pattern: string,
+): [string, string, string] | null {
   if (!pattern) return null
   let regex: RegExp
   try {
@@ -83,7 +87,6 @@ function splitPingMatch(text: string, ruleId: string, pattern: string): [string,
   return [text.slice(0, match.index), match[0], text.slice(match.index + match[0].length)]
 }
 
-/** Keeps "5m ago" fresh while the panel is open. */
 function useNow(intervalMs: number) {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
@@ -93,7 +96,6 @@ function useNow(intervalMs: number) {
   return now
 }
 
-
 type Tab = 'pings' | 'live'
 
 const TABS: { value: Tab; label: string; icon: IconName }[] = [
@@ -101,13 +103,24 @@ const TABS: { value: Tab; label: string; icon: IconName }[] = [
   { value: 'live', label: 'Live', icon: 'live' },
 ]
 
-/** Slim Pings/Live switcher that sits in the header, under the title. */
-function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Tab, number>; onChange: (tab: Tab) => void }) {
+function HeaderTabs({
+  value,
+  counts,
+  onChange,
+}: {
+  value: Tab
+  counts: Record<Tab, number>
+  onChange: (tab: Tab) => void
+}) {
   const colors = useTheme()
   return (
     <View
       accessibilityRole="tablist"
-      style={[styles.tabs, { backgroundColor: colors.chromeButton, borderColor: colors.chromeButtonBorder }]}>
+      style={[
+        styles.tabs,
+        { backgroundColor: colors.chromeButton, borderColor: colors.chromeButtonBorder },
+      ]}
+    >
       <SlidingIndicator
         count={TABS.length}
         index={TABS.findIndex((tab) => tab.value === value)}
@@ -128,7 +141,8 @@ function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Ta
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={`${tab.label}${countLabel(counts[tab.value])}`}
-            style={styles.tab}>
+            style={styles.tab}
+          >
             <Icon name={tab.icon} size={16} color={color} />
             <Text style={[styles.tabLabel, { color }]} numberOfLines={1}>
               {tab.label}
@@ -143,14 +157,8 @@ function HeaderTabs({ value, counts, onChange }: { value: Tab; counts: Record<Ta
   )
 }
 
-/** The swipe nudge plays once per app session. */
 let swipePeekShown = false
 
-/**
- * The id of the row to nudge: the first one, the first time this session the
- * panel opens with notifications in it. Cleared once the nudge has played, so
- * switching tabs doesn't replay it.
- */
 function useSwipePeek(firstId: string | undefined) {
   const [peekId, setPeekId] = useState<string | null>(null)
   useEffect(() => {
@@ -167,7 +175,6 @@ function useSwipePeek(firstId: string | undefined) {
   return peekId
 }
 
-/** A pill-shaped button that floats over the bottom of the list. */
 function FloatingButton({
   icon,
   label,
@@ -187,7 +194,12 @@ function FloatingButton({
       <Pressable
         accessibilityRole="button"
         onPress={onPress}
-        style={({ pressed }) => [styles.floatingButton, { backgroundColor: background }, pressed && styles.pressed]}>
+        style={({ pressed }) => [
+          styles.floatingButton,
+          { backgroundColor: background },
+          pressed && styles.pressed,
+        ]}
+      >
         <Icon name={icon} size={20} color={color} />
         <Text style={[styles.floatingButtonText, { color }]} numberOfLines={1}>
           {label}
@@ -197,7 +209,6 @@ function FloatingButton({
   )
 }
 
-/** Name, time and body; the row around it handles the avatar and touches. */
 function NotificationContent({
   name,
   time,
@@ -272,17 +283,28 @@ const PingRow = memo(function PingRow({
         onOpenPing(channelLogin, messageId)
       }}
       onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
-      onToggleRead={() => (unread ? notificationCenter.markRead('pings', id) : notificationCenter.markUnread('pings', id))}
-      onRemove={() => removeWithUndo('pings', [id])}>
+      onToggleRead={() =>
+        unread
+          ? notificationCenter.markRead('pings', id)
+          : notificationCenter.markUnread('pings', id)
+      }
+      onRemove={() => removeWithUndo('pings', [id])}
+    >
       <NotificationContent
         name={notification.displayName}
         time={formatRelativeTime(notification.receivedAt, now)}
-        subtitle={`Pinged you in ${channelLabel}`}>
+        subtitle={`Pinged you in ${channelLabel}`}
+      >
         <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={3}>
           {parts ? (
             <>
               {parts[0]}
-              <Text style={[styles.match, { backgroundColor: colors.chatMentionHighlight, color: colors.text }]}>
+              <Text
+                style={[
+                  styles.match,
+                  { backgroundColor: colors.chatMentionHighlight, color: colors.text },
+                ]}
+              >
                 {parts[1]}
               </Text>
               {parts[2]}
@@ -326,11 +348,15 @@ const LiveRow = memo(function LiveRow({
       avatar={<ChannelAvatar login={channelLogin} uri={profileImageUrl} size={AVATAR_SIZE} />}
       onPress={() => (selecting ? onToggleSelect(id) : onNavigate(channelLogin))}
       onLongPress={() => (selecting ? onToggleSelect(id) : onStartSelect(id))}
-      onToggleRead={() => (unread ? notificationCenter.markRead('live', id) : notificationCenter.markUnread('live', id))}
-      onRemove={() => removeWithUndo('live', [id])}>
+      onToggleRead={() =>
+        unread ? notificationCenter.markRead('live', id) : notificationCenter.markUnread('live', id)
+      }
+      onRemove={() => removeWithUndo('live', [id])}
+    >
       <NotificationContent
         name={channelLabel}
-        time={formatRelativeTime(notification.wentLiveAt, now)}>
+        time={formatRelativeTime(notification.wentLiveAt, now)}
+      >
         <Text style={[styles.rowBody, { color: colors.chatMessage }]} numberOfLines={2}>
           {formatLiveNotificationText(notification.gameName ?? '', notification.title)}
         </Text>
@@ -339,11 +365,11 @@ const LiveRow = memo(function LiveRow({
   )
 })
 
-/** Deletes notifications and offers to put them back. */
 function removeWithUndo(tab: NotificationTab, ids: string[]) {
   const removed = notificationCenter.dismissMany(tab, ids)
   if (removed.length === 0) return
-  const message = removed.length === 1 ? 'Notification deleted' : `${removed.length} notifications deleted`
+  const message =
+    removed.length === 1 ? 'Notification deleted' : `${removed.length} notifications deleted`
   showUndoSnackbar(message, () => notificationCenter.restore(tab, removed), 'delete')
 }
 
@@ -351,13 +377,6 @@ function countLabel(count: number) {
   return count > 0 ? ` (${count > 99 ? '99+' : count})` : ''
 }
 
-/**
- * Peepochat's notification center, reworked for touch: pings and go-lives in
- * tabs, swipe a row left to mark it read or right to delete it, hold one to
- * select several.
- * Pings found in chat history sit in the ping list, already read. Slides in
- * from the right, over the app shell.
- */
 export function NotificationCenterScreen({
   visible,
   onClose,
@@ -367,7 +386,6 @@ export function NotificationCenterScreen({
   visible: boolean
   onClose: () => void
   onNavigate: (login: string) => void
-  /** Opens a ping's channel, scrolled to the message. */
   onOpenPing: (login: string, messageId: string) => void
 }) {
   const colors = useTheme()
@@ -375,10 +393,8 @@ export function NotificationCenterScreen({
   const { account, channels, config } = usePeepochat()
   const center = useNotificationCenter()
   const [tab, setTab] = useState<Tab>('pings')
-  // null when not selecting.
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null)
 
-  // Live tab shows when live notifications can happen, or there are some to see.
   const liveEnabled =
     config.highlights.livePushNotificationsEnabled ||
     channels.some((channel) => channel.liveNotifications) ||
@@ -387,7 +403,6 @@ export function NotificationCenterScreen({
   const items: (PingNotification | LiveNotification)[] =
     activeTab === 'live' ? center.liveNotifications : center.pingNotifications
 
-  // Drop selected rows that are gone (removed, or pushed out by newer ones).
   const selected = useMemo(() => {
     if (!selection) return null
     const ids = new Set<string>()
@@ -402,7 +417,6 @@ export function NotificationCenterScreen({
     setTab(next)
   }, [])
 
-  // Closing the panel ends selecting.
   if (!visible && selection !== null) setSelection(null)
 
   useEffect(() => {
@@ -420,24 +434,46 @@ export function NotificationCenterScreen({
   const allSelected = selecting && selected.size === items.length
 
   return (
-    <Animated.View entering={OPEN} exiting={CLOSE} style={[styles.overlay, { backgroundColor: colors.chatBackground }]}>
+    <Animated.View
+      entering={OPEN}
+      exiting={CLOSE}
+      style={[styles.overlay, { backgroundColor: colors.chatBackground }]}
+    >
       <View
-        style={[styles.header, { backgroundColor: colors.sidebar, borderBottomColor: colors.divider, paddingTop: insets.top }]}>
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.sidebar,
+            borderBottomColor: colors.divider,
+            paddingTop: insets.top,
+          },
+        ]}
+      >
         <View style={styles.headerRow}>
           {selecting ? (
             <>
               <View style={styles.slot}>
                 <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
               </View>
-              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityLiveRegion="polite">
+              <Text
+                style={[styles.title, { color: colors.text }]}
+                numberOfLines={1}
+                accessibilityLiveRegion="polite"
+              >
                 {selected.size} selected
               </Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
                 hitSlop={8}
-                onPress={() => setSelection(allSelected ? null : new Set(items.map((item) => item.id)))}
-                style={({ pressed }) => [styles.textButton, pressed && { backgroundColor: colors.backgroundSelected }]}>
+                onPress={() =>
+                  setSelection(allSelected ? null : new Set(items.map((item) => item.id)))
+                }
+                style={({ pressed }) => [
+                  styles.textButton,
+                  pressed && { backgroundColor: colors.backgroundSelected },
+                ]}
+              >
                 <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
                   {allSelected ? 'Deselect all' : 'Select all'}
                 </Text>
@@ -446,7 +482,11 @@ export function NotificationCenterScreen({
           ) : (
             <>
               <View style={styles.titleInset} />
-              <Text style={[styles.title, { color: colors.text }]} numberOfLines={1} accessibilityRole="header">
+              <Text
+                style={[styles.title, { color: colors.text }]}
+                numberOfLines={1}
+                accessibilityRole="header"
+              >
                 Notifications
               </Text>
               <View style={styles.slot}>
@@ -509,7 +549,10 @@ function NotificationBody({
   const channelMeta = useMemo(() => {
     const map = new Map<string, { label: string; profileImageUrl?: string }>()
     for (const channel of channels) {
-      map.set(channel.login, { label: channel.displayName || channel.login, profileImageUrl: channel.profileImageUrl })
+      map.set(channel.login, {
+        label: channel.displayName || channel.login,
+        profileImageUrl: channel.profileImageUrl,
+      })
     }
     return map
   }, [channels])
@@ -520,25 +563,26 @@ function NotificationBody({
     for (const entry of pingNotifications) logins.add(entry.userName)
     return [...logins].sort()
   }, [pingNotifications])
-  // Re-renders the rows when pictures arrive.
   const avatarsVersion = useUserAvatars(senders, account)
 
-  const onStartSelect = useCallback((id: string) => onSelectionChange(new Set([id])), [onSelectionChange])
+  const onStartSelect = useCallback(
+    (id: string) => onSelectionChange(new Set([id])),
+    [onSelectionChange],
+  )
   const onToggleSelect = useCallback(
     (id: string) => {
       const next = new Set(selected ?? [])
       if (next.has(id)) next.delete(id)
       else next.add(id)
-      // Deselecting the last one leaves selection mode.
       onSelectionChange(next.size > 0 ? next : null)
     },
-    [onSelectionChange, selected]
+    [onSelectionChange, selected],
   )
 
-  const items: (PingNotification | LiveNotification)[] = tab === 'live' ? liveNotifications : pingNotifications
+  const items: (PingNotification | LiveNotification)[] =
+    tab === 'live' ? liveNotifications : pingNotifications
   const unreadCount = tab === 'live' ? center.liveCount : center.pingCount
   const selectedItems = selecting ? items.filter((item) => selected.has(item.id)) : []
-  // Mark read if any selected are unread; otherwise offer to mark them unread.
   const selectionHasUnread = selectedItems.some((item) => item.readAt === null)
 
   const peekId = useSwipePeek(items[0]?.id)
@@ -600,10 +644,12 @@ function NotificationBody({
     <View style={styles.body}>
       {list}
 
-      {/* Always above the floating buttons' row, so it doesn't jump when they come and go. */}
       <SnackbarSlot bottom={bottomInset + Spacing.three + FLOATING_BUTTON_HEIGHT + Spacing.two} />
 
-      <View pointerEvents="box-none" style={[styles.floating, { bottom: bottomInset + Spacing.three }]}>
+      <View
+        pointerEvents="box-none"
+        style={[styles.floating, { bottom: bottomInset + Spacing.three }]}
+      >
         {selecting ? (
           <>
             <FloatingButton

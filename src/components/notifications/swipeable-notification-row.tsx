@@ -18,10 +18,8 @@ import { Icon } from '@/components/ui/icon'
 import { Fonts, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
-/** How far a row has to travel before letting go does something. */
 const ACTION_DISTANCE = 96
 const SPRING = { damping: 22, stiffness: 260, mass: 0.7 }
-/** How far the nudge moves the row, to show there's something under it. */
 const PEEK_DISTANCE = 28
 export const AVATAR_SIZE = 38
 
@@ -33,12 +31,6 @@ function longPressTick() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
 }
 
-/**
- * A notification row for touch: swipe left to mark read (or unread), swipe
- * right to delete, hold to start selecting. While selecting, taps toggle the
- * row instead of opening it, and swipes are off. `peek` nudges the row left
- * a little, so people find the swipes.
- */
 export function SwipeableNotificationRow({
   unread,
   selecting,
@@ -55,7 +47,6 @@ export function SwipeableNotificationRow({
   selecting: boolean
   selected: boolean
   peek?: boolean
-  /** Swapped for a checkbox while selecting, like Gmail. */
   avatar: ReactNode
   children: ReactNode
   onPress: () => void
@@ -66,13 +57,14 @@ export function SwipeableNotificationRow({
   const colors = useTheme()
   const { width } = useWindowDimensions()
   const offset = useSharedValue(0)
-  const armed = useSharedValue(0) // -1 read, 1 delete, 0 neither
+  const armed = useSharedValue(0)
   const pressed = useSharedValue(0)
   const removing = useSharedValue(false)
-  // 1 while selecting: the avatar flips over to a checkbox.
   const selectMode = useSharedValue(selecting ? 1 : 0)
   useEffect(() => {
-    selectMode.set(withTiming(selecting ? 1 : 0, { duration: 180, easing: Easing.out(Easing.quad) }))
+    selectMode.set(
+      withTiming(selecting ? 1 : 0, { duration: 180, easing: Easing.out(Easing.quad) }),
+    )
   }, [selectMode, selecting])
 
   useEffect(() => {
@@ -82,9 +74,9 @@ export function SwipeableNotificationRow({
         600,
         withSequence(
           withTiming(-PEEK_DISTANCE, { duration: 420, easing: Easing.out(Easing.quad) }),
-          withTiming(0, { duration: 560, easing: Easing.inOut(Easing.quad) })
-        )
-      )
+          withTiming(0, { duration: 560, easing: Easing.inOut(Easing.quad) }),
+        ),
+      ),
     )
   }, [offset, peek])
 
@@ -95,7 +87,12 @@ export function SwipeableNotificationRow({
       .failOffsetY([-10, 10])
       .onUpdate((event) => {
         offset.set(Math.max(-width, Math.min(width, event.translationX)))
-        const next = event.translationX >= ACTION_DISTANCE ? 1 : event.translationX <= -ACTION_DISTANCE ? -1 : 0
+        const next =
+          event.translationX >= ACTION_DISTANCE
+            ? 1
+            : event.translationX <= -ACTION_DISTANCE
+              ? -1
+              : 0
         if (next !== armed.get()) {
           armed.set(next)
           if (next !== 0) scheduleOnRN(selectionTick)
@@ -108,7 +105,7 @@ export function SwipeableNotificationRow({
           offset.set(
             withTiming(width, { duration: 180 }, (finished) => {
               if (finished) scheduleOnRN(onRemove)
-            })
+            }),
           )
           return
         }
@@ -117,7 +114,6 @@ export function SwipeableNotificationRow({
       })
       .onFinalize(() => {
         armed.set(0)
-        // Cancelled mid-swipe (e.g. the list scrolled): put the row back.
         if (!removing.get() && offset.get() !== 0) offset.set(withSpring(0, SPRING))
       })
 
@@ -137,7 +133,18 @@ export function SwipeableNotificationRow({
       })
 
     return Gesture.Race(pan, Gesture.Exclusive(longPress, tap))
-  }, [armed, offset, onLongPress, onPress, onRemove, onToggleRead, pressed, removing, selecting, width])
+  }, [
+    armed,
+    offset,
+    onLongPress,
+    onPress,
+    onRemove,
+    onToggleRead,
+    pressed,
+    removing,
+    selecting,
+    width,
+  ])
 
   const avatarStyle = useAnimatedStyle(() => ({
     opacity: 1 - selectMode.get(),
@@ -186,15 +193,31 @@ export function SwipeableNotificationRow({
           case 'delete':
             return onRemove()
         }
-      }}>
-      <Animated.View style={[styles.action, styles.readAction, { backgroundColor: colors.primary }, readBackground]}>
+      }}
+    >
+      <Animated.View
+        style={[
+          styles.action,
+          styles.readAction,
+          { backgroundColor: colors.primary },
+          readBackground,
+        ]}
+      >
         <Animated.View style={[styles.actionContent, readStyle]}>
-          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>{unread ? 'Read' : 'Unread'}</Text>
+          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>
+            {unread ? 'Read' : 'Unread'}
+          </Text>
           <Icon name={unread ? 'markRead' : 'undo'} size={22} color={colors.primaryForeground} />
         </Animated.View>
       </Animated.View>
       <Animated.View
-        style={[styles.action, styles.deleteAction, { backgroundColor: colors.destructive }, deleteBackground]}>
+        style={[
+          styles.action,
+          styles.deleteAction,
+          { backgroundColor: colors.destructive },
+          deleteBackground,
+        ]}
+      >
         <Animated.View style={[styles.actionContent, deleteStyle]}>
           <Icon name="delete" size={22} color="#FFFFFF" />
           <Text style={[styles.actionLabel, { color: '#FFFFFF' }]}>Delete</Text>
@@ -207,22 +230,28 @@ export function SwipeableNotificationRow({
             styles.row,
             { backgroundColor: selected ? colors.backgroundSelected : colors.chatBackground },
             rowStyle,
-          ]}>
+          ]}
+        >
           <Animated.View
             pointerEvents="none"
             style={[StyleSheet.absoluteFill, { backgroundColor: colors.text }, pressedStyle]}
           />
           <View style={styles.avatarSlot}>
-            <Animated.View style={[!unread && !selecting && styles.read, avatarStyle]}>{avatar}</Animated.View>
+            <Animated.View style={[!unread && !selecting && styles.read, avatarStyle]}>
+              {avatar}
+            </Animated.View>
             <Animated.View pointerEvents="none" style={[styles.checkSlot, checkStyle]}>
-              {/* Same box as the channel menu's checkboxes. */}
               <View
                 style={[
                   styles.checkbox,
                   selected
                     ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
-                    : { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
-                ]}>
+                    : {
+                        backgroundColor: colors.backgroundElement,
+                        borderColor: colors.inputBorder,
+                      },
+                ]}
+              >
                 {selected ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
               </View>
             </Animated.View>
@@ -245,7 +274,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.four,
   },
-  // Revealed by swiping left, so it sits on the right; delete the other way.
   readAction: {
     justifyContent: 'flex-end',
   },

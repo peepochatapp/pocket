@@ -5,11 +5,6 @@ import { TOP_BAR_BUTTON_SIZE } from '@/components/chrome/constants'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { useTheme } from '@/hooks/use-theme'
 
-/**
- * The round, outlined button used in the top bar and in the headers of the
- * full-screen panels (settings, notifications, search). Pass `icon`, or
- * `children` for custom contents such as icons that animate between states.
- */
 export function ChromeButton({
   label,
   icon,
@@ -34,7 +29,8 @@ export function ChromeButton({
           backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
           borderColor: colors.chromeButtonBorder,
         },
-      ]}>
+      ]}
+    >
       {icon ? <Icon name={icon} size={22} color={colors.text} /> : children}
     </Pressable>
   )

@@ -16,7 +16,6 @@ export const TIMEOUT_PRESETS = [
   { label: '1 week', short: '7d', seconds: 604_800 },
 ] as const
 
-// Same chatlogs instance the Peepochat web client links to.
 export const CHATLOGS_URL = 'https://logs.rcw.lol'
 
 export function chatlogsUserUrl(channelLogin: string, userLogin: string) {
@@ -31,7 +30,6 @@ export function hasScope(account: TwitchAccount | null, scope: string) {
   return Boolean(account?.scopes.includes(scope))
 }
 
-/** What the signed-in user is in a channel, from their own USERSTATE. */
 export type SelfChannelRole = {
   isBroadcaster: boolean
   isModerator: boolean
@@ -45,13 +43,9 @@ export type ModerationTarget = {
 }
 
 export type ModerationAccess = {
-  /** Allowed to ban, time out and pardon this user. */
   canBan: boolean
-  /** Allowed to add/remove this user as a mod (broadcaster only). */
   canManageMods: boolean
-  /** Allowed to add/remove this user as a VIP (broadcaster only). */
   canManageVips: boolean
-  /** Has the role but signed in before Pocket asked for moderation scopes. */
   needsReauth: boolean
 }
 
@@ -62,7 +56,6 @@ const NO_ACCESS: ModerationAccess = {
   needsReauth: false,
 }
 
-/** Mirrors Peepochat: mods can act on regular users, broadcasters on anyone but themselves. */
 export function moderationAccess({
   account,
   channelLogin,

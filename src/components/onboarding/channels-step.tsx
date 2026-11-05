@@ -1,5 +1,13 @@
 import { useMemo, useState } from 'react'
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
@@ -18,11 +26,16 @@ import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 type Item =
-  | { kind: 'channel'; channel: FollowedChannelRow; own: boolean }
-  | { kind: 'add'; login: string }
+  { kind: 'channel'; channel: FollowedChannelRow; own: boolean } | { kind: 'add'; login: string }
 
-function toChannel(row: Pick<FollowedChannelRow, 'login' | 'displayName' | 'profileImageUrl'>): TwitchChannel {
-  return { login: row.login, displayName: row.displayName, profileImageUrl: row.profileImageUrl ?? undefined }
+function toChannel(
+  row: Pick<FollowedChannelRow, 'login' | 'displayName' | 'profileImageUrl'>,
+): TwitchChannel {
+  return {
+    login: row.login,
+    displayName: row.displayName,
+    profileImageUrl: row.profileImageUrl ?? undefined,
+  }
 }
 
 function ownRow(account: TwitchAccount): FollowedChannelRow {
@@ -49,7 +62,8 @@ function CheckCircle({ checked }: { checked: boolean }) {
         checked
           ? { backgroundColor: colors.chatLink, borderColor: colors.chatLink }
           : { borderColor: colors.inputBorder },
-      ]}>
+      ]}
+    >
       {checked ? <Icon name="check" size={16} color={colors.chatBackground} /> : null}
     </View>
   )
@@ -68,7 +82,6 @@ export function ChannelsStep({
   const followed = useFollowedChannels(account, true)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<Map<string, TwitchChannel>>(() => new Map())
-  // Channels added by name, so they stay in the list after the search clears.
   const [extras, setExtras] = useState<FollowedChannelRow[]>([])
   const [looking, setLooking] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -82,7 +95,12 @@ export function ChannelsStep({
     const push = (channel: FollowedChannelRow, isOwn = false) => {
       if (seen.has(channel.login)) return
       seen.add(channel.login)
-      if (needle && !channel.login.includes(needle) && !channel.displayName.toLowerCase().includes(needle)) return
+      if (
+        needle &&
+        !channel.login.includes(needle) &&
+        !channel.displayName.toLowerCase().includes(needle)
+      )
+        return
       rows.push({ kind: 'channel', channel, own: isOwn })
     }
     push(own, true)
@@ -151,12 +169,19 @@ export function ChannelsStep({
                 {picked.slice(0, 4).map((channel, index) => (
                   <View
                     key={channel.login}
-                    style={[styles.stackItem, { marginLeft: index === 0 ? 0 : -8, borderColor: colors.tray }]}>
+                    style={[
+                      styles.stackItem,
+                      { marginLeft: index === 0 ? 0 : -8, borderColor: colors.tray },
+                    ]}
+                  >
                     <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={24} />
                   </View>
                 ))}
               </View>
-              <Text style={[styles.selectionText, { color: colors.textSecondary }]} numberOfLines={1}>
+              <Text
+                style={[styles.selectionText, { color: colors.textSecondary }]}
+                numberOfLines={1}
+              >
                 {describeSelection(picked)}
               </Text>
             </View>
@@ -168,9 +193,15 @@ export function ChannelsStep({
           />
           {picked.length === 0 ? <TrayNote>Pick at least one channel.</TrayNote> : null}
         </>
-      }>
+      }
+    >
       <View style={styles.searchWrap}>
-        <View style={[styles.search, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+        <View
+          style={[
+            styles.search,
+            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
+          ]}
+        >
           <Icon name="search" size={18} color={colors.textSecondary} />
           <TextInput
             value={query}
@@ -186,9 +217,9 @@ export function ChannelsStep({
             cursorColor={colors.chatLink}
             onSubmitEditing={() => {
               if (!needle) return
-              // An exact login wins over earlier partial matches.
               const first =
-                items.find((item) => item.kind === 'channel' && item.channel.login === needle) ?? items[0]
+                items.find((item) => item.kind === 'channel' && item.channel.login === needle) ??
+                items[0]
               if (!first) return
               if (first.kind === 'add') void addByLogin(first.login)
               else {
@@ -203,7 +234,9 @@ export function ChannelsStep({
             <ActivityIndicator size="small" color={colors.textSecondary} />
           ) : null}
         </View>
-        {error ? <Text style={[styles.inlineNote, { color: colors.destructive }]}>{error}</Text> : null}
+        {error ? (
+          <Text style={[styles.inlineNote, { color: colors.destructive }]}>{error}</Text>
+        ) : null}
       </View>
 
       <FlatList
@@ -221,11 +254,15 @@ export function ChannelsStep({
                 onPress={() => void addByLogin(item.login)}
                 accessibilityRole="button"
                 android_ripple={{ color: colors.backgroundSelected }}
-                style={styles.row}>
+                style={styles.row}
+              >
                 <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
                   <Icon name="add" size={20} color={colors.text} />
                 </View>
-                <Text style={[styles.rowName, styles.rowText, { color: colors.text }]} numberOfLines={1}>
+                <Text
+                  style={[styles.rowName, styles.rowText, { color: colors.text }]}
+                  numberOfLines={1}
+                >
                   Add <Text style={{ color: colors.chatLink }}>{item.login}</Text>
                 </Text>
               </Pressable>
@@ -240,14 +277,22 @@ export function ChannelsStep({
               accessibilityState={{ checked }}
               accessibilityLabel={channel.displayName}
               android_ripple={{ color: colors.backgroundSelected }}
-              style={styles.row}>
-              <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={40} live={Boolean(channel.live)} />
+              style={styles.row}
+            >
+              <ChannelAvatar
+                login={channel.login}
+                uri={channel.profileImageUrl}
+                size={40}
+                live={Boolean(channel.live)}
+              />
               <View style={styles.rowText}>
                 <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
                   {channel.displayName}
                 </Text>
                 {own ? (
-                  <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>Your channel</Text>
+                  <Text style={[styles.rowMeta, { color: colors.textSecondary }]}>
+                    Your channel
+                  </Text>
                 ) : channel.live ? (
                   <Text style={[styles.rowMeta, { color: colors.textSecondary }]} numberOfLines={1}>
                     <Text style={{ color: colors.live }}>● </Text>
@@ -261,7 +306,11 @@ export function ChannelsStep({
           )
         }}
         ListFooterComponent={
-          listNote ? <Text style={[styles.inlineNote, styles.listNote, { color: colors.textSecondary }]}>{listNote}</Text> : null
+          listNote ? (
+            <Text style={[styles.inlineNote, styles.listNote, { color: colors.textSecondary }]}>
+              {listNote}
+            </Text>
+          ) : undefined
         }
       />
     </StepLayout>

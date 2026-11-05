@@ -10,18 +10,11 @@ const MAX_ASPECT = 4
 type Props = {
   emote: EmoteEntry
   overlays?: EmoteEntry[] | null
-  /** Defaults to the chat's emote size setting. */
   size?: number
   onPress?: () => void
   onLongPress?: () => void
 }
 
-/**
- * Inline emote. It takes a short slot on the text line and draws its full
- * height past it, so it doesn't make the line taller. Width follows the
- * emote's aspect ratio; when the provider didn't report one, it's measured on
- * first load and remembered app-wide.
- */
 export const EmoteImage = memo(function EmoteImage({
   emote,
   overlays,
@@ -31,8 +24,10 @@ export const EmoteImage = memo(function EmoteImage({
 }: Props) {
   const display = useChatDisplay()
   const size = sizeOverride ?? display.emoteSize
-  // Keyed by url: the same instance can be handed a different emote.
-  const [measured, setMeasured] = useState(() => ({ url: emote.url, aspect: getEmoteAspect(emote.url, emote.aspect) }))
+  const [measured, setMeasured] = useState(() => ({
+    url: emote.url,
+    aspect: getEmoteAspect(emote.url, emote.aspect),
+  }))
   let aspect = measured.aspect
   if (measured.url !== emote.url) {
     aspect = getEmoteAspect(emote.url, emote.aspect)
@@ -84,7 +79,6 @@ export const EmoteImage = memo(function EmoteImage({
       </View>
     )
   }
-  // The slot is shorter than the emote; stretch the tap area over all of it.
   return (
     <Pressable
       style={{ width, height: slot }}
@@ -92,7 +86,8 @@ export const EmoteImage = memo(function EmoteImage({
       onPress={onPress}
       onLongPress={onLongPress}
       accessibilityRole="button"
-      accessibilityLabel={emote.code}>
+      accessibilityLabel={emote.code}
+    >
       {images}
     </Pressable>
   )

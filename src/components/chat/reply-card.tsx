@@ -15,25 +15,34 @@ type Props = {
   onCancel: () => void
 }
 
-/** The message being replied to, above the composer. If it's part of a thread, tap it to see the thread. */
 export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props) {
   const colors = useTheme()
   const nameColor = readableUsernameColor(reply.color, reply.userName, colors.chatBackground)
   const subscribe = useCallback(
     (listener: () => void) => chatStore.subscribeRoom(channelLogin, listener),
-    [channelLogin]
+    [channelLogin],
   )
-  // A fresh reply to a lone message has no thread to show yet; one appears if someone else replies first.
-  const hasThread = useSyncExternalStore(subscribe, () => hasReplyThread(chatStore.getRows(channelLogin), reply))
+  const hasThread = useSyncExternalStore(subscribe, () =>
+    hasReplyThread(chatStore.getRows(channelLogin), reply),
+  )
 
   return (
-    <View style={[styles.card, { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder }]}>
+    <View
+      style={[
+        styles.card,
+        { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
+      ]}
+    >
       <Pressable
         onPress={onOpenThread}
         disabled={!hasThread}
         accessibilityRole={hasThread ? 'button' : undefined}
         accessibilityLabel={`Replying to ${reply.displayName}${hasThread ? '. View thread' : ''}`}
-        style={({ pressed }) => [styles.target, pressed && { backgroundColor: colors.backgroundSelected }]}>
+        style={({ pressed }) => [
+          styles.target,
+          pressed && { backgroundColor: colors.backgroundSelected },
+        ]}
+      >
         <View style={styles.text}>
           <Text style={[styles.label, { color: colors.textSecondary }]} numberOfLines={1}>
             Replying to <Text style={[styles.name, { color: nameColor }]}>{reply.displayName}</Text>
@@ -50,13 +59,15 @@ export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props
         onPress={onCancel}
         accessibilityRole="button"
         accessibilityLabel="Cancel reply"
-        style={styles.cancel}>
+        style={styles.cancel}
+      >
         {({ pressed }) => (
           <View
             style={[
               styles.cancelCircle,
               { backgroundColor: pressed ? colors.chromeButtonBorder : colors.backgroundSelected },
-            ]}>
+            ]}
+          >
             <Icon name="close" size={18} color={colors.text} />
           </View>
         )}

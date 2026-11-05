@@ -27,21 +27,20 @@ function oneOf<const T extends readonly [string, ...string[]]>(values: T, fallba
   return z.enum(values).catch(fallback)
 }
 
-/** Out-of-range numbers are clamped rather than reset. */
 function intInRange(min: number, max: number, fallback: number) {
   return z
     .number()
     .catch(fallback)
-    .transform((value) => (Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback))
+    .transform((value) =>
+      Number.isFinite(value) ? Math.min(max, Math.max(min, Math.round(value))) : fallback,
+    )
 }
 
-/** An object whose missing or malformed fields take their defaults. */
 function section<T extends z.ZodRawShape>(shape: T) {
   const schema = z.object(shape)
   return schema.catch(() => schema.parse({}))
 }
 
-/** An array that drops bad entries instead of failing as a whole. */
 function listOf<T extends z.ZodType>(item: T) {
   return z
     .array(z.unknown())
@@ -50,7 +49,7 @@ function listOf<T extends z.ZodType>(item: T) {
       items.flatMap((entry) => {
         const parsed = item.safeParse(entry)
         return parsed.success ? [parsed.data as z.output<T>] : []
-      })
+      }),
     )
 }
 
@@ -80,9 +79,7 @@ export const twitchChannelSchema = z.object({
   login: z.string(),
   displayName: z.string().optional().catch(undefined),
   profileImageUrl: z.string().optional().catch(undefined),
-  /** Show the sidebar's unread dot for this channel. Mention badges always show. */
   unreadIndicators: z.boolean().optional().catch(undefined),
-  /** Overrides the global live notification setting for this channel. */
   liveNotifications: z.boolean().optional().catch(undefined),
 })
 
@@ -98,36 +95,25 @@ export const DELETED_MESSAGES_OPTIONS = ['strikethrough', 'show-on-hover', 'remo
 export const GIF_MESSAGE_OPTIONS = ['display', 'links', 'disabled'] as const
 export const CHAT_MODES_OPTIONS = ['when-permitted', 'always', 'hidden'] as const
 
-/** Pocket-only. Peepochat keeps its theme outside of backups. */
 const appearanceSchema = section({
   theme: oneOf(THEME_OPTIONS, 'system'),
-  /** Material You: build the theme from the wallpaper on Android 12+. Off uses Peepochat's purple. */
   dynamicColors: bool(true),
 })
 
 export const KEEP_SCREEN_ON_OPTIONS = ['off', 'chat', 'live'] as const
 export const CHAT_UPDATE_SPEED_OPTIONS = ['smooth', 'balanced', 'battery'] as const
 export const EMOTE_QUALITY_OPTIONS = ['system', 'standard', 'low'] as const
-/** Follow the Android setting, or override it either way. */
 export const SYSTEM_TOGGLE_OPTIONS = ['system', 'on', 'off'] as const
-/** Minutes in the background before 7TV live emote updates pause. */
 export const SEVENTV_PAUSE_OPTIONS = ['never', '1', '5', '15', '60'] as const
 
-/** Pocket-only, and tied to this phone, so restoring a backup keeps the current values. */
 const performanceSchema = section({
-  /** Keep chat connected with a foreground service while Pocket is in the background. */
   stayConnectedInBackground: bool(true),
   keepScreenOn: oneOf(KEEP_SCREEN_ON_OPTIONS, 'off'),
-  /** Off shows the first frame of animated emotes, badges and GIFs. */
   animateEmotes: bool(true),
-  /** How often new messages are added to the list. */
   chatUpdateSpeed: oneOf(CHAT_UPDATE_SPEED_OPTIONS, 'smooth'),
-  /** 'system' loads smaller images while Android Data Saver is on. */
   emoteQuality: oneOf(EMOTE_QUALITY_OPTIONS, 'system'),
-  /** 'system' follows Android's "Remove animations". */
   reduceMotion: oneOf(SYSTEM_TOGGLE_OPTIONS, 'system'),
   pauseSevenTvInBackground: oneOf(SEVENTV_PAUSE_OPTIONS, '5'),
-  /** 'system' turns on with Android Battery Saver. */
   batterySaver: oneOf(SYSTEM_TOGGLE_OPTIONS, 'system'),
 })
 
@@ -145,7 +131,7 @@ const chatSchema = section({
   maxLiveMessagesPerChannel: intInRange(
     LIVE_MESSAGES_PER_CHANNEL_MIN,
     LIVE_MESSAGES_PER_CHANNEL_MAX,
-    LIVE_MESSAGES_PER_CHANNEL_DEFAULT
+    LIVE_MESSAGES_PER_CHANNEL_DEFAULT,
   ),
   messageQuickActions: section({
     copyEnabled: bool(true),
@@ -157,7 +143,6 @@ const chatSchema = section({
   deletedMessagesBehavior: oneOf(DELETED_MESSAGES_OPTIONS, 'strikethrough'),
   gifMessageAppearance: oneOf(GIF_MESSAGE_OPTIONS, 'display'),
   chatModesVisibility: oneOf(CHAT_MODES_OPTIONS, 'when-permitted'),
-  /** Pocket-only: emote chips while typing a word. Peepochat ignores it in backups. */
   inlineEmoteSuggestions: bool(true),
   clearChatWhenInstructed: bool(true),
   hideBlockedUsers: bool(true),
@@ -188,10 +173,6 @@ const highlightsSchema = section({
   liveIndicatorsEnabled: bool(true),
   livePushNotificationsEnabled: bool(false),
   pingPushNotificationsEnabled: bool(true),
-  /**
-   * Pocket-only master switch for Android notifications. Off, pings and
-   * go-lives still land in the notification center. Peepochat ignores it in backups.
-   */
   systemNotificationsEnabled: bool(true),
   pingOnUsernameMention: bool(true),
   highlightPingedMessages: bool(true),
@@ -199,8 +180,14 @@ const highlightsSchema = section({
 })
 
 const nicknameEntrySchema = z.object({
-  login: z.string().transform((login) => login.trim().toLowerCase()).refine(isValidTwitchLogin),
-  nickname: z.string().transform((nickname) => nickname.trim()).refine(isValidNickname),
+  login: z
+    .string()
+    .transform((login) => login.trim().toLowerCase())
+    .refine(isValidTwitchLogin),
+  nickname: z
+    .string()
+    .transform((nickname) => nickname.trim())
+    .refine(isValidNickname),
 })
 
 const nicknamesSchema = section({
@@ -216,10 +203,6 @@ const appConfigSchema = z.object({
   chat: chatSchema,
   highlights: highlightsSchema,
   nicknames: nicknamesSchema,
-  /**
-   * Peepochat settings Pocket doesn't use (splits, player, sounds, ...), kept
-   * from the last restored backup so exporting doesn't drop them.
-   */
   peepochatExtras: z.record(z.string(), z.unknown()).catch({}),
 })
 
@@ -244,10 +227,8 @@ export type EmoteQuality = PerformanceConfig['emoteQuality']
 export type SystemToggle = PerformanceConfig['reduceMotion']
 export type SevenTvPause = PerformanceConfig['pauseSevenTvInBackground']
 
-/** The settings sections a user can change, i.e. everything but the session. */
 export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'
 
-/** A channel's own choice wins; otherwise the global setting decides. */
 export function isLiveNotificationsEnabledForChannel(config: AppConfig, login: string) {
   const channel = config.twitch.channels.find((entry) => entry.login === login)
   return channel?.liveNotifications ?? config.highlights.livePushNotificationsEnabled
@@ -257,7 +238,6 @@ export function createDefaultConfig(): AppConfig {
   return appConfigSchema.parse({})
 }
 
-/** Always succeeds: anything unreadable falls back to defaults. */
 export function parseAppConfig(value: unknown): AppConfig {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
   return normalizeConfig(appConfigSchema.parse(input))
@@ -268,7 +248,6 @@ export function createPingRuleId() {
 }
 
 export function normalizeConfig(config: AppConfig): AppConfig {
-  // Keep the original objects when nothing changes, so memos downstream hold.
   const unique = new Map<string, TwitchChannel>()
   let channelsChanged = false
   for (const channel of config.twitch.channels) {
@@ -277,7 +256,6 @@ export function normalizeConfig(config: AppConfig): AppConfig {
       channelsChanged = true
       continue
     }
-    // Duplicates: the later entry wins but keeps the first one's position.
     if (unique.has(login)) channelsChanged = true
     if (login === channel.login) {
       unique.set(login, channel)
@@ -290,16 +268,13 @@ export function normalizeConfig(config: AppConfig): AppConfig {
 
   const active = normalizeChannelLogin(config.twitch.activeChannelLogin)
   const activeChannelLogin =
-    active && unique.has(active)
-      ? active
-      : (normalizedChannels[0]?.login ?? '')
+    active && unique.has(active) ? active : (normalizedChannels[0]?.login ?? '')
 
   const twitch =
     channelsChanged || activeChannelLogin !== config.twitch.activeChannelLogin
       ? { ...config.twitch, channels: normalizedChannels, activeChannelLogin }
       : config.twitch
 
-  // One nickname per user, and no two users sharing a nickname.
   const seenLogins = new Set<string>()
   const seenNicknames = new Set<string>()
   const nicknameEntries = config.nicknames.entries.filter((entry) => {

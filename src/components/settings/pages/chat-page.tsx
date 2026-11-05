@@ -57,21 +57,27 @@ export function ChatPage() {
             min={LIVE_MESSAGES_PER_CHANNEL_MIN}
             max={LIVE_MESSAGES_PER_CHANNEL_MAX}
             step={10}
-            onChange={(maxLiveMessagesPerChannel) => updateSettings('chat', { maxLiveMessagesPerChannel })}
+            onChange={(maxLiveMessagesPerChannel) =>
+              updateSettings('chat', { maxLiveMessagesPerChannel })
+            }
           />
           <SettingsSwitchRow
             icon="clock"
             title="Show recent messages"
             description="Load messages sent before you joined the channel."
             value={chat.recentMessagesEnabled}
-            onValueChange={(recentMessagesEnabled) => updateSettings('chat', { recentMessagesEnabled })}
+            onValueChange={(recentMessagesEnabled) =>
+              updateSettings('chat', { recentMessagesEnabled })
+            }
           />
           <SettingsSwitchRow
             icon="delete"
             title="Clear chat when instructed"
             description="Moderators are exempt from clear commands."
             value={chat.clearChatWhenInstructed}
-            onValueChange={(clearChatWhenInstructed) => updateSettings('chat', { clearChatWhenInstructed })}
+            onValueChange={(clearChatWhenInstructed) =>
+              updateSettings('chat', { clearChatWhenInstructed })
+            }
           />
           <SettingsSwitchRow
             icon="ban"
@@ -85,7 +91,9 @@ export function ChatPage() {
             title="Show suspicious activity"
             description="Show monitored or restricted messages in channels you moderate."
             value={chat.showSuspiciousActivity}
-            onValueChange={(showSuspiciousActivity) => updateSettings('chat', { showSuspiciousActivity })}
+            onValueChange={(showSuspiciousActivity) =>
+              updateSettings('chat', { showSuspiciousActivity })
+            }
           />
         </SettingsGroup>
       </SettingsSection>
@@ -96,7 +104,9 @@ export function ChatPage() {
             title="Deleted messages"
             value={chat.deletedMessagesBehavior}
             options={DELETED_OPTIONS}
-            onChange={(deletedMessagesBehavior) => updateSettings('chat', { deletedMessagesBehavior })}
+            onChange={(deletedMessagesBehavior) =>
+              updateSettings('chat', { deletedMessagesBehavior })
+            }
           />
           <SettingsSelectRow
             title="GIF messages"
@@ -121,12 +131,17 @@ export function ChatPage() {
             title="Suggest emotes as you type"
             description="Type : before a word for the full list."
             value={chat.inlineEmoteSuggestions}
-            onValueChange={(inlineEmoteSuggestions) => updateSettings('chat', { inlineEmoteSuggestions })}
+            onValueChange={(inlineEmoteSuggestions) =>
+              updateSettings('chat', { inlineEmoteSuggestions })
+            }
           />
         </SettingsGroup>
       </SettingsSection>
 
-      <SettingsSection title="Quick actions" description="Actions shown when you long-press a message.">
+      <SettingsSection
+        title="Quick actions"
+        description="Actions shown when you long-press a message."
+      >
         <SettingsGroup>
           {QUICK_ACTIONS.map((action) => (
             <SettingsSwitchRow

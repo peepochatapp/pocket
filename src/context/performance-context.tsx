@@ -10,16 +10,11 @@ import {
 } from '@/lib/performance/performance'
 
 type PerformanceContextValue = EffectivePerformance & {
-  /** The Android settings the options follow, for showing in settings. */
   system: SystemPerformanceState
 }
 
 const PerformanceContext = createContext<PerformanceContextValue | null>(null)
 
-/**
- * Resolves Settings → Performance & battery against Android's own settings.
- * Also applies reduce motion to every Reanimated animation in the app.
- */
 export function PerformanceProvider({ children }: PropsWithChildren) {
   const { config } = usePeepochat()
   const { reduceMotion, powerSave, dataSaver } = useSystemPerformance()
