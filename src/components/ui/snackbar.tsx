@@ -14,7 +14,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
-import { dismissSnackbar, useSnackbar, type Snackbar } from '@/lib/ui/snackbar'
+import { dismissSnackbar, useFrontSnackbarSlot, useSnackbar, type Snackbar } from '@/lib/ui/snackbar'
 
 const ENTER = FadeInDown.duration(200)
 const EXIT = FadeOutDown.duration(150)
@@ -29,12 +29,13 @@ const SETTLE = { damping: 20, stiffness: 300 }
  * Where the current snackbar shows on this screen: `bottom` px above the bottom
  * of the view it's placed in. Each screen puts one just above whatever is
  * docked at its bottom (composer, search bar, floating buttons), inside a view
- * that moves with the keyboard. Screens on top cover the ones below, so only
- * the front one is seen.
+ * that moves with the keyboard. Only the frontmost slot (the one mounted
+ * last) shows it, so it's never drawn twice under a see-through sheet.
  */
 export function SnackbarSlot({ bottom }: { bottom: number }) {
   const snackbar = useSnackbar()
-  if (!snackbar) return null
+  const front = useFrontSnackbarSlot()
+  if (!snackbar || !front) return null
   return (
     <View pointerEvents="box-none" style={[styles.slot, { bottom }]}>
       <SnackbarCard key={snackbar.id} snackbar={snackbar} />
