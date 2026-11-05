@@ -74,7 +74,6 @@ const DRAG_START = 8
 const SIDEWAYS_FAIL = 16
 
 type ScrollBinding = {
-  gesture: ReturnType<typeof Gesture.Native>
   pan: LegacyPanGesture
   ref: AnimatedRef<any>
   scrollY: SharedValue<number>
@@ -271,8 +270,6 @@ function SheetPanel({
     [rootHeight],
   )
 
-  const scrollGesture = useMemo(() => Gesture.Native(), [])
-
   const keyboardHeight = keyboard.height
   const maxExpansion = useCallback(() => {
     'worklet'
@@ -295,7 +292,6 @@ function SheetPanel({
       Gesture.Pan()
         .enabled(visible)
         .manualActivation(true)
-        .simultaneousWithExternalGesture(scrollGesture)
         // measure() runs on the UI thread at touch-down, not during render.
         // eslint-disable-next-line react-hooks/refs
         .onTouchesDown((event) => {
@@ -433,7 +429,6 @@ function SheetPanel({
     panelHeight,
     panelRef,
     requestClose,
-    scrollGesture,
     scrollMounted,
     scrollRef,
     scrollY,
@@ -442,8 +437,8 @@ function SheetPanel({
   ])
 
   const scrollBinding = useMemo<ScrollBinding>(
-    () => ({ gesture: scrollGesture, pan, ref: scrollRef, scrollY, mounted: scrollMounted }),
-    [pan, scrollGesture, scrollMounted, scrollRef, scrollY],
+    () => ({ pan, ref: scrollRef, scrollY, mounted: scrollMounted }),
+    [pan, scrollMounted, scrollRef, scrollY],
   )
 
   useAnimatedReaction(
@@ -585,10 +580,14 @@ export function SheetScrollable({ children, active = true, offsetRef }: SheetScr
   // Inactive lists still need a detector so switching pages doesn't remount
   // them, and it keeps the sheet from stealing their scroll.
   const sheetPan = binding?.pan
-  const idleGesture = useMemo(() => {
-    const gesture = Gesture.Native()
-    return sheetPan ? gesture.blocksExternalGesture(sheetPan) : gesture
-  }, [sheetPan])
+  const isBound = bound !== null
+  const gesture = useMemo(() => {
+    const native = Gesture.Native()
+    if (!sheetPan) return native
+    return isBound
+      ? native.simultaneousWithExternalGesture(sheetPan)
+      : native.blocksExternalGesture(sheetPan)
+  }, [isBound, sheetPan])
 
   useEffect(() => {
     if (!bound) return
@@ -616,7 +615,7 @@ export function SheetScrollable({ children, active = true, offsetRef }: SheetScr
   }
 
   return (
-    <GestureDetector gesture={bound ? bound.gesture : idleGesture}>
+    <GestureDetector gesture={gesture}>
       {cloneElement(children as ReactElement<Record<string, unknown>>, {
         ref,
         onScroll,
