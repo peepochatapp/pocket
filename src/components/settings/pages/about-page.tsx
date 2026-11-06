@@ -12,12 +12,10 @@ import { useTheme } from '@/hooks/use-theme'
 import { pocketVersion } from '@/lib/peepochat/backup'
 
 const APP_ICON = require('@/../assets/images/icon.png')
-const OWO_SUPPORTER_BADGE = 'https://i.rcw.lol/u/VrPTF3.png'
 
 const LINKS = {
   rcw: 'https://rcw.lol',
   bluesky: 'https://bsky.app/profile/rcw.lol',
-  patreon: 'https://www.patreon.com/rcwowo',
   peepochat: 'https://chat.rcw.lol',
 }
 
@@ -109,27 +107,6 @@ export function AboutPage() {
             </Pressable>
           </View>
         </View>
-
-        <Pressable
-          onPress={() => open(LINKS.patreon)}
-          accessibilityRole="link"
-          style={({ pressed }) => [
-            styles.card,
-            styles.patreon,
-            { backgroundColor: colors.card, borderColor: colors.cardBorder },
-            pressed && { backgroundColor: colors.backgroundElement },
-          ]}
-        >
-          <Image source={OWO_SUPPORTER_BADGE} style={styles.badge} contentFit="contain" />
-          <View style={styles.patreonText}>
-            <Text style={[styles.cardTitle, { color: colors.text }]}>Become an OwO+ member!</Text>
-            <Text style={[styles.cardBody, { color: colors.textSecondary }]}>
-              Help keep the project free for everyone and earn an exclusive badge next to your name
-              for all Peepochat users!
-            </Text>
-          </View>
-          <Icon name="open" size={16} color={colors.textSecondary} />
-        </Pressable>
       </SettingsSection>
 
       <SettingsSection
@@ -201,19 +178,6 @@ const styles = StyleSheet.create({
     color: '#ED5EA6',
     fontSize: 14,
     fontFamily: Fonts.semiBold,
-  },
-  patreon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three - 4,
-  },
-  badge: {
-    width: 40,
-    height: 40,
-  },
-  patreonText: {
-    flex: 1,
-    gap: 2,
   },
   linkRow: {
     flexDirection: 'row',

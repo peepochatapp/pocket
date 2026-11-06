@@ -50,6 +50,7 @@ import {
   moderationAccess,
   TIMEOUT_PRESETS,
   twitchChannelUrl,
+  twitchReportUrl,
 } from '@/lib/chat/moderation'
 import type { UserCardTarget } from '@/lib/chat/user-card'
 import { requestUserSearch } from '@/lib/search/user-search'
@@ -308,6 +309,17 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
       ...(userId ? [item('copy-id', 'Copy user ID', 'id', () => copy(userId, 'user ID'))] : []),
     ],
     [
+      ...(!isSelf
+        ? [
+            item(
+              'report',
+              'Report on Twitch',
+              'report',
+              () => openUrl(twitchReportUrl(login)),
+              true,
+            ),
+          ]
+        : []),
       ...(!isSelf && userId && canManageBlockedUsers(account)
         ? [
             item(
