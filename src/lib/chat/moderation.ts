@@ -26,6 +26,10 @@ export function twitchChannelUrl(login: string) {
   return `https://www.twitch.tv/${encodeURIComponent(login.toLowerCase())}`
 }
 
+export function twitchReportUrl(login: string) {
+  return `${twitchChannelUrl(login)}/report`
+}
+
 export function hasScope(account: TwitchAccount | null, scope: string) {
   return Boolean(account?.scopes.includes(scope))
 }

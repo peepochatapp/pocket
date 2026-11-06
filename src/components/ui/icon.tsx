@@ -21,6 +21,7 @@ const ICONS = {
   clock: { ios: 'clock', android: 'schedule', web: 'schedule' },
   timer: { ios: 'timer', android: 'timer', web: 'timer' },
   ban: { ios: 'nosign', android: 'block', web: 'block' },
+  report: { ios: 'flag', android: 'flag', web: 'flag' },
   blockUser: { ios: 'person.crop.circle.badge.xmark', android: 'person_off', web: 'person_off' },
   unblockUser: {
     ios: 'person.crop.circle.badge.checkmark',
