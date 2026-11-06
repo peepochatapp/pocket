@@ -1,12 +1,26 @@
 import * as Haptics from 'expo-haptics'
-import { memo, useCallback, useLayoutEffect, useMemo, useState } from 'react'
-import { Pressable, StyleSheet, Text, View, type ViewInstance } from 'react-native'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ScrollView as RNScrollView,
+  type ViewInstance,
+} from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
   css,
   LayoutAnimationConfig,
+  scrollTo,
   useAnimatedReaction,
+  useAnimatedRef,
   useAnimatedStyle,
+  useFrameCallback,
+  useScrollOffset,
   useSharedValue,
   withSpring,
   withTiming,
@@ -43,6 +57,10 @@ const ROUND = CHANNEL_ICON_SIZE / 2
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6 }
 const BADGE_IN = ZoomIn.duration(180)
 const BADGE_OUT = ZoomOut.duration(140)
+const LIST_TOP = Spacing.three - 4
+const AUTO_SCROLL_EDGE = 24
+const AUTO_SCROLL_RAMP = CHANNEL_STRIDE
+const AUTO_SCROLL_SPEED = 900
 
 type Props = {
   onSelectChannel: () => void
@@ -62,6 +80,9 @@ type ItemProps = {
   live: boolean
   slots: SharedValue<Slots>
   dragLogin: SharedValue<string | null>
+  scrollOffset: SharedValue<number>
+  dragOffset: SharedValue<number>
+  dragY: SharedValue<number>
   onSelect: (login: string) => void
   onDrop: (order: string[]) => void
   onDragStart: () => void
@@ -101,6 +122,9 @@ const RailItem = memo(function RailItem({
   live,
   slots,
   dragLogin,
+  scrollOffset,
+  dragOffset,
+  dragY,
   onSelect,
   onDrop,
   onDragStart,
@@ -115,6 +139,8 @@ const RailItem = memo(function RailItem({
   const lifted = useSharedValue(0)
   const pressed = useSharedValue(0)
   const startSlot = useSharedValue(index)
+  const translation = useSharedValue(0)
+  const scrollStart = useSharedValue(0)
   // Set only when this tile won the drag. dragLogin is shared, so a second
   // long press must not take over (or skip) the first tile's cleanup.
   const dragging = useSharedValue(false)
@@ -129,6 +155,35 @@ const RailItem = memo(function RailItem({
     },
   )
 
+  useAnimatedReaction(
+    () =>
+      dragging.get()
+        ? startSlot.get() * CHANNEL_STRIDE +
+          translation.get() +
+          dragOffset.get() -
+          scrollStart.get()
+        : null,
+    (position) => {
+      if (position === null) return
+      const y = clamp(position, 0, (count - 1) * CHANNEL_STRIDE)
+      top.set(y)
+      dragY.set(y)
+      const current = slots.get()
+      const from = current[login]
+      const to = clamp(Math.round(y / CHANNEL_STRIDE), 0, count - 1)
+      if (from === undefined || from === to) return
+      const next: Slots = {}
+      for (const key of Object.keys(current)) {
+        const slot = current[key]!
+        if (key === login) next[key] = to
+        else if (from < to && slot > from && slot <= to) next[key] = slot - 1
+        else if (to < from && slot >= to && slot < from) next[key] = slot + 1
+        else next[key] = slot
+      }
+      slots.set(next)
+    },
+  )
+
   const openOptions = useCallback(() => {
     tile?.measureInWindow((x, y, width, height) => onOptions(login, { x, y, width, height }))
   }, [login, onOptions, tile])
@@ -139,36 +194,22 @@ const RailItem = memo(function RailItem({
       .onStart(() => {
         const owner = dragLogin.get()
         if (owner !== null && owner !== login) return
-        dragging.set(true)
         const slot = slots.get()[login] ?? index
+        const offset = scrollOffset.get()
         startSlot.set(slot)
+        translation.set(0)
+        scrollStart.set(offset)
+        dragOffset.set(offset)
+        dragY.set(slot * CHANNEL_STRIDE)
         top.set(slot * CHANNEL_STRIDE)
         dragLogin.set(login)
+        dragging.set(true)
         lifted.set(withSpring(1, SPRING))
         scheduleOnRN(dragFeedback)
         scheduleOnRN(onDragStart)
       })
       .onUpdate((event) => {
-        if (!dragging.get()) return
-        const y = clamp(
-          startSlot.get() * CHANNEL_STRIDE + event.translationY,
-          0,
-          (count - 1) * CHANNEL_STRIDE,
-        )
-        top.set(y)
-        const current = slots.get()
-        const from = current[login]
-        const to = clamp(Math.round(y / CHANNEL_STRIDE), 0, count - 1)
-        if (from === undefined || from === to) return
-        const next: Slots = {}
-        for (const key of Object.keys(current)) {
-          const slot = current[key]!
-          if (key === login) next[key] = to
-          else if (from < to && slot > from && slot <= to) next[key] = slot - 1
-          else if (to < from && slot >= to && slot < from) next[key] = slot + 1
-          else next[key] = slot
-        }
-        slots.set(next)
+        if (dragging.get()) translation.set(event.translationY)
       })
       .onEnd((event) => {
         if (!dragging.get()) return
@@ -201,8 +242,9 @@ const RailItem = memo(function RailItem({
 
     return Gesture.Exclusive(pan, tap)
   }, [
-    count,
     dragLogin,
+    dragOffset,
+    dragY,
     dragging,
     index,
     lifted,
@@ -213,9 +255,12 @@ const RailItem = memo(function RailItem({
     onSelect,
     openOptions,
     pressed,
+    scrollOffset,
+    scrollStart,
     slots,
     startSlot,
     top,
+    translation,
   ])
 
   const itemStyle = useAnimatedStyle(() => ({
@@ -319,10 +364,56 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const slots = useSharedValue<Slots>(slotsFor(channels))
   const dragLogin = useSharedValue<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  const scrollRef = useAnimatedRef<RNScrollView>()
+  const scrollOffset = useSharedValue(0)
+  const dragOffset = useSharedValue(0)
+  const dragY = useSharedValue(0)
+  const viewportHeight = useSharedValue(0)
+  const contentHeight = useSharedValue(0)
+  useScrollOffset(scrollRef, scrollOffset)
 
   useLayoutEffect(() => {
     slots.set(slotsFor(channels))
   }, [channels, slots])
+
+  const autoScroll = useFrameCallback((frame) => {
+    if (dragLogin.get() === null) return
+    const viewport = viewportHeight.get()
+    const maxOffset = Math.max(0, contentHeight.get() - viewport)
+    const offset = dragOffset.get()
+    const tileTop = LIST_TOP + dragY.get() - offset
+    const tileBottom = tileTop + CHANNEL_ICON_SIZE
+    let direction = 0
+    if (tileTop < AUTO_SCROLL_EDGE) {
+      direction = -clamp((AUTO_SCROLL_EDGE - tileTop) / AUTO_SCROLL_RAMP, 0, 1)
+    } else if (tileBottom > viewport - AUTO_SCROLL_EDGE) {
+      direction = clamp((tileBottom - viewport + AUTO_SCROLL_EDGE) / AUTO_SCROLL_RAMP, 0, 1)
+    }
+    if (direction === 0) return
+    const elapsed = Math.min(frame.timeSincePreviousFrame ?? 16, 64) / 1000
+    const next = clamp(offset + direction * AUTO_SCROLL_SPEED * elapsed, 0, maxOffset)
+    if (next === offset) return
+    dragOffset.set(next)
+    scrollTo(scrollRef, 0, next, false)
+  }, false)
+
+  useEffect(() => {
+    autoScroll.setActive(dragging)
+  }, [autoScroll, dragging])
+
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) =>
+      scrollOffset.set(event.nativeEvent.contentOffset.y),
+    [scrollOffset],
+  )
+  const handleLayout = useCallback(
+    (event: LayoutChangeEvent) => viewportHeight.set(event.nativeEvent.layout.height),
+    [viewportHeight],
+  )
+  const handleContentSize = useCallback(
+    (_width: number, height: number) => contentHeight.set(height),
+    [contentHeight],
+  )
 
   const handleDragStart = useCallback(() => setDragging(true), [])
   const handleDragEnd = useCallback(() => setDragging(false), [])
@@ -347,11 +438,16 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   return (
     <Animated.View style={[styles.root, { backgroundColor: colors.sidebar }, bottomPadding]}>
       <ScrollView
+        ref={scrollRef}
         style={styles.scroll}
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="always"
         showsVerticalScrollIndicator={false}
         scrollEnabled={!dragging}
+        scrollEventThrottle={16}
+        onScroll={handleScroll}
+        onLayout={handleLayout}
+        onContentSizeChange={handleContentSize}
       >
         <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
           <LayoutAnimationConfig skipEntering>
@@ -372,6 +468,9 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
                   live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
                   slots={slots}
                   dragLogin={dragLogin}
+                  scrollOffset={scrollOffset}
+                  dragOffset={dragOffset}
+                  dragY={dragY}
                   onSelect={handleSelect}
                   onDrop={handleDrop}
                   onDragStart={handleDragStart}
@@ -411,7 +510,7 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
   },
   list: {
-    paddingTop: Spacing.three - 4,
+    paddingTop: LIST_TOP,
     paddingBottom: Spacing.three,
   },
   item: {

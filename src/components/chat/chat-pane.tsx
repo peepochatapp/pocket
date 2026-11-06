@@ -635,6 +635,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         const row = touchedRow.current
         if (!canSend || !row || row.kind !== 'chat' || row.deleted) {
           swipingRow.current = null
+          setSwipeRowId(null)
           return false
         }
         swipingRow.current = row
