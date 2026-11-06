@@ -8,7 +8,7 @@ const FAILURE_COOLDOWN_MS = 30_000
 
 const avatars = new Map<string, string | null>()
 const missingUntil = new Map<string, number>()
-const inFlight = new Set<string>()
+const inFlight = new Map<string, Promise<void>>()
 let pausedUntil = 0
 const listeners = new Set<() => void>()
 let version = 0
@@ -30,8 +30,11 @@ export function loadUserAvatars(logins: string[], account: TwitchAccount | null)
   )
   for (let start = 0; start < missing.length; start += 100) {
     const batch = missing.slice(start, start + 100)
-    for (const login of batch) inFlight.add(login)
-    void fetchTwitchUsersByLogin(batch, account.accessToken, account.clientId)
+    const request: Promise<void> = fetchTwitchUsersByLogin(
+      batch,
+      account.accessToken,
+      account.clientId,
+    )
       .then((users) => {
         const found = new Set<string>()
         for (const user of users) {
@@ -53,9 +56,35 @@ export function loadUserAvatars(logins: string[], account: TwitchAccount | null)
         pausedUntil = Date.now() + FAILURE_COOLDOWN_MS
       })
       .finally(() => {
-        for (const login of batch) inFlight.delete(login)
+        for (const login of batch) {
+          if (inFlight.get(login) === request) inFlight.delete(login)
+        }
       })
+    for (const login of batch) inFlight.set(login, request)
   }
+}
+
+export async function resolveUserAvatar(
+  login: string,
+  account: TwitchAccount | null,
+  timeoutMs: number,
+) {
+  const key = login.toLowerCase()
+  const cached = avatars.get(key)
+  if (cached) return cached
+  loadUserAvatars([key], account)
+  const pending = inFlight.get(key)
+  if (pending) {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      pending,
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs)
+      }),
+    ])
+    clearTimeout(timer)
+  }
+  return getUserAvatar(key)
 }
 
 export function useUserAvatars(logins: string[], account: TwitchAccount | null) {

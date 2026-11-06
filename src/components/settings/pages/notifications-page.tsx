@@ -82,6 +82,16 @@ export function NotificationsPage() {
               updateSettings('highlights', { livePushNotificationsEnabled })
             }
           />
+          <SettingsSwitchRow
+            icon="avatar"
+            title="Profile pictures"
+            description="Show who pinged you, or the channel that went live, on each notification."
+            disabled={!systemOn}
+            value={highlights.notificationAvatarsEnabled}
+            onValueChange={(notificationAvatarsEnabled) =>
+              updateSettings('highlights', { notificationAvatarsEnabled })
+            }
+          />
         </SettingsGroup>
       </SettingsSection>
 

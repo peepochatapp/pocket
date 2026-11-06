@@ -177,6 +177,7 @@ const highlightsSchema = section({
   livePushNotificationsEnabled: bool(false),
   pingPushNotificationsEnabled: bool(true),
   systemNotificationsEnabled: bool(true),
+  notificationAvatarsEnabled: bool(true),
   pingOnUsernameMention: bool(true),
   highlightPingedMessages: bool(true),
   pings: listOf(pingRuleSchema),
