@@ -298,7 +298,7 @@ export function AppChrome({ children }: PropsWithChildren) {
             pull <= SWIPE_REPLY_DISTANCE
               ? pull
               : SWIPE_REPLY_DISTANCE + (pull - SWIPE_REPLY_DISTANCE) * REPLY_RESISTANCE
-          replyOffset.set(-Math.min(SWIPE_REPLY_MAX, eased))
+          replyOffset.set(replyTracking.get() ? -Math.min(SWIPE_REPLY_MAX, eased) : 0)
           const armed = pull >= SWIPE_REPLY_DISTANCE
           if (armed !== replyArmed.get()) {
             replyArmed.set(armed)
