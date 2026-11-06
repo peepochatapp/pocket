@@ -44,7 +44,7 @@ import {
   userTargetFromMessage,
   type UserCardTarget,
 } from '@/lib/chat/user-card'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { OUTFIT_FONTS, type ChatFonts } from '@/lib/fonts/chat-font'
 import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
@@ -501,7 +501,12 @@ function MessageRow({
   const [revealedId, setRevealedId] = useState<string | null>(null)
   const revealed = revealedId === row.id
   const longPress = onLongPress ? () => onLongPress(row) : undefined
-  const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
+  const nameColor = usernameColor(
+    message.color,
+    message.userName,
+    colors.chatBackground,
+    display.readableUsernames,
+  )
   const isAction = message.flags.isAction
   const name = display.nicknames.get(message.userName.toLowerCase()) ?? message.displayName
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
@@ -665,7 +670,12 @@ function AutomodRow({
   const status = automodStatusLabel(message)
   const reason = automodReasonLabel(message)
   const name = display.nicknames.get(message.userName) ?? message.displayName
-  const nameColor = readableUsernameColor(null, message.userName, colors.chatBackground)
+  const nameColor = usernameColor(
+    null,
+    message.userName,
+    colors.chatBackground,
+    display.readableUsernames,
+  )
 
   const body = (
     <View style={[styles.callout, { borderLeftColor: colors.chatAutomod }]}>
@@ -769,12 +779,19 @@ function ActorName({
   colors: ThemeColors
   onUserPress?: (target: UserCardTarget) => void
 }) {
-  const { fonts } = useChatDisplay()
+  const { fonts, readableUsernames } = useChatDisplay()
   return (
     <Text
       style={[
         fonts.semiBold,
-        { color: readableUsernameColor(actor.color, actor.userName, colors.chatBackground) },
+        {
+          color: usernameColor(
+            actor.color,
+            actor.userName,
+            colors.chatBackground,
+            readableUsernames,
+          ),
+        },
       ]}
       onPress={
         onUserPress

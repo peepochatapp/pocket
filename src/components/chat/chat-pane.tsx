@@ -18,7 +18,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
@@ -51,6 +50,7 @@ import { Icon } from '@/components/ui/icon'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import {
@@ -486,11 +486,11 @@ function ConnectionBanner({ colors }: { colors: ThemeColors }) {
  * composer already pads for the nav bar, so subtract that inset.
  */
 function useKeyboardPadding() {
-  const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const { height } = useReanimatedKeyboardAnimation()
   return useAnimatedStyle(() => {
     const keyboard = -height.get()
-    return { paddingBottom: keyboard > 0 ? Math.max(keyboard - insets.bottom + 6, 0) : 0 }
+    return { paddingBottom: keyboard > 0 ? Math.max(keyboard - bottomInset + 6, 0) : 0 }
   })
 }
 
@@ -520,7 +520,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const canReply = canSend && config.chat.messageQuickActions.replyEnabled
   const canReviewAutomod = hasScope(account, 'moderator:manage:automod')
   const keyboardPadding = useKeyboardPadding()
-  const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const composerRef = useRef<ChatComposerHandle>(null)
   const overlayRef = useComposerOverlayRef()
   const [reply, setReply] = useState<ComposerReply | null>(null)
@@ -680,7 +680,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     return (
       <View style={[styles.root, { backgroundColor: colors.chatBackground }]}>
         <NoChannels />
-        <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
+        <SnackbarSlot bottom={Math.max(bottomInset, Spacing.two) + Spacing.three} />
       </View>
     )
   }

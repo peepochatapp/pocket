@@ -99,6 +99,7 @@ export const SWIPE_LEFT_ACTION_OPTIONS = ['none', 'notifications', 'reply'] as c
 const appearanceSchema = section({
   theme: oneOf(THEME_OPTIONS, 'system'),
   dynamicColors: bool(true),
+  readableUsernameColors: bool(true),
 })
 
 export const KEEP_SCREEN_ON_OPTIONS = ['off', 'chat', 'live'] as const

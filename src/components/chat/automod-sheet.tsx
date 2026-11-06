@@ -24,7 +24,7 @@ import { usePeepochat } from '@/context/peepochat-context'
 import { useChatRows } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatAutomodRow } from '@/lib/chat/chat-store'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 import { manageHeldAutomodMessage } from '@/lib/twitch/twitch-api'
 
 type Props = {
@@ -76,7 +76,12 @@ function AutomodBody({
   const reason = automodReasonLabel(message)
   const flagged = message.reason?.flagged ?? []
   const level = message.reason?.kind === 'automod' ? message.reason.level : null
-  const nameColor = readableUsernameColor(null, message.userName, colors.chatBackground)
+  const nameColor = usernameColor(
+    null,
+    message.userName,
+    colors.chatBackground,
+    display.readableUsernames,
+  )
   const name = display.nicknames.get(message.userName) ?? message.displayName
 
   const act = async (action: Action) => {

@@ -167,7 +167,14 @@ export function EmotePicker({
   }
 
   return (
-    <Sheet visible={visible} onClose={onClose} onDismissed={dismissed} maxHeight="75%" fill>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      onDismissed={dismissed}
+      maxHeight="75%"
+      fill
+      baseColor={colors.tray}
+    >
       <View style={styles.header}>
         <View
           style={[
@@ -212,7 +219,7 @@ export function EmotePicker({
             onInspect={onInspect}
           />
           {searching ? (
-            <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}>
+            <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.tray }]}>
               <SearchResults
                 key={needle}
                 results={results}
@@ -333,7 +340,7 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
         colors={colors}
         onPress={goTo}
       />
-      <View style={styles.pager} onLayout={handleLayout}>
+      <View style={[styles.pager, { backgroundColor: colors.tray }]} onLayout={handleLayout}>
         {width > 0 ? (
           <Animated.ScrollView
             ref={pagerRef}

@@ -25,6 +25,7 @@ import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 import { USERNAME_MENTION_RULE_ID } from '@/lib/chat/chat-events'
 import {
@@ -396,6 +397,7 @@ export function NotificationCenterScreen({
 }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const { account, channels, config } = usePeepochat()
   const center = useNotificationCenter()
   const { width } = useWindowDimensions()
@@ -522,7 +524,7 @@ export function NotificationCenterScreen({
           center={center}
           tab={activeTab}
           selected={selected}
-          bottomInset={insets.bottom}
+          bottomInset={bottomInset}
           account={account}
           channels={channels}
           onSelectionChange={setSelection}

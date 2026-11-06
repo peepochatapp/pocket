@@ -25,7 +25,6 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { useChatDisplay } from '@/components/chat/chat-display'
 import { ChatModesSheet } from '@/components/chat/chat-modes-sheet'
@@ -42,6 +41,7 @@ import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatRole } from '@/hooks/chat/use-chat'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
@@ -132,7 +132,7 @@ export function ChatComposer({
   overlayRef,
 }: Props) {
   const colors = useTheme()
-  const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const { account, config } = usePeepochat()
   const inputRef = useRef<TextInputInstance>(null)
   const [draft, setDraftState] = useState(() => drafts.get(channelLogin) ?? '')
@@ -424,7 +424,7 @@ export function ChatComposer({
         {
           borderTopColor: colors.divider,
           backgroundColor: colors.background,
-          paddingBottom: Math.max(insets.bottom, Spacing.two) + Spacing.one,
+          paddingBottom: Math.max(bottomInset, Spacing.two) + Spacing.one,
         },
       ]}
     >
