@@ -36,6 +36,7 @@ const ICONS = {
   removeMod: { ios: 'shield.slash', android: 'remove_moderator', web: 'remove_moderator' },
   vip: { ios: 'diamond', android: 'diamond', web: 'diamond' },
   person: { ios: 'person.crop.square', android: 'account_box', web: 'account_box' },
+  avatar: { ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' },
   logs: { ios: 'scroll', android: 'receipt_long', web: 'receipt_long' },
   id: { ios: 'number', android: 'tag', web: 'tag' },
   markRead: { ios: 'checkmark.circle', android: 'done_all', web: 'done_all' },

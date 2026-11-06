@@ -23,6 +23,7 @@ export type ChatNotificationOptions = {
   title: string
   body: string
   url: string
+  avatarUrl?: string
 }
 
 declare class BackgroundConnectionModule extends NativeModule<BackgroundConnectionEvents> {

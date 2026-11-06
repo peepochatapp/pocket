@@ -31,6 +31,7 @@ class ChatNotificationOptions : Record {
   @Field var title: String = ""
   @Field var body: String = ""
   @Field var url: String = ""
+  @Field var avatarUrl: String? = null
 }
 
 class BackgroundConnectionModule : Module() {
@@ -99,6 +100,7 @@ class BackgroundConnectionModule : Module() {
         options.title,
         options.body,
         options.url,
+        options.avatarUrl,
       )
     }
 
