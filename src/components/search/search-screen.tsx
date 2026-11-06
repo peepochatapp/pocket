@@ -47,10 +47,11 @@ import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatRow } from '@/lib/chat/chat-store'
 import { userTargetFromMessage, type UserCardTarget } from '@/lib/chat/user-card'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import {
   CHAT_SEARCH_FILTER_KEYS,
@@ -130,6 +131,7 @@ export function SearchScreen({
 }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const display = useChatDisplay()
   const { channels } = usePeepochat()
   const [filters, setFilters] = useState<ChatSearchFilter[]>([])
@@ -371,7 +373,7 @@ export function SearchScreen({
         </View>
       </View>
 
-      <KeyboardInsetView bottomInset={insets.bottom}>
+      <KeyboardInsetView bottomInset={bottomInset}>
         <View style={styles.body}>
           {results.length > 0 ? (
             <FlatList
@@ -403,7 +405,7 @@ export function SearchScreen({
             {
               borderTopColor: colors.divider,
               backgroundColor: colors.background,
-              paddingBottom: Math.max(insets.bottom, Spacing.two) + Spacing.one,
+              paddingBottom: Math.max(bottomInset, Spacing.two) + Spacing.one,
             },
           ]}
         >
@@ -698,7 +700,12 @@ const SearchResultRow = memo(function SearchResultRow({
   const display = useChatDisplay()
   const { row } = result
   const { message } = row
-  const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
+  const nameColor = usernameColor(
+    message.color,
+    message.userName,
+    colors.chatBackground,
+    display.readableUsernames,
+  )
   const name = display.nicknames.get(message.userName.toLowerCase()) ?? message.displayName
   const time = formatTimestamp(
     message.receivedAt,

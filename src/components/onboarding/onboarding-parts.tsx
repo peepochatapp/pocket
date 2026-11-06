@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 
 export type StepDirection = 1 | -1
@@ -140,7 +141,7 @@ export function StepLayout({
 
 export function ActionTray({ children }: { children: ReactNode }) {
   const colors = useTheme()
-  const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   return (
     <View
       style={[
@@ -148,7 +149,7 @@ export function ActionTray({ children }: { children: ReactNode }) {
         {
           backgroundColor: colors.tray,
           borderTopColor: colors.inputBorder,
-          paddingBottom: insets.bottom + Spacing.three,
+          paddingBottom: bottomInset + Spacing.three,
         },
       ]}
     >

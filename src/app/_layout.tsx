@@ -40,7 +40,7 @@ function SystemChrome() {
   useEffect(() => {
     void SystemUI.setBackgroundColorAsync(colors.background)
     if (Platform.OS === 'android') {
-      NavigationBar.setStyle(colorScheme)
+      NavigationBar.setStyle(colorScheme === 'dark' ? 'light' : 'dark')
     }
   }, [colorScheme, colors.background])
 

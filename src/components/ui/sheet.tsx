@@ -49,6 +49,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Radius, Spacing } from '@/constants/theme'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 
 type Props = {
@@ -62,6 +63,7 @@ type Props = {
   onDismissed?: () => void
   background?: ReactNode
   footer?: ReactNode
+  baseColor?: string
 }
 
 const OPEN_MS = 260
@@ -138,10 +140,12 @@ function SheetPanel({
   onDismissed,
   background,
   footer,
+  baseColor,
   setClosing,
 }: Props & { setClosing: (closing: boolean) => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const window = useWindowDimensions()
   const keyboard = useReanimatedKeyboardAnimation()
   const onOpenedRef = useRef(onOpened)
@@ -173,7 +177,7 @@ function SheetPanel({
 
   const restFraction = Math.min(1, Math.max(0, parseFloat(maxHeight) / 100))
   const topGap = insets.top + Spacing.two
-  const bottomPad = Math.max(insets.bottom, Spacing.three)
+  const bottomPad = Math.max(bottomInset, Spacing.three)
 
   useEffect(() => {
     onOpenedRef.current = onOpened
@@ -465,8 +469,7 @@ function SheetPanel({
   const panelStyle = useAnimatedStyle(() => {
     const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
     const cap = Math.min(available, rest + expansion.get())
-    const keyboard = -keyboardHeight.get()
-    const paddingBottom = keyboard > 0 ? Math.max(bottomPad, keyboard + Spacing.two) : bottomPad
+    const paddingBottom = sheetPadding(-keyboardHeight.get(), bottomPad)
     const at = depth.get()
     const above = at >= 0 ? stackInfo.get()[at + 1] : undefined
     const covered = above?.progress ?? 0
@@ -485,6 +488,10 @@ function SheetPanel({
     const minHeight = grown > 0 ? Math.min(available, restHeight.get() + grown) : undefined
     return { minHeight, maxHeight: cap, paddingBottom, transform }
   })
+
+  const baseStyle = useAnimatedStyle(() => ({
+    height: sheetPadding(-keyboardHeight.get(), bottomPad),
+  }))
 
   return (
     <Modal
@@ -529,6 +536,12 @@ function SheetPanel({
                   {background}
                 </View>
               ) : null}
+              {baseColor ? (
+                <Animated.View
+                  pointerEvents="none"
+                  style={[styles.base, { backgroundColor: baseColor }, baseStyle]}
+                />
+              ) : null}
               <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
               <SheetScrollContext.Provider value={scrollBinding}>
                 {children}
@@ -555,6 +568,11 @@ function SheetPanel({
       </GestureHandlerRootView>
     </Modal>
   )
+}
+
+function sheetPadding(keyboard: number, bottomPad: number) {
+  'worklet'
+  return keyboard > 0 ? Math.max(bottomPad, keyboard + Spacing.two) : bottomPad
 }
 
 function sheetBounds(root: number, restFraction: number, topGap: number) {
@@ -657,6 +675,12 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  base: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
   },
   footer: {
     marginTop: Spacing.three,

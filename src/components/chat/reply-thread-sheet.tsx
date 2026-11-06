@@ -23,7 +23,7 @@ import {
   userTargetFromMessage,
   type UserCardTarget,
 } from '@/lib/chat/user-card'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 
@@ -202,7 +202,12 @@ function ThreadMessage({
 }: Handlers & { row: ChatMessageRow; threadId: string; index: number }) {
   const display = useChatDisplay()
   const { message } = row
-  const nameColor = readableUsernameColor(message.color, message.userName, colors.chatBackground)
+  const nameColor = usernameColor(
+    message.color,
+    message.userName,
+    colors.chatBackground,
+    display.readableUsernames,
+  )
   const timestamp = formatTimestamp(message.receivedAt, display.timestampFormat)
   const reply = message.reply
   const answered =
@@ -298,7 +303,7 @@ function Name({
       style={[
         styles.name,
         display.fonts.semiBold,
-        { color: readableUsernameColor(color, userName, colors.chatBackground) },
+        { color: usernameColor(color, userName, colors.chatBackground, display.readableUsernames) },
       ]}
       onPress={onPress}
       suppressHighlighting

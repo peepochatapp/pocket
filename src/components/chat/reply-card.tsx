@@ -1,12 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 
+import { useChatDisplay } from '@/components/chat/chat-display'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { hasReplyThread, type ReplyTarget } from '@/lib/chat/reply-threads'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 
 type Props = {
   channelLogin: string
@@ -17,7 +18,13 @@ type Props = {
 
 export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props) {
   const colors = useTheme()
-  const nameColor = readableUsernameColor(reply.color, reply.userName, colors.chatBackground)
+  const { readableUsernames } = useChatDisplay()
+  const nameColor = usernameColor(
+    reply.color,
+    reply.userName,
+    colors.chatBackground,
+    readableUsernames,
+  )
   const subscribe = useCallback(
     (listener: () => void) => chatStore.subscribeRoom(channelLogin, listener),
     [channelLogin],

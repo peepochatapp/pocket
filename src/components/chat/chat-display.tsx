@@ -51,6 +51,7 @@ export type ChatDisplay = {
   animateEmotes: boolean
   smallEmotes: boolean
   reduceMotion: boolean
+  readableUsernames: boolean
 }
 
 const GIF_HEIGHT_PER_EMOTE = 5
@@ -81,13 +82,14 @@ const DEFAULT_DISPLAY: ChatDisplay = {
   animateEmotes: true,
   smallEmotes: false,
   reduceMotion: false,
+  readableUsernames: true,
 }
 
 const ChatDisplayContext = createContext<ChatDisplay>(DEFAULT_DISPLAY)
 
 export function ChatDisplayProvider({ children }: PropsWithChildren) {
   const { config } = usePeepochat()
-  const { chat, highlights, nicknames } = config
+  const { appearance, chat, highlights, nicknames } = config
   const { animateEmotes, smallEmotes, reduceMotion } = usePerformance()
   const blockList = useSyncExternalStore(blockedUsers.subscribe, blockedUsers.getSnapshot)
   const hideBlocked = chat.hideBlockedUsers
@@ -129,6 +131,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       animateEmotes,
       smallEmotes,
       reduceMotion,
+      readableUsernames: appearance.readableUsernameColors,
     }),
     [
       chat.messageTimestampFormat,
@@ -147,6 +150,7 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
       animateEmotes,
       smallEmotes,
       reduceMotion,
+      appearance.readableUsernameColors,
     ],
   )
 

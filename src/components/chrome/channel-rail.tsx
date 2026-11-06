@@ -29,7 +29,6 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
@@ -44,6 +43,7 @@ import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useCountBounce } from '@/hooks/use-count-bounce'
 import { useTheme } from '@/hooks/use-theme'
@@ -346,9 +346,9 @@ function PingBadge({ count }: { count: number }) {
 }
 
 function useBottomPadding() {
-  const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
   const { height } = useReanimatedKeyboardAnimation()
-  const rest = Math.max(insets.bottom, Spacing.two)
+  const rest = Math.max(bottomInset, Spacing.two)
   return useAnimatedStyle(() => ({
     paddingBottom: Math.max(rest, -height.get()) + Spacing.two,
   }))

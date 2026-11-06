@@ -26,7 +26,7 @@ import {
   type MessageTimestampFormat,
   type ThemePreference,
 } from '@/lib/peepochat/config'
-import { readableUsernameColor } from '@/lib/chat/username-color'
+import { usernameColor } from '@/lib/chat/username-color'
 import { isDynamicColorAvailable } from '@/lib/theme/dynamic-colors'
 import { twitchEmoteUrl, type EmoteEntry } from '@/lib/emotes/emotes'
 import {
@@ -89,7 +89,14 @@ function TypographyPreview() {
         <Text
           style={[
             display.fonts.semiBold,
-            { color: readableUsernameColor('#B57BFF', 'rcwowo', colors.chatBackground) },
+            {
+              color: usernameColor(
+                '#B57BFF',
+                'rcwowo',
+                colors.chatBackground,
+                display.readableUsernames,
+              ),
+            },
           ]}
         >
           rcwOwO
@@ -162,6 +169,14 @@ export function AppearancePage() {
             value={dynamicAvailable && appearance.dynamicColors}
             disabled={!dynamicAvailable}
             onValueChange={(dynamicColors) => updateSettings('appearance', { dynamicColors })}
+          />
+          <SettingsSwitchRow
+            title="Readable username colors"
+            description="Adjusts username colors that are hard to read against the chat background."
+            value={appearance.readableUsernameColors}
+            onValueChange={(readableUsernameColors) =>
+              updateSettings('appearance', { readableUsernameColors })
+            }
           />
         </SettingsGroup>
       </SettingsSection>

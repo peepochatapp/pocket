@@ -29,6 +29,17 @@ export function defaultUsernameColor(login: string): string {
   return TWITCH_DEFAULT_COLORS[Math.abs(hash) % TWITCH_DEFAULT_COLORS.length]!
 }
 
+export function usernameColor(
+  color: string | null,
+  login: string,
+  background: string,
+  readable: boolean,
+): string {
+  return readable
+    ? readableUsernameColor(color, login, background)
+    : color || defaultUsernameColor(login)
+}
+
 export function readableUsernameColor(
   color: string | null,
   login: string,
