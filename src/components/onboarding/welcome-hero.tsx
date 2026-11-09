@@ -1,7 +1,14 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { Image, type ImageSource } from 'expo-image'
 import { useEffect, useRef, useState } from 'react'
-import { StyleSheet, Text, View, type LayoutChangeEvent, type ViewInstance } from 'react-native'
+import {
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type ViewInstance,
+} from 'react-native'
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 
 import { CHANNEL_GAP, CHANNEL_ICON_SIZE, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
@@ -121,13 +128,14 @@ const CHANNELS = [
   },
 ]
 
-const VISIBLE = 22
 const TILT_DEG = 0
 const TILT = (Math.abs(TILT_DEG) * Math.PI) / 180
 const TILT_MARGIN = TILT_DEG ? 8 : 0
 const TICK_MS = 1700
 const EMOTE_SIZE = ChatMetrics.emoteSize
 const PILL_WIDTH = 8
+const ROW_PADDING = 4
+const CHAT_PADDING_BOTTOM = 8
 
 // A light blur over the whole slice keeps it in the background. Intensity also
 // sets the tint, so it stays low and the radius comes from a reduction factor
@@ -135,19 +143,38 @@ const PILL_WIDTH = 8
 const BLUR = 4
 const FADE_HEIGHT = 0.55
 
-type Row = { id: number; message: Message; time: string }
+type Row = { id: number; message: Message; time: string; animate: boolean }
 
 function timeLabel(offsetMinutes: number) {
   const date = new Date(Date.now() - offsetMinutes * 60_000)
   return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
 }
 
-function initialRows(): Row[] {
-  return Array.from({ length: VISIBLE }, (_, index) => ({
+function messageFor(id: number) {
+  return MESSAGES[((id % MESSAGES.length) + MESSAGES.length) % MESSAGES.length]
+}
+
+function initialRows(count: number): Row[] {
+  return Array.from({ length: count }, (_, index) => ({
     id: index,
-    message: MESSAGES[index % MESSAGES.length],
-    time: timeLabel(VISIBLE - index > 4 ? 1 : 0),
+    message: messageFor(index),
+    time: timeLabel(count - index > 4 ? 1 : 0),
+    animate: true,
   }))
+}
+
+function backfillRows(rows: Row[], count: number): Row[] {
+  const firstId = rows[0].id
+  const older = Array.from({ length: count - rows.length }, (_, index) => {
+    const id = firstId - (count - rows.length) + index
+    return { id, message: messageFor(id), time: timeLabel(1), animate: false }
+  })
+  return [...older, ...rows]
+}
+
+function rowsToFill(height: number, fontScale: number) {
+  const minRowHeight = ROW_PADDING * 2 + ChatMetrics.lineHeight * Math.min(1, fontScale)
+  return Math.ceil((height - CHAT_PADDING_BOTTOM) / minRowHeight) + 1
 }
 
 const SLOT = Math.round(ChatMetrics.fontSize * 0.8)
@@ -251,24 +278,11 @@ function Rail({ top, left }: { top: number; left: number }) {
 export function WelcomeHero({ topInset }: { topInset: number }) {
   const colors = useTheme()
   const { reduceMotion } = usePerformance()
-  const [rows, setRows] = useState(initialRows)
+  const { fontScale } = useWindowDimensions()
+  const [rows, setRows] = useState<Row[] | null>(null)
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const scheme = useResolvedScheme()
   const blurTarget = useRef<ViewInstance>(null)
-
-  useEffect(() => {
-    if (reduceMotion) return
-    const timer = setInterval(() => {
-      setRows((current) => {
-        const id = current[current.length - 1].id + 1
-        return [
-          ...current.slice(1),
-          { id, message: MESSAGES[id % MESSAGES.length], time: timeLabel(0) },
-        ]
-      })
-    }, TICK_MS)
-    return () => clearInterval(timer)
-  }, [reduceMotion])
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout
@@ -284,6 +298,25 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
       x: (canvas.width - size.width) / 2,
       y: (canvas.height - size.height) / 2,
     }
+  const count = canvas ? rowsToFill(canvas.height, fontScale) : 0
+
+  if (count > 0 && !rows) setRows(initialRows(count))
+  else if (rows && rows.length < count) setRows(backfillRows(rows, count))
+
+  useEffect(() => {
+    if (reduceMotion || count === 0) return
+    const timer = setInterval(() => {
+      setRows((current) => {
+        if (!current) return current
+        const id = current[current.length - 1].id + 1
+        return [
+          ...current.slice(-(count - 1)),
+          { id, message: messageFor(id), time: timeLabel(0), animate: true },
+        ]
+      })
+    }, TICK_MS)
+    return () => clearInterval(timer)
+  }, [reduceMotion, count])
 
   return (
     <View
@@ -293,7 +326,7 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
       importantForAccessibility="no-hide-descendants"
     >
       <BlurTargetView ref={blurTarget} style={styles.fill}>
-        {canvas && overhang ? (
+        {canvas && overhang && rows ? (
           <View
             style={[
               styles.canvas,
@@ -314,7 +347,7 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
               {rows.map((row) => (
                 <Animated.View
                   key={row.id}
-                  entering={FadeInDown.duration(260)}
+                  entering={row.animate ? FadeInDown.duration(260) : undefined}
                   layout={LinearTransition.duration(260)}
                   style={styles.row}
                 >
@@ -429,11 +462,11 @@ const styles = StyleSheet.create({
   chat: {
     flex: 1,
     justifyContent: 'flex-end',
-    paddingBottom: 8,
+    paddingBottom: CHAT_PADDING_BOTTOM,
   },
   row: {
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: ROW_PADDING,
   },
   line: {
     fontSize: ChatMetrics.fontSize,
