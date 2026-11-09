@@ -43,6 +43,7 @@ import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useChatRole } from '@/hooks/chat/use-chat'
 import { useUserCard, type UserCardData } from '@/hooks/chat/use-user-card'
+import { useSheetWidth } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import {
@@ -632,8 +633,8 @@ function UserCardHeader({
 
 function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
   const progress = useSheetExpansion()
-  const window = useWindowDimensions()
-  const width = useSharedValue(window.width - CARD_PADDING * 2)
+  const sheetWidth = useSheetWidth()
+  const width = useSharedValue(sheetWidth - CARD_PADDING * 2)
   const firstHeight = useSharedValue(0)
   const secondHeight = useSharedValue(0)
 

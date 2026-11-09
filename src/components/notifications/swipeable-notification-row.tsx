@@ -55,7 +55,8 @@ export function SwipeableNotificationRow({
   onRemove: () => void
 }) {
   const colors = useTheme()
-  const { width } = useWindowDimensions()
+  const window = useWindowDimensions()
+  const width = useSharedValue(window.width)
   const offset = useSharedValue(0)
   const armed = useSharedValue(0)
   const pressed = useSharedValue(0)
@@ -86,7 +87,8 @@ export function SwipeableNotificationRow({
       .activeOffsetX([-14, 14])
       .failOffsetY([-10, 10])
       .onUpdate((event) => {
-        offset.set(Math.max(-width, Math.min(width, event.translationX)))
+        const limit = width.get()
+        offset.set(Math.max(-limit, Math.min(limit, event.translationX)))
         const next =
           event.translationX >= ACTION_DISTANCE
             ? 1
@@ -103,7 +105,7 @@ export function SwipeableNotificationRow({
         if (projected >= ACTION_DISTANCE) {
           removing.set(true)
           offset.set(
-            withTiming(width, { duration: 180 }, (finished) => {
+            withTiming(width.get(), { duration: 180 }, (finished) => {
               if (finished) scheduleOnRN(onRemove)
             }),
           )
@@ -172,6 +174,7 @@ export function SwipeableNotificationRow({
   return (
     <View
       style={[styles.container, { borderBottomColor: colors.divider }]}
+      onLayout={(event) => width.set(event.nativeEvent.layout.width)}
       accessible
       accessibilityRole="button"
       accessibilityState={selecting ? { selected } : undefined}

@@ -1,13 +1,9 @@
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native'
 import Animated, {
-  Easing,
   FadeIn,
   FadeOut,
   LinearTransition,
-  SlideInRight,
-  SlideOutRight,
-  useAnimatedStyle,
   type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -20,6 +16,7 @@ import {
 } from '@/components/notifications/swipeable-notification-row'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { SidePanel } from '@/components/ui/side-panel'
 import { SlidingIndicator } from '@/components/ui/sliding-indicator'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
@@ -39,8 +36,6 @@ import {
 import { getUserAvatar, useUserAvatars } from '@/lib/twitch/user-avatars'
 import { showUndoSnackbar } from '@/lib/ui/snackbar'
 
-const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
-const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 const BUTTON_IN = FadeIn.duration(160)
 const BUTTON_OUT = FadeOut.duration(120)
 const ROW_LAYOUT = LinearTransition.duration(200)
@@ -400,10 +395,6 @@ export function NotificationCenterScreen({
   const bottomInset = useBottomInset()
   const { account, channels, config } = usePeepochat()
   const center = useNotificationCenter()
-  const { width } = useWindowDimensions()
-  const dragStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: (1 - drag.get()) * width }],
-  }))
   const [tab, setTab] = useState<Tab>('pings')
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null)
 
@@ -429,7 +420,11 @@ export function NotificationCenterScreen({
     setTab(next)
   }, [])
 
-  if (!visible && selection !== null) setSelection(null)
+  const [wasVisible, setWasVisible] = useState(visible)
+  if (visible !== wasVisible) {
+    setWasVisible(visible)
+    if (visible) setSelection(null)
+  }
 
   useEffect(() => {
     if (!visible) return
@@ -441,98 +436,95 @@ export function NotificationCenterScreen({
     return () => subscription.remove()
   }, [exitSelection, onClose, selecting, visible])
 
-  if (!visible) return null
-
   const allSelected = selecting && selected.size === items.length
 
   return (
-    <Animated.View
-      entering={animateIn ? OPEN : undefined}
-      exiting={CLOSE}
-      style={styles.overlay}
-      pointerEvents="box-none"
+    <SidePanel
+      visible={visible}
+      onClose={onClose}
+      closeLabel="Close notifications"
+      drag={drag}
+      animateIn={animateIn}
     >
-      <Animated.View style={[styles.panel, { backgroundColor: colors.chatBackground }, dragStyle]}>
-        <View
-          style={[
-            styles.header,
-            {
-              backgroundColor: colors.sidebar,
-              borderBottomColor: colors.divider,
-              paddingTop: insets.top,
-            },
-          ]}
-        >
-          <View style={styles.headerRow}>
-            {selecting ? (
-              <>
-                <View style={styles.slot}>
-                  <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
-                </View>
-                <Text
-                  style={[styles.title, { color: colors.text }]}
-                  numberOfLines={1}
-                  accessibilityLiveRegion="polite"
-                >
-                  {selected.size} selected
+      <View
+        style={[
+          styles.header,
+          {
+            backgroundColor: colors.sidebar,
+            borderBottomColor: colors.divider,
+            paddingTop: insets.top,
+          },
+        ]}
+      >
+        <View style={styles.headerRow}>
+          {selecting ? (
+            <>
+              <View style={styles.slot}>
+                <ChromeButton icon="close" label="Stop selecting" onPress={exitSelection} />
+              </View>
+              <Text
+                style={[styles.title, { color: colors.text }]}
+                numberOfLines={1}
+                accessibilityLiveRegion="polite"
+              >
+                {selected.size} selected
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
+                hitSlop={8}
+                onPress={() =>
+                  setSelection(allSelected ? null : new Set(items.map((item) => item.id)))
+                }
+                style={({ pressed }) => [
+                  styles.textButton,
+                  pressed && { backgroundColor: colors.backgroundSelected },
+                ]}
+              >
+                <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
+                  {allSelected ? 'Deselect all' : 'Select all'}
                 </Text>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={allSelected ? 'Deselect all' : 'Select all'}
-                  hitSlop={8}
-                  onPress={() =>
-                    setSelection(allSelected ? null : new Set(items.map((item) => item.id)))
-                  }
-                  style={({ pressed }) => [
-                    styles.textButton,
-                    pressed && { backgroundColor: colors.backgroundSelected },
-                  ]}
-                >
-                  <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
-                    {allSelected ? 'Deselect all' : 'Select all'}
-                  </Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                <View style={styles.titleInset} />
-                <Text
-                  style={[styles.title, { color: colors.text }]}
-                  numberOfLines={1}
-                  accessibilityRole="header"
-                >
-                  Notifications
-                </Text>
-                <View style={styles.slot}>
-                  <ChromeButton icon="close" label="Close notifications" onPress={onClose} />
-                </View>
-              </>
-            )}
-          </View>
-          {liveEnabled ? (
-            <View style={styles.tabsRow}>
-              <HeaderTabs
-                value={activeTab}
-                counts={{ pings: center.pingCount, live: center.liveCount }}
-                onChange={changeTab}
-              />
-            </View>
-          ) : null}
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <View style={styles.titleInset} />
+              <Text
+                style={[styles.title, { color: colors.text }]}
+                numberOfLines={1}
+                accessibilityRole="header"
+              >
+                Notifications
+              </Text>
+              <View style={styles.slot}>
+                <ChromeButton icon="close" label="Close notifications" onPress={onClose} />
+              </View>
+            </>
+          )}
         </View>
+        {liveEnabled ? (
+          <View style={styles.tabsRow}>
+            <HeaderTabs
+              value={activeTab}
+              counts={{ pings: center.pingCount, live: center.liveCount }}
+              onChange={changeTab}
+            />
+          </View>
+        ) : null}
+      </View>
 
-        <NotificationBody
-          center={center}
-          tab={activeTab}
-          selected={selected}
-          bottomInset={bottomInset}
-          account={account}
-          channels={channels}
-          onSelectionChange={setSelection}
-          onNavigate={onNavigate}
-          onOpenPing={onOpenPing}
-        />
-      </Animated.View>
-    </Animated.View>
+      <NotificationBody
+        center={center}
+        tab={activeTab}
+        selected={selected}
+        bottomInset={bottomInset}
+        account={account}
+        channels={channels}
+        onSelectionChange={setSelection}
+        onNavigate={onNavigate}
+        onOpenPing={onOpenPing}
+      />
+    </SidePanel>
   )
 }
 
@@ -701,14 +693,6 @@ function NotificationBody({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 10,
-    elevation: 10,
-  },
-  panel: {
-    flex: 1,
-  },
   header: {
     borderBottomWidth: 1,
   },
