@@ -1,15 +1,7 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
 import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import {
-  BackHandler,
-  Platform,
-  Pressable,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  type ViewInstance,
-} from 'react-native'
+import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
 import Animated, {
   Easing,
@@ -41,6 +33,7 @@ import { SearchScreen, type SearchRequest } from '@/components/search/search-scr
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useSidePanelWidth } from '@/hooks/use-adaptive-layout'
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
@@ -173,7 +166,7 @@ export function AppChrome({ children }: PropsWithChildren) {
   const replyArmed = useSharedValue(false)
   const [replyTarget] = useState(createSwipeReplyTarget)
   const blurTarget = useRef<ViewInstance>(null)
-  const { width } = useWindowDimensions()
+  const panelWidth = useSidePanelWidth()
   const swipeLeftAction = config.chat.swipeLeftAction
 
   const activeChannel = useMemo(
@@ -291,7 +284,7 @@ export function AppChrome({ children }: PropsWithChildren) {
           const next = gestureStart.get() + event.translationX / SIDEBAR_RAIL_WIDTH
           progress.set(Math.min(1, Math.max(0, next)))
         } else if (kind === SWIPE_NOTIFICATIONS) {
-          notificationsDrag.set(Math.min(1, Math.max(0, -event.translationX / width)))
+          notificationsDrag.set(Math.min(1, Math.max(0, -event.translationX / panelWidth)))
         } else if (kind === SWIPE_REPLY) {
           const pull = Math.max(0, -event.translationX)
           const eased =
@@ -314,7 +307,7 @@ export function AppChrome({ children }: PropsWithChildren) {
           const projected = progress.get() + (event.velocityX / SIDEBAR_RAIL_WIDTH) * 0.08
           settle(projected > 0.5)
         } else if (kind === SWIPE_NOTIFICATIONS) {
-          const projected = notificationsDrag.get() - (event.velocityX / width) * 0.15
+          const projected = notificationsDrag.get() - (event.velocityX / panelWidth) * 0.15
           if (projected > NOTIFICATIONS_OPEN_AT) {
             notificationsDrag.set(withTiming(1, TIMING))
             scheduleOnRN(commitNotificationsDrag)
@@ -347,7 +340,7 @@ export function AppChrome({ children }: PropsWithChildren) {
     settle,
     swipeKind,
     swipeLeftAction,
-    width,
+    panelWidth,
   ])
 
   const openSettings = useCallback(() => setSettingsOpen(true), [])

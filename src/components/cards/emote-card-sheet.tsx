@@ -1,10 +1,11 @@
 import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
-import { Linking, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { Linking, StyleSheet, Text, View } from 'react-native'
 
 import { CARD_PADDING, CardButton, InfoTile } from '@/components/cards/card-parts'
 import { Sheet } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { useSheetWidth } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 import { twitchChannelUrl } from '@/lib/chat/moderation'
 import {
@@ -34,7 +35,7 @@ function emoteKey(emote: EmoteEntry) {
 
 export function EmoteCardSheet({ emote, onClose }: Props) {
   const colors = useTheme()
-  const { width: screenWidth } = useWindowDimensions()
+  const sheetWidth = useSheetWidth()
   const [shown, setShown] = useState(emote)
   const [attempt, setAttempt] = useState(0)
   const [result, setResult] = useState<DetailsState | null>(null)
@@ -74,7 +75,7 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
   const aspect = Math.min(getEmoteAspect(shown.url, shown.aspect), MAX_ASPECT)
   const previewWidth = Math.min(
     PREVIEW_HEIGHT * aspect,
-    screenWidth - CARD_PADDING * 2 - Spacing.four * 2,
+    sheetWidth - CARD_PADDING * 2 - Spacing.four * 2,
   )
   const previewHeight = previewWidth / aspect
 

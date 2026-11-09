@@ -13,6 +13,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { SHEET_MAX_WIDTH } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 import {
   dismissSnackbar,
@@ -83,7 +84,7 @@ function SnackbarCard({ snackbar }: { snackbar: Snackbar }) {
   })
 
   return (
-    <Animated.View entering={ENTER} exiting={EXIT}>
+    <Animated.View entering={ENTER} exiting={EXIT} style={styles.cardSlot}>
       <GestureDetector gesture={pan}>
         <Animated.View
           accessibilityLiveRegion="polite"
@@ -126,8 +127,13 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: Spacing.three - 4,
     right: Spacing.three - 4,
+    alignItems: 'center',
     zIndex: 30,
     elevation: 30,
+  },
+  cardSlot: {
+    width: '100%',
+    maxWidth: SHEET_MAX_WIDTH,
   },
   card: {
     flexDirection: 'row',

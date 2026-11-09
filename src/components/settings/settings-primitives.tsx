@@ -21,6 +21,7 @@ import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export const PAGE_PADDING = Spacing.three
+export const PAGE_MAX_WIDTH = 720
 const ROW_PADDING_X = 18
 const ROW_MIN_HEIGHT = 56
 const SEGMENT_INSET = 4
@@ -133,10 +134,12 @@ function RowIcon({ icon, image, color }: { icon?: IconName; image?: number; colo
 export function SettingsNavRow({
   icon,
   label,
+  selected,
   onPress,
 }: {
   icon: IconName
   label: string
+  selected?: boolean
   onPress: () => void
 }) {
   const colors = useTheme()
@@ -144,13 +147,15 @@ export function SettingsNavRow({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityState={selected === undefined ? undefined : { selected }}
       android_ripple={{ color: colors.backgroundSelected }}
       style={({ pressed }) => [
         styles.navRow,
-        pressed && { backgroundColor: colors.backgroundElement },
+        selected && { backgroundColor: colors.backgroundSelected },
+        pressed && !selected && { backgroundColor: colors.backgroundElement },
       ]}
     >
-      <Icon name={icon} size={22} color={colors.text} />
+      <Icon name={icon} size={22} color={selected ? colors.chatLink : colors.text} />
       <Text style={[styles.navLabel, { color: colors.text }]}>{label}</Text>
     </Pressable>
   )
@@ -484,6 +489,9 @@ export const settingsStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   page: {
+    width: '100%',
+    maxWidth: PAGE_MAX_WIDTH,
+    alignSelf: 'center',
     padding: PAGE_PADDING,
     paddingTop: Spacing.four,
     gap: Spacing.four,

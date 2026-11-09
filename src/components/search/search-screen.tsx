@@ -22,12 +22,7 @@ import {
   type TextInputInstance,
 } from 'react-native'
 import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
-import Animated, {
-  Easing,
-  SlideInRight,
-  SlideOutRight,
-  useAnimatedStyle,
-} from 'react-native-reanimated'
+import Animated, { useAnimatedStyle } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
@@ -43,6 +38,7 @@ import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { SidePanel } from '@/components/ui/side-panel'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing, type ThemeColors } from '@/constants/theme'
@@ -77,9 +73,6 @@ import {
 } from '@/lib/search/chat-search'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
-const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
-const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
-
 type ChannelRows = { channel: string; rows: readonly ChatRow[] }
 
 const EMPTY_CHANNEL_ROWS: ChannelRows[] = []
@@ -93,21 +86,23 @@ export type SearchRequest = {
 
 const EMPTY_ROWS: readonly ChatRow[] = []
 
-function useSearchRows(scope: string[], allLogins: string[], visible: boolean): ChannelRows[] {
+function useSearchRows(scope: string[], allLogins: string[], visible: boolean) {
   const [snapshot, setSnapshot] = useState<ReadonlyMap<string, readonly ChatRow[]> | null>(null)
-  if (visible && !snapshot) {
-    setSnapshot(new Map(allLogins.map((login) => [login, chatStore.getRows(login)])))
-  } else if (!visible && snapshot) {
-    setSnapshot(null)
+  const [snapshotFor, setSnapshotFor] = useState(false)
+  if (visible !== snapshotFor) {
+    setSnapshotFor(visible)
+    if (visible) setSnapshot(new Map(allLogins.map((login) => [login, chatStore.getRows(login)])))
   }
+  const release = useCallback(() => setSnapshot(null), [])
 
   const key = scope.join('\0')
-  return useMemo(() => {
+  const rows = useMemo<ChannelRows[]>(() => {
     if (!snapshot || !key) return EMPTY_CHANNEL_ROWS
     return key
       .split('\0')
       .map((channel) => ({ channel, rows: snapshot.get(channel) ?? EMPTY_ROWS }))
   }, [key, snapshot])
+  return { rows, release }
 }
 
 function useKeyboardInset(bottomInset: number) {
@@ -187,7 +182,7 @@ export function SearchScreen({
     [knownChannels, parsed],
   )
   const allLogins = useMemo(() => knownChannels.map((channel) => channel.login), [knownChannels])
-  const channelRows = useSearchRows(scopeLogins, allLogins, visible)
+  const { rows: channelRows, release: releaseRows } = useSearchRows(scopeLogins, allLogins, visible)
 
   const token = useMemo(
     () => getChatSearchTokenAtCursor(remainder, Math.min(cursor, remainder.length)),
@@ -328,15 +323,14 @@ export function SearchScreen({
     [channelInfo, colors, display.alternatingRows, handleJump, handleUserPress, highlight],
   )
 
-  if (!visible) return null
-
   const showSuggestions = focused && suggestions.length > 0 && (hasQuery || remainder.length > 0)
 
   return (
-    <Animated.View
-      entering={OPEN}
-      exiting={CLOSE}
-      style={[styles.overlay, { backgroundColor: colors.chatBackground }]}
+    <SidePanel
+      visible={visible}
+      onClose={onClose}
+      closeLabel="Close search"
+      onDismissed={releaseRows}
     >
       <View
         style={[
@@ -486,7 +480,7 @@ export function SearchScreen({
         onClose={() => setUserCard(null)}
       />
       <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
-    </Animated.View>
+    </SidePanel>
   )
 }
 
@@ -824,11 +818,6 @@ function SearchEmpty({
 }
 
 const styles = StyleSheet.create({
-  overlay: {
-    ...StyleSheet.absoluteFill,
-    zIndex: 10,
-    elevation: 10,
-  },
   header: {
     borderBottomWidth: 1,
   },

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState, type ComponentType } from 'react'
-import { Alert, BackHandler, ScrollView, StyleSheet, Text, View } from 'react-native'
-import Animated, { Easing, SlideInRight, SlideOutRight } from 'react-native-reanimated'
+import {
+  Alert,
+  BackHandler,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native'
+import Animated, { Easing, FadeIn, SlideInRight, SlideOutRight } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
@@ -30,6 +38,7 @@ import { type IconName } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
+import { isWideLayout, settingsListWidth } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 import { pocketVersion } from '@/lib/peepochat/backup'
 
@@ -50,6 +59,8 @@ const PAGES: Record<
   about: { label: 'About Peepochat Pocket', title: 'About', icon: 'info', component: AboutPage },
 }
 
+const DEFAULT_PAGE: PageId = 'appearance'
+
 const GROUPS: PageId[][] = [
   ['appearance', 'chat', 'services'],
   ['notifications', 'pings', 'nicknames'],
@@ -61,6 +72,7 @@ const OPEN = SlideInRight.duration(260).easing(Easing.out(Easing.cubic))
 const CLOSE = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
 const PUSH = SlideInRight.duration(240).easing(Easing.out(Easing.cubic))
 const POP = SlideOutRight.duration(200).easing(Easing.in(Easing.cubic))
+const SWAP = FadeIn.duration(160)
 
 const AVATAR_SIZE = 96
 
@@ -109,12 +121,16 @@ function ProfileCard() {
   )
 }
 
-function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
+function RootList({ selected, onOpen }: { selected?: PageId; onOpen: (page: PageId) => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   return (
     <ScrollView
-      contentContainerStyle={[styles.root, { paddingBottom: Spacing.four + insets.bottom }]}
+      contentContainerStyle={[
+        styles.root,
+        selected && styles.rootList,
+        { paddingBottom: Spacing.four + insets.bottom },
+      ]}
     >
       <ProfileCard />
       {GROUPS.map((group) => (
@@ -124,6 +140,7 @@ function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
               key={id}
               icon={PAGES[id].icon}
               label={PAGES[id].label}
+              selected={selected === undefined ? undefined : selected === id}
               onPress={() => onOpen(id)}
             />
           ))}
@@ -144,9 +161,12 @@ function RootList({ onOpen }: { onOpen: (page: PageId) => void }) {
 export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose: () => void }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
+  const { width } = useWindowDimensions()
+  const wide = isWideLayout(width)
   const [stack, setStack] = useState<PageId[]>([])
   const [wasVisible, setWasVisible] = useState(visible)
-  const page = stack.at(-1) ?? null
+  const page = stack.at(-1) ?? (wide ? DEFAULT_PAGE : null)
+  const nested = stack.length > (wide ? 1 : 0)
   const openRoot = useCallback((next: PageId) => setStack([next]), [])
   const push = useCallback((next: PageId) => setStack((current) => [...current, next]), [])
   const back = useCallback(() => setStack((current) => current.slice(0, -1)), [])
@@ -159,17 +179,18 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
   useEffect(() => {
     if (!visible) return
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (page) back()
+      if (nested) back()
       else onClose()
       return true
     })
     return () => subscription.remove()
-  }, [back, onClose, page, visible])
+  }, [back, nested, onClose, visible])
 
   if (!visible) return null
 
   const current = page ? PAGES[page] : null
   const Page = current?.component
+  const listWidth = settingsListWidth(width)
 
   return (
     <Animated.View
@@ -188,7 +209,20 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
         ]}
       >
         <View style={styles.headerRow}>
-          {current ? (
+          {wide ? (
+            <View
+              style={[styles.listHeader, { width: listWidth, borderRightColor: colors.divider }]}
+            >
+              <Text
+                style={[styles.listTitle, { color: colors.text }]}
+                numberOfLines={1}
+                accessibilityRole="header"
+              >
+                Settings
+              </Text>
+            </View>
+          ) : null}
+          {current && nested ? (
             <View style={styles.slot}>
               <ChromeButton
                 icon="back"
@@ -212,22 +246,44 @@ export function SettingsScreen({ visible, onClose }: { visible: boolean; onClose
         </View>
       </View>
 
-      <View style={styles.body}>
-        <RootList onOpen={openRoot} />
-        {Page ? (
-          <Animated.View
-            key={page}
-            entering={PUSH}
-            exiting={POP}
-            style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}
-          >
-            <SettingsNavigationProvider value={push}>
-              <Page />
-            </SettingsNavigationProvider>
-          </Animated.View>
-        ) : null}
-        <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
-      </View>
+      {wide ? (
+        <View style={styles.split}>
+          <View style={[styles.listPane, { width: listWidth, borderRightColor: colors.divider }]}>
+            <RootList selected={page ?? DEFAULT_PAGE} onOpen={openRoot} />
+          </View>
+          <View style={styles.body}>
+            {Page ? (
+              <Animated.View
+                key={page}
+                entering={nested ? PUSH : SWAP}
+                style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}
+              >
+                <SettingsNavigationProvider value={openRoot}>
+                  <Page />
+                </SettingsNavigationProvider>
+              </Animated.View>
+            ) : null}
+            <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
+          </View>
+        </View>
+      ) : (
+        <View style={styles.body}>
+          <RootList onOpen={openRoot} />
+          {Page ? (
+            <Animated.View
+              key={page}
+              entering={PUSH}
+              exiting={POP}
+              style={[StyleSheet.absoluteFill, { backgroundColor: colors.chatBackground }]}
+            >
+              <SettingsNavigationProvider value={push}>
+                <Page />
+              </SettingsNavigationProvider>
+            </Animated.View>
+          ) : null}
+          <SnackbarSlot bottom={Math.max(insets.bottom, Spacing.two) + Spacing.three} />
+        </View>
+      )}
     </Animated.View>
   )
 }
@@ -259,13 +315,33 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: Fonts.bold,
   },
+  listTitle: {
+    fontSize: 20,
+    fontFamily: Fonts.bold,
+  },
   body: {
     flex: 1,
+  },
+  split: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  listHeader: {
+    alignSelf: 'stretch',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.four,
+    borderRightWidth: 1,
+  },
+  listPane: {
+    borderRightWidth: 1,
   },
   root: {
     padding: PAGE_PADDING,
     paddingTop: Spacing.four + Spacing.one,
     gap: Spacing.three + 4,
+  },
+  rootList: {
+    paddingTop: Spacing.three,
   },
   profile: {
     paddingTop: AVATAR_SIZE / 2,

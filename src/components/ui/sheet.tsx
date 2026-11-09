@@ -49,6 +49,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Radius, Spacing } from '@/constants/theme'
+import { SHEET_MAX_WIDTH, useWideLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -147,6 +148,7 @@ function SheetPanel({
   const insets = useSafeAreaInsets()
   const bottomInset = useBottomInset()
   const window = useWindowDimensions()
+  const wide = useWideLayout()
   const keyboard = useReanimatedKeyboardAnimation()
   const onOpenedRef = useRef(onOpened)
   const onDismissedRef = useRef(onDismissed)
@@ -177,6 +179,8 @@ function SheetPanel({
 
   const restFraction = Math.min(1, Math.max(0, parseFloat(maxHeight) / 100))
   const topGap = insets.top + Spacing.two
+  const topGapValue = useSharedValue(topGap)
+  const dragging = useSharedValue(false)
   const bottomPad = Math.max(bottomInset, Spacing.three)
 
   useEffect(() => {
@@ -278,10 +282,25 @@ function SheetPanel({
   const maxExpansion = useCallback(() => {
     'worklet'
     if (!expandable) return 0
-    const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGap)
+    const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGapValue.get())
     const base = fill ? rest : Math.min(rest, restHeight.get() || rest)
     return Math.max(0, available - base)
-  }, [expandable, fill, restFraction, restHeight, rootHeight, topGap])
+  }, [expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
+
+  useEffect(() => {
+    topGapValue.set(topGap)
+  }, [topGap, topGapValue])
+
+  useAnimatedReaction(
+    () => maxExpansion(),
+    (limit, previous) => {
+      if (previous === null || previous === limit || dragging.get()) return
+      const grown = expansion.get()
+      if (grown <= 0) return
+      expansion.set(previous > 0 && grown / previous >= 0.5 ? limit : 0)
+    },
+    [maxExpansion],
+  )
 
   const expandProgress = useDerivedValue(() => {
     const limit = maxExpansion()
@@ -340,6 +359,7 @@ function SheetPanel({
           claim((dy > 0 && atTop) || (dy < 0 && canGrow))
         })
         .onStart((event) => {
+          dragging.set(true)
           lastY.set(event.translationY)
           lockY.set(scrollY.get())
         })
@@ -385,6 +405,7 @@ function SheetPanel({
           }
         })
         .onFinalize(() => {
+          dragging.set(false)
           touchInScroll.set(false)
         })
         .onEnd((event) => {
@@ -421,6 +442,7 @@ function SheetPanel({
     )
   }, [
     dragPhase,
+    dragging,
     expansion,
     lastY,
     startX,
@@ -527,6 +549,7 @@ function SheetPanel({
                 backgroundColor: colors.background,
                 borderColor: colors.chromeButtonBorder,
               },
+              wide && styles.widePanel,
               panelStyle,
             ]}
           >
@@ -669,6 +692,11 @@ const styles = StyleSheet.create({
     borderBottomWidth: 0,
     paddingTop: Spacing.two,
     overflow: 'hidden',
+  },
+  widePanel: {
+    width: '100%',
+    maxWidth: SHEET_MAX_WIDTH,
+    alignSelf: 'center',
   },
   background: {
     position: 'absolute',
