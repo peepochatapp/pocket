@@ -42,6 +42,57 @@ function toneOf(palette: TonalPalette, tone: number) {
   return palette[tone >= 100 ? '0' : '1000']
 }
 
+const TONE_TOLERANCE = 10
+const HUE_TOLERANCE = 60
+const MIN_HUE_CHROMA = 12
+
+function linearize(channel: number) {
+  const c = channel / 255
+  return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+}
+
+function labF(t: number) {
+  return t > 216 / 24389 ? Math.cbrt(t) : (24389 / 27 / 116) * t + 16 / 116
+}
+
+function toLab(hex: string) {
+  const [r, g, b] = hexToRgb(hex).map(linearize)
+  const x = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047
+  const y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+  const z = (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+  const fy = labF(y)
+  return { l: 116 * fy - 16, a: 500 * (labF(x) - fy), b: 200 * (fy - labF(z)) }
+}
+
+function hueDistance(a: number, b: number) {
+  const d = Math.abs(a - b) % 360
+  return d > 180 ? 360 - d : d
+}
+
+function isTonalPalette(palette: TonalPalette | undefined, checkHue: boolean) {
+  if (!palette) return false
+  const hues: number[] = []
+  for (const { shade, tone } of SHADE_TONES) {
+    const hex = palette[shade]
+    if (!/^#[0-9A-Fa-f]{6}$/.test(hex)) return false
+    const lab = toLab(hex)
+    if (Math.abs(lab.l - tone) > TONE_TOLERANCE) return false
+    if (Math.hypot(lab.a, lab.b) >= MIN_HUE_CHROMA) {
+      hues.push(((Math.atan2(lab.b, lab.a) * 180) / Math.PI + 360) % 360)
+    }
+  }
+  if (!checkHue) return true
+  return hues.every((a) => hues.every((b) => hueDistance(a, b) <= HUE_TOLERANCE))
+}
+
+function isMaterialPalette(palette: SystemPalette) {
+  return (
+    isTonalPalette(palette.accent1, true) &&
+    isTonalPalette(palette.neutral1, false) &&
+    isTonalPalette(palette.neutral2, false)
+  )
+}
+
 function withAlpha(hex: string, alpha: number) {
   const [r, g, b] = hexToRgb(hex)
   return `rgba(${r}, ${g}, ${b}, ${alpha})`
@@ -127,7 +178,8 @@ let themes: Record<Scheme, ThemeColors> | null = null
 const listeners = new Set<() => void>()
 
 function readPalette() {
-  const next = getSystemPalette()
+  const system = getSystemPalette()
+  const next = system && isMaterialPalette(system) ? system : null
   const key = next ? JSON.stringify(next) : ''
   if (palette !== undefined && key === paletteKey) return false
   palette = next
