@@ -1,9 +1,11 @@
 import { Image } from 'expo-image'
 import { useEffect, useState } from 'react'
 import { Linking, StyleSheet, Text, View } from 'react-native'
+import Animated, { FadeIn, FadeOut, useAnimatedReaction } from 'react-native-reanimated'
+import { scheduleOnRN } from 'react-native-worklets'
 
 import { CARD_PADDING, CardButton, InfoTile } from '@/components/cards/card-parts'
-import { Sheet } from '@/components/ui/sheet'
+import { Sheet, useSheetExpansion } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useSheetWidth } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
@@ -112,6 +114,7 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
       visible={emote !== null}
       onClose={onClose}
       maxHeight="85%"
+      expandable
       footer={
         pageUrl ? (
           <CardButton
@@ -123,17 +126,7 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
       }
     >
       <View style={styles.body}>
-        <View style={styles.title}>
-          <Image
-            source={provider.icon}
-            style={styles.providerIcon}
-            tintColor={colors.textSecondary}
-            contentFit="contain"
-          />
-          <Text style={[styles.code, { color: colors.text }]} numberOfLines={1} selectable>
-            {shown.code}
-          </Text>
-        </View>
+        <EmoteTitle code={shown.code} provider={provider} />
 
         <View style={[styles.preview, { backgroundColor: colors.backgroundElement }]}>
           <Image
@@ -171,8 +164,66 @@ export function EmoteCardSheet({ emote, onClose }: Props) {
   )
 }
 
+function EmoteTitle({
+  code,
+  provider,
+}: {
+  code: string
+  provider: (typeof EMOTE_PROVIDERS)[keyof typeof EMOTE_PROVIDERS]
+}) {
+  const colors = useTheme()
+  const progress = useSheetExpansion()
+  const [expanded, setExpanded] = useState(false)
+
+  useAnimatedReaction(
+    () => progress.get() > 0.5,
+    (next, previous) => {
+      if (next !== previous) scheduleOnRN(setExpanded, next)
+    },
+  )
+
+  const icon = (
+    <Image
+      source={provider.icon}
+      style={styles.providerIcon}
+      tintColor={colors.textSecondary}
+      contentFit="contain"
+    />
+  )
+
+  if (!expanded) {
+    return (
+      <View style={styles.title}>
+        {icon}
+        <Text style={[styles.code, { color: colors.text }]} numberOfLines={1} ellipsizeMode="tail">
+          {code}
+        </Text>
+      </View>
+    )
+  }
+
+  return (
+    <Animated.View
+      entering={FadeIn.duration(160)}
+      exiting={FadeOut.duration(120)}
+      style={styles.expandedTitle}
+    >
+      <View style={styles.platform}>
+        {icon}
+        <Text style={[styles.platformLabel, { color: colors.textSecondary }]}>
+          {provider.label} emote
+        </Text>
+      </View>
+      <Text style={[styles.code, styles.fullCode, { color: colors.text }]} selectable>
+        {code}
+      </Text>
+    </Animated.View>
+  )
+}
+
 const styles = StyleSheet.create({
   body: {
+    flexGrow: 1,
     paddingHorizontal: CARD_PADDING,
     paddingTop: Spacing.two,
     paddingBottom: Spacing.two,
@@ -186,6 +237,24 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.four,
     marginBottom: Spacing.one,
   },
+  expandedTitle: {
+    alignItems: 'center',
+    gap: Spacing.one,
+    paddingHorizontal: Spacing.two,
+    marginBottom: Spacing.one,
+  },
+  platform: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  platformLabel: {
+    fontSize: 14,
+    fontFamily: Fonts.medium,
+  },
+  fullCode: {
+    textAlign: 'center',
+  },
   providerIcon: {
     width: 26,
     height: 26,
@@ -196,6 +265,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.bold,
   },
   preview: {
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     borderRadius: Radius.lg,
