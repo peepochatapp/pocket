@@ -34,8 +34,10 @@ git clone https://github.com/rcwowo/peepochat-pocket
 cd peepochat-pocket && npm install
 
 # Build and run the development app on your phone
-npx expo run:android
+npm run android
 ```
+
+The development app installs as **Pocket Dev** (`lol.rcw.peepochat.dev`), so it sits next to the regular Peepochat Pocket instead of replacing it. Once it's installed, `npm start` is all you need until native code or config changes. Both apps answer `peepochat://` links, so Android may ask which one to open when you sign in.
 
 To sign in through a different Peepochat instance, like your own dev server, copy `.env.example` to `.env` and set `EXPO_PUBLIC_PEEPOCHAT_URL`. That URL has to be registered as a redirect URL on Peepochat's Twitch app.
 
@@ -45,7 +47,7 @@ If you just want the app on your phone without the dev server, you can build a r
 
 ```sh
 # Build and install a release version on your connected phone
-npx expo run:android --variant release
+npm run android:release
 ```
 
 Or, if you have an [EAS](https://expo.dev/eas) account, you can build an APK in the cloud and install it from the link it gives you:
