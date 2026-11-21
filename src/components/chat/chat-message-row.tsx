@@ -1,5 +1,14 @@
 import { Image } from 'expo-image'
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import {
   Linking,
   Pressable,
@@ -61,12 +70,18 @@ export type ChatPressHandlers = {
 type RowProps = ChatPressHandlers & {
   row: ChatRow
   colors: ThemeColors
+  striped?: boolean
   onLongPress?: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }
 
-function rowChrome(row: ChatRow, display: ChatDisplay, colors: ThemeColors): ViewStyle | null {
-  const striped = display.alternatingRows && (row.seq & 1) === 0
+function rowChrome(
+  row: ChatRow,
+  display: ChatDisplay,
+  colors: ThemeColors,
+  stripedOverride?: boolean,
+): ViewStyle | null {
+  const striped = stripedOverride ?? (display.alternatingRows && (row.seq & 1) === 0)
   if (!striped && !display.separators) return null
   return {
     backgroundColor: striped ? colors.chatRowAlt : undefined,
@@ -80,6 +95,10 @@ function openLink(url: string) {
 }
 
 export type TextHighlight = { pattern: RegExp; style: TextStyle }
+
+export const RowHighlightContext = createContext<TextHighlight | null>(null)
+
+export const RowChannelContext = createContext<SourceChannel | null>(null)
 
 export function highlightText(
   value: string,
@@ -144,7 +163,7 @@ export function renderInline(
         onLongPress={onLongPress}
         suppressHighlighting
       >
-        {label}
+        {highlightText(label, highlight)}
       </Text>,
     )
   }
@@ -233,8 +252,10 @@ export function Timestamp({
   fontSize: number
   colors: ThemeColors
 }) {
-  if (!value) return null
-  return (
+  const channel = useContext(RowChannelContext)
+  const display = useChatDisplay()
+  if (!value && !channel) return null
+  const text = value ? (
     <Text
       style={[
         styles.timestamp,
@@ -244,6 +265,13 @@ export function Timestamp({
       {value}
       {' '}
     </Text>
+  ) : null
+  if (!channel) return text
+  return (
+    <>
+      <SourceBadge source={channel} size={display.badgeSize} fontSize={fontSize} colors={colors} />
+      {text}
+    </>
   )
 }
 
@@ -490,6 +518,7 @@ function ReplyHeader({
 function MessageRow({
   row,
   colors,
+  striped,
   onLongPress,
   onUserPress,
   onEmotePress,
@@ -497,6 +526,7 @@ function MessageRow({
 }: RowProps & { row: ChatMessageRow }) {
   const { message } = row
   const display = useChatDisplay()
+  const highlight = useContext(RowHighlightContext)
   // Keyed by row: chat recycles a row's component for other messages.
   const [revealedId, setRevealedId] = useState<string | null>(null)
   const revealed = revealedId === row.id
@@ -543,7 +573,7 @@ function MessageRow({
           onLongPress={longPress}
           suppressHighlighting
         >
-          {name}
+          {highlightText(name, highlight)}
         </Text>
         {isAction ? ' ' : <Text style={{ color: colors.chatColon }}>: </Text>}
         {hidden ? (
@@ -562,6 +592,7 @@ function MessageRow({
               onEmotePress,
               onLongPress: longPress,
               gifs: display.gifAppearance,
+              highlight,
               fonts: display.fonts,
             })}
           </Text>
@@ -608,7 +639,7 @@ function MessageRow({
     <View
       style={[
         styles.row,
-        rowChrome(row, display, colors),
+        rowChrome(row, display, colors, striped),
         row.mentionsSelf &&
           display.highlightPings && {
             backgroundColor: colors.chatMentionHighlight,
@@ -656,12 +687,14 @@ function automodStatusLabel(message: AutomodHeldMessage) {
 function AutomodRow({
   row,
   colors,
+  striped,
   onAutomodPress,
   onUserPress,
   onEmotePress,
 }: ChatPressHandlers & {
   row: ChatAutomodRow
   colors: ThemeColors
+  striped?: boolean
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
   const { message } = row
@@ -739,7 +772,7 @@ function AutomodRow({
       <View
         style={[
           styles.row,
-          rowChrome(row, display, colors),
+          rowChrome(row, display, colors, striped),
           message.status !== 'pending' && styles.historical,
         ]}
       >
@@ -755,7 +788,7 @@ function AutomodRow({
       android_ripple={{ color: colors.backgroundSelected }}
       style={({ pressed }) => [
         styles.row,
-        rowChrome(row, display, colors),
+        rowChrome(row, display, colors, striped),
         pressed && { backgroundColor: colors.backgroundSelected },
       ]}
     >
@@ -768,6 +801,7 @@ type NoticeProps = ChatPressHandlers & {
   row: ChatNoticeRow
   colors: ThemeColors
   display: ChatDisplay
+  striped?: boolean
 }
 
 function ActorName({
@@ -780,6 +814,7 @@ function ActorName({
   onUserPress?: (target: UserCardTarget) => void
 }) {
   const { fonts, readableUsernames } = useChatDisplay()
+  const highlight = useContext(RowHighlightContext)
   return (
     <Text
       style={[
@@ -800,7 +835,7 @@ function ActorName({
       }
       suppressHighlighting
     >
-      {actor.displayName || actor.userName}
+      {highlightText(actor.displayName || actor.userName, highlight)}
     </Text>
   )
 }
@@ -816,7 +851,8 @@ function TextWithName({
   colors: ThemeColors
   onUserPress?: (target: UserCardTarget) => void
 }) {
-  if (!actor) return text
+  const highlight = useContext(RowHighlightContext)
+  if (!actor) return highlightText(text, highlight)
   const lower = text.toLowerCase()
   let match: { index: number; length: number } | null = null
   for (const candidate of [actor.displayName, actor.userName]) {
@@ -828,12 +864,12 @@ function TextWithName({
       match = { index, length: trimmed.length }
     }
   }
-  if (!match) return text
+  if (!match) return highlightText(text, highlight)
   return (
     <>
-      {text.slice(0, match.index)}
+      {highlightText(text.slice(0, match.index), highlight)}
       <ActorName actor={actor} colors={colors} onUserPress={onUserPress} />
-      {text.slice(match.index + match.length)}
+      {highlightText(text.slice(match.index + match.length), highlight)}
     </>
   )
 }
@@ -841,11 +877,15 @@ function TextWithName({
 function modActionParts(
   message: TwitchSystemMessage,
   colors: ThemeColors,
+  highlight: TextHighlight | null,
   onUserPress?: (target: UserCardTarget) => void,
 ): ReactNode {
   const { actor, target, banDurationSeconds: duration } = message
   const name = (who: TwitchNoticeActor, key: string) => (
     <ActorName key={key} actor={who} colors={colors} onUserPress={onUserPress} />
+  )
+  const words = (value: string, key: string) => (
+    <Text key={key}>{highlightText(value, highlight)}</Text>
   )
   const forDuration = duration != null ? ` for ${duration}s.` : '.'
 
@@ -861,17 +901,24 @@ function modActionParts(
       suspicious_restricted: [' added ', ' as a restricted suspicious chatter.'],
       suspicious_removed: [' removed ', ' from the suspicious user list.'],
     }
-    const words = message.modActionKind ? between[message.modActionKind] : undefined
-    if (words) return [name(actor, 'actor'), words[0], name(target, 'target'), words[1]]
+    const parts = message.modActionKind ? between[message.modActionKind] : undefined
+    if (parts) {
+      return [
+        name(actor, 'actor'),
+        words(parts[0], 'before'),
+        name(target, 'target'),
+        words(parts[1], 'after'),
+      ]
+    }
   }
   if (target && message.modActionKind === 'anonymous_timeout') {
     return [
       name(target, 'target'),
-      duration != null ? ` was timed out for ${duration}s.` : ' was timed out.',
+      words(duration != null ? ` was timed out for ${duration}s.` : ' was timed out.', 'after'),
     ]
   }
   if (target && message.modActionKind === 'anonymous_ban')
-    return [name(target, 'target'), ' was banned.']
+    return [name(target, 'target'), words(' was banned.', 'after')]
   return (
     <TextWithName
       text={message.text}
@@ -882,8 +929,9 @@ function modActionParts(
   )
 }
 
-function EventNotice({ row, colors, display, onUserPress, onEmotePress }: NoticeProps) {
+function EventNotice({ row, colors, display, striped, onUserPress, onEmotePress }: NoticeProps) {
   const { message } = row
+  const highlight = useContext(RowHighlightContext)
   const isRaid = message.event === 'raid'
   const icon: IconName = isRaid ? 'users' : /gift|anon/i.test(message.msgId ?? '') ? 'gift' : 'star'
   const accent = message.actor?.color ?? (isRaid ? colors.chatRaidBorder : colors.chatSubBorder)
@@ -893,7 +941,7 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
       : null
 
   return (
-    <View style={[styles.row, rowChrome(row, display, colors)]}>
+    <View style={[styles.row, rowChrome(row, display, colors, striped)]}>
       <View
         style={[styles.eventBlock, { backgroundColor: colors.chatNotice, borderLeftColor: accent }]}
       >
@@ -939,7 +987,12 @@ function EventNotice({ row, colors, display, onUserPress, onEmotePress }: Notice
               { color: colors.chatMessage },
             ]}
           >
-            {renderInline(row.tokens, colors, { onUserPress, onEmotePress, fonts: display.fonts })}
+            {renderInline(row.tokens, colors, {
+              onUserPress,
+              onEmotePress,
+              highlight,
+              fonts: display.fonts,
+            })}
           </Text>
         ) : null}
       </View>
@@ -969,14 +1022,22 @@ function AnnouncementEdge({ colors: [start, end] }: { colors: [string, string] }
   )
 }
 
-function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }: NoticeProps) {
+function AnnouncementNotice({
+  row,
+  colors,
+  display,
+  striped,
+  onUserPress,
+  onEmotePress,
+}: NoticeProps) {
   const { message } = row
+  const highlight = useContext(RowHighlightContext)
   const gradient = ANNOUNCEMENT_GRADIENTS[
     message.announcementTheme?.toLowerCase() ?? 'primary'
   ] ?? [message.accentColor ?? '#9146ff', message.accentColor ?? '#9146ff']
 
   return (
-    <View style={[styles.row, styles.announcementRow, rowChrome(row, display, colors)]}>
+    <View style={[styles.row, styles.announcementRow, rowChrome(row, display, colors, striped)]}>
       <View style={styles.announcement}>
         <AnnouncementEdge colors={gradient} />
         <View style={styles.announcementContent}>
@@ -1013,9 +1074,10 @@ function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }:
               ? renderInline(row.tokens, colors, {
                   onUserPress,
                   onEmotePress,
+                  highlight,
                   fonts: display.fonts,
                 })
-              : message.headline}
+              : highlightText(message.headline, highlight)}
           </Text>
         </View>
         <AnnouncementEdge colors={gradient} />
@@ -1024,11 +1086,12 @@ function AnnouncementNotice({ row, colors, display, onUserPress, onEmotePress }:
   )
 }
 
-function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
+function InlineNotice({ row, colors, display, striped, onUserPress }: NoticeProps) {
   const { message } = row
+  const highlight = useContext(RowHighlightContext)
   const isModAction = message.event === 'mod_action'
   return (
-    <View style={[styles.row, rowChrome(row, display, colors)]}>
+    <View style={[styles.row, rowChrome(row, display, colors, striped)]}>
       <Text
         style={[
           styles.message,
@@ -1050,7 +1113,7 @@ function InlineNotice({ row, colors, display, onUserPress }: NoticeProps) {
               fontSize={display.fontSize}
               color={colors.chatTimestamp}
             />
-            {modActionParts(message, colors, onUserPress)}
+            {modActionParts(message, colors, highlight, onUserPress)}
           </>
         ) : (
           <TextWithName
@@ -1120,7 +1183,7 @@ export const ChatRowView = memo(function ChatRowView({
     [onLongPress],
   )
   const body = (
-    <RowBody
+    <ChatRowBody
       row={row}
       colors={colors}
       onLongPress={handleLongPress}
@@ -1151,9 +1214,10 @@ export const ChatRowView = memo(function ChatRowView({
   )
 })
 
-function RowBody({
+export function ChatRowBody({
   row,
   colors,
+  striped,
   onLongPress,
   onAutomodPress,
   onUserPress,
@@ -1166,6 +1230,7 @@ function RowBody({
         <MessageRow
           row={row}
           colors={colors}
+          striped={striped}
           onLongPress={onLongPress}
           onUserPress={onUserPress}
           onEmotePress={onEmotePress}
@@ -1177,6 +1242,7 @@ function RowBody({
         <AutomodRow
           row={row}
           colors={colors}
+          striped={striped}
           onAutomodPress={onAutomodPress}
           onUserPress={onUserPress}
           onEmotePress={onEmotePress}
@@ -1187,6 +1253,7 @@ function RowBody({
         <NoticeRow
           row={row}
           colors={colors}
+          striped={striped}
           onUserPress={onUserPress}
           onEmotePress={onEmotePress}
         />

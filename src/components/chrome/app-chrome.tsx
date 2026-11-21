@@ -429,68 +429,73 @@ export function AppChrome({ children }: PropsWithChildren) {
 
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.sidebar }]}>
-      <TopBar
-        channel={activeChannel}
-        live={showLive}
-        progress={progress}
-        sidebarOpen={sidebarOpen}
-        hasPings={hasPings}
-        notificationCount={notificationCount}
-        onToggleSidebar={toggleSidebar}
-        onChannelPress={handleChannelPress}
-        onNotificationsPress={showNotifications}
-        onSearchPress={openGlobalSearch}
-        onSettingsPress={openSettings}
-      />
+      <View
+        style={styles.root}
+        importantForAccessibility={searchOpen ? 'no-hide-descendants' : 'auto'}
+      >
+        <TopBar
+          channel={activeChannel}
+          live={showLive}
+          progress={progress}
+          sidebarOpen={sidebarOpen}
+          hasPings={hasPings}
+          notificationCount={notificationCount}
+          onToggleSidebar={toggleSidebar}
+          onChannelPress={handleChannelPress}
+          onNotificationsPress={showNotifications}
+          onSearchPress={openGlobalSearch}
+          onSettingsPress={openSettings}
+        />
 
-      <View style={styles.body}>
-        <Animated.View style={[styles.rail, railStyle]}>
-          <ChannelRail
-            onSelectChannel={closeSidebar}
-            onAddChannel={openAddChannel}
-            onChannelOptions={handleOptions}
-          />
-        </Animated.View>
+        <View style={styles.body}>
+          <Animated.View style={[styles.rail, railStyle]}>
+            <ChannelRail
+              onSelectChannel={closeSidebar}
+              onAddChannel={openAddChannel}
+              onChannelOptions={handleOptions}
+            />
+          </Animated.View>
 
-        <GestureDetector gesture={swipe}>
-          <Animated.View
-            style={[
-              styles.shell,
-              { backgroundColor: colors.chatBackground, borderColor: colors.divider },
-              shellStyle,
-            ]}
-          >
-            <BlurTargetView ref={blurTarget} style={styles.content}>
-              <ChromeActionsProvider value={chromeActions}>
-                <MessageSwipeProvider value={messageSwipe}>{children}</MessageSwipeProvider>
-              </ChromeActionsProvider>
-            </BlurTargetView>
+          <GestureDetector gesture={swipe}>
+            <Animated.View
+              style={[
+                styles.shell,
+                { backgroundColor: colors.chatBackground, borderColor: colors.divider },
+                shellStyle,
+              ]}
+            >
+              <BlurTargetView ref={blurTarget} style={styles.content}>
+                <ChromeActionsProvider value={chromeActions}>
+                  <MessageSwipeProvider value={messageSwipe}>{children}</MessageSwipeProvider>
+                </ChromeActionsProvider>
+              </BlurTargetView>
 
-            {overlayMounted ? (
-              <Animated.View
-                style={[StyleSheet.absoluteFill, overlayStyle]}
-                pointerEvents={sidebarOpen ? 'auto' : 'none'}
-              >
-                {Platform.OS === 'web' ? null : (
-                  <BlurView
-                    blurTarget={blurTarget}
-                    blurMethod="dimezisBlurViewSdk31Plus"
-                    intensity={24}
-                    tint="dark"
+              {overlayMounted ? (
+                <Animated.View
+                  style={[StyleSheet.absoluteFill, overlayStyle]}
+                  pointerEvents={sidebarOpen ? 'auto' : 'none'}
+                >
+                  {Platform.OS === 'web' ? null : (
+                    <BlurView
+                      blurTarget={blurTarget}
+                      blurMethod="dimezisBlurViewSdk31Plus"
+                      intensity={24}
+                      tint="dark"
+                      style={StyleSheet.absoluteFill}
+                    />
+                  )}
+                  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Close channel sidebar"
+                    onPress={closeSidebar}
                     style={StyleSheet.absoluteFill}
                   />
-                )}
-                <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Close channel sidebar"
-                  onPress={closeSidebar}
-                  style={StyleSheet.absoluteFill}
-                />
-              </Animated.View>
-            ) : null}
-          </Animated.View>
-        </GestureDetector>
+                </Animated.View>
+              ) : null}
+            </Animated.View>
+          </GestureDetector>
+        </View>
       </View>
 
       <AddChannelModal visible={addOpen} onClose={() => setAddOpen(false)} onAdded={closeSidebar} />
