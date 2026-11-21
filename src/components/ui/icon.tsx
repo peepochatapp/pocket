@@ -84,6 +84,8 @@ const ICONS = {
   shield: { ios: 'shield', android: 'shield', web: 'shield' },
   firstMessage: { ios: 'text.bubble', android: 'add_comment', web: 'add_comment' },
   chatModes: { ios: 'shield.lefthalf.filled', android: 'swords', web: 'swords' },
+  filter: { ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list' },
+  link: { ios: 'link', android: 'link', web: 'link' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

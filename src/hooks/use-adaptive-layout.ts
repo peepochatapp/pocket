@@ -12,6 +12,17 @@ export function isWideLayout(width: number) {
   return width >= WIDE_LAYOUT_MIN_WIDTH
 }
 
+export const FLOATING_LAYOUT_MIN_HEIGHT = 560
+
+export function isFloatingLayout(width: number, height: number) {
+  return isWideLayout(width) && height >= FLOATING_LAYOUT_MIN_HEIGHT
+}
+
+export function useFloatingLayout() {
+  const { width, height } = useWindowDimensions()
+  return isFloatingLayout(width, height)
+}
+
 export function useWideLayout() {
   return isWideLayout(useWindowDimensions().width)
 }

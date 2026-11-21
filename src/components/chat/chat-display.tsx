@@ -157,6 +157,13 @@ export function ChatDisplayProvider({ children }: PropsWithChildren) {
   return <ChatDisplayContext.Provider value={value}>{children}</ChatDisplayContext.Provider>
 }
 
+export function ChatDisplayOverride({
+  value,
+  children,
+}: PropsWithChildren<{ value: ChatDisplay }>) {
+  return <ChatDisplayContext.Provider value={value}>{children}</ChatDisplayContext.Provider>
+}
+
 function chatLineHeight(fontSize: number) {
   return Math.round(fontSize * LINE_HEIGHT_EM)
 }

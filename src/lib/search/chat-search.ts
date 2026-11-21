@@ -1,13 +1,17 @@
-import type { ChatMessageRow, ChatRow } from '@/lib/chat/chat-store'
+import type { ChatMessageRow, ChatNoticeRow, ChatRow } from '@/lib/chat/chat-store'
+import type { TwitchSystemMessage, TwitchSystemModActionKind } from '@/lib/twitch/twitch-chat'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 export const CHAT_SEARCH_FILTER_KEYS = ['in', 'from', 'role', 'has'] as const
+
+export const CHAT_SEARCH_NEGATION_PREFIX = '!'
 
 export type ChatSearchFilterKey = (typeof CHAT_SEARCH_FILTER_KEYS)[number]
 
 export type ChatSearchFilter = {
   key: ChatSearchFilterKey
   value: string
+  negated: boolean
 }
 
 type ParsedFilter = ChatSearchFilter & { start: number; end: number }
@@ -34,14 +38,18 @@ export type ChatSearchUser = {
   displayName: string
 }
 
+type SuggestionBase = { id: string; insert: string; negated: boolean }
+
 export type ChatSearchSuggestion =
-  | { kind: 'filter'; id: string; insert: string; key: ChatSearchFilterKey; description: string }
-  | { kind: 'channel'; id: string; insert: string; channel: ChatSearchChannel | null }
-  | { kind: 'user'; id: string; insert: string; user: ChatSearchUser }
-  | { kind: 'value'; id: string; insert: string; label: string }
+  | (SuggestionBase & { kind: 'filter'; key: ChatSearchFilterKey; description: string })
+  | (SuggestionBase & { kind: 'channel'; channel: ChatSearchChannel | null })
+  | (SuggestionBase & { kind: 'user'; user: ChatSearchUser })
+  | (SuggestionBase & { kind: 'value'; key: 'role' | 'has'; value: string; label: string })
+
+export type ChatSearchRow = ChatMessageRow | ChatNoticeRow
 
 export type ChatSearchResult = {
-  row: ChatMessageRow
+  row: ChatSearchRow
   channel: string
 }
 
@@ -52,23 +60,324 @@ export const FILTER_DESCRIPTIONS: Record<ChatSearchFilterKey, string> = {
   has: 'Messages containing something',
 }
 
-const ROLE_VALUES = [
-  { value: 'mod', label: 'Moderators' },
-  { value: 'vip', label: 'VIPs' },
-  { value: 'subscriber', label: 'Subscribers' },
-  { value: 'broadcaster', label: 'Broadcaster' },
+export const NEGATED_FILTER_DESCRIPTIONS: Record<ChatSearchFilterKey, string> = {
+  in: 'Exclude a channel',
+  from: 'Exclude messages from a user',
+  role: 'Exclude a badge role',
+  has: 'Exclude messages containing something',
+}
+
+export type ChatSearchRole = 'moderator' | 'vip' | 'subscriber' | 'broadcaster'
+
+export type ChatSearchOption = { value: string; label: string; description: string }
+
+export const ROLE_OPTIONS: readonly (ChatSearchOption & { role: ChatSearchRole })[] = [
+  { value: 'mod', role: 'moderator', label: 'Mods', description: 'Moderators' },
+  { value: 'vip', role: 'vip', label: 'VIPs', description: 'VIPs' },
+  { value: 'subscriber', role: 'subscriber', label: 'Subs', description: 'Subscribers' },
+  { value: 'broadcaster', role: 'broadcaster', label: 'Broadcaster', description: 'Broadcaster' },
 ]
 
-const HAS_VALUES = [
-  { value: 'link', label: 'Links' },
-  { value: 'emote', label: 'Emotes' },
-  { value: 'gif', label: 'GIFs' },
-  { value: 'mention', label: 'Mentions' },
-]
+export type ChatSearchHasCategory = 'content' | 'type'
 
-const MAX_VALUE_SUGGESTIONS = 12
+type HasDefinition = ChatSearchOption & {
+  aliases: readonly string[]
+  category: ChatSearchHasCategory
+  matchChat: (row: ChatMessageRow) => boolean
+  matchNotice: (message: TwitchSystemMessage, row: ChatNoticeRow) => boolean
+}
+
 const URL_PATTERN = /(?:https?:\/\/|www\.)\S+/i
 const MENTION_PATTERN = /(?:^|\s)@[A-Za-z0-9_]{1,25}/
+const MAX_VALUE_SUGGESTIONS = 12
+
+const GIFT_SUB_MSG_IDS: ReadonlySet<string> = new Set([
+  'subgift',
+  'submysterygift',
+  'anonsubgift',
+  'anonsubmysterygift',
+])
+
+const UPGRADE_SUB_MSG_IDS: ReadonlySet<string> = new Set([
+  'giftpaidupgrade',
+  'anongiftpaidupgrade',
+  'primepaidupgrade',
+])
+
+const BAN_KINDS: ReadonlySet<TwitchSystemModActionKind> = new Set(['ban', 'anonymous_ban'])
+const TIMEOUT_KINDS: ReadonlySet<TwitchSystemModActionKind> = new Set([
+  'timeout',
+  'anonymous_timeout',
+])
+
+function never() {
+  return false
+}
+
+function msgIdIn(message: TwitchSystemMessage, ids: ReadonlySet<string>) {
+  return message.msgId !== null && ids.has(message.msgId.toLowerCase())
+}
+
+function modActionIn(message: TwitchSystemMessage, kinds: ReadonlySet<TwitchSystemModActionKind>) {
+  return (
+    message.event === 'mod_action' &&
+    message.modActionKind !== null &&
+    kinds.has(message.modActionKind)
+  )
+}
+
+function isChannelEvent(message: TwitchSystemMessage) {
+  switch (message.event) {
+    case 'subscription':
+    case 'raid':
+    case 'announcement':
+      return true
+    case 'status':
+      return message.msgId !== null
+    default:
+      return false
+  }
+}
+
+function isNotice(message: TwitchSystemMessage) {
+  switch (message.event) {
+    case 'notice':
+    case 'connection':
+      return true
+    case 'status':
+      return message.msgId === null
+    default:
+      return false
+  }
+}
+
+function hasToken(row: ChatMessageRow | ChatNoticeRow, kind: 'link' | 'emote' | 'mention') {
+  return row.tokens.some((token) => token.kind === kind)
+}
+
+const HAS_DEFINITIONS: readonly HasDefinition[] = [
+  {
+    value: 'link',
+    aliases: ['links', 'url', 'urls'],
+    label: 'Links',
+    description: 'Contains a link',
+    category: 'content',
+    matchChat: (row) =>
+      row.unprepared ? URL_PATTERN.test(row.message.text) : hasToken(row, 'link'),
+    matchNotice: (message, row) =>
+      row.unprepared ? URL_PATTERN.test(message.details ?? '') : hasToken(row, 'link'),
+  },
+  {
+    value: 'emote',
+    aliases: ['emotes'],
+    label: 'Emotes',
+    description: 'Contains an emote',
+    category: 'content',
+    matchChat: (row) => (row.unprepared ? row.message.emotes.length > 0 : hasToken(row, 'emote')),
+    matchNotice: (message, row) =>
+      row.unprepared ? (message.detailsEmotes?.length ?? 0) > 0 : hasToken(row, 'emote'),
+  },
+  {
+    value: 'gif',
+    aliases: ['gifs'],
+    label: 'GIFs',
+    description: 'Contains a GIF',
+    category: 'content',
+    matchChat: (row) => (row.message.gifs?.length ?? 0) > 0,
+    matchNotice: never,
+  },
+  {
+    value: 'mention',
+    aliases: ['mentions'],
+    label: 'Mentions',
+    description: 'Contains an @mention',
+    category: 'content',
+    matchChat: (row) =>
+      row.unprepared ? MENTION_PATTERN.test(row.message.text) : hasToken(row, 'mention'),
+    matchNotice: (message, row) =>
+      row.unprepared ? MENTION_PATTERN.test(message.details ?? '') : hasToken(row, 'mention'),
+  },
+  {
+    value: 'reply',
+    aliases: ['replies'],
+    label: 'Replies',
+    description: 'Is a reply',
+    category: 'content',
+    matchChat: (row) => row.message.reply !== null,
+    matchNotice: never,
+  },
+  {
+    value: 'bits',
+    aliases: ['bit', 'cheer', 'cheers'],
+    label: 'Cheers',
+    description: 'Contains a cheer',
+    category: 'content',
+    matchChat: (row) => (row.message.bits ?? 0) > 0,
+    matchNotice: never,
+  },
+  {
+    value: 'first',
+    aliases: ['firstmessage'],
+    label: 'First messages',
+    description: 'First-time chatter',
+    category: 'content',
+    matchChat: (row) => row.message.flags.isFirst,
+    matchNotice: never,
+  },
+  {
+    value: 'chat',
+    aliases: ['message', 'messages'],
+    label: 'Chat messages',
+    description: 'Regular chat messages',
+    category: 'type',
+    matchChat: () => true,
+    matchNotice: never,
+  },
+  {
+    value: 'event',
+    aliases: ['events'],
+    label: 'Events',
+    description: 'Any channel event',
+    category: 'type',
+    matchChat: never,
+    matchNotice: isChannelEvent,
+  },
+  {
+    value: 'sub',
+    aliases: ['subs', 'subscription', 'subscriptions'],
+    label: 'Subs',
+    description: 'Any subscription event',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.event === 'subscription',
+  },
+  {
+    value: 'newsub',
+    aliases: ['newsubs'],
+    label: 'New subs',
+    description: 'New subscriptions',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.msgId?.toLowerCase() === 'sub',
+  },
+  {
+    value: 'resub',
+    aliases: ['resubs'],
+    label: 'Resubs',
+    description: 'Resubscriptions',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.msgId?.toLowerCase() === 'resub',
+  },
+  {
+    value: 'gift',
+    aliases: ['gifts', 'subgift', 'subgifts'],
+    label: 'Gift subs',
+    description: 'Gifted subscriptions',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => msgIdIn(message, GIFT_SUB_MSG_IDS),
+  },
+  {
+    value: 'upgrade',
+    aliases: ['upgrades'],
+    label: 'Sub upgrades',
+    description: 'Subscription upgrades',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => msgIdIn(message, UPGRADE_SUB_MSG_IDS),
+  },
+  {
+    value: 'raid',
+    aliases: ['raids'],
+    label: 'Raids',
+    description: 'Raids',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.event === 'raid',
+  },
+  {
+    value: 'announcement',
+    aliases: ['announcements'],
+    label: 'Announcements',
+    description: 'Announcements',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.event === 'announcement',
+  },
+  {
+    value: 'notice',
+    aliases: ['notices'],
+    label: 'Notices',
+    description: 'Chat notices and status messages',
+    category: 'type',
+    matchChat: never,
+    matchNotice: isNotice,
+  },
+  {
+    value: 'modaction',
+    aliases: ['modactions', 'mod_action', 'moderation'],
+    label: 'Mod actions',
+    description: 'Moderation actions',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => message.event === 'mod_action',
+  },
+  {
+    value: 'ban',
+    aliases: ['bans'],
+    label: 'Bans',
+    description: 'Bans',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => modActionIn(message, BAN_KINDS),
+  },
+  {
+    value: 'timeout',
+    aliases: ['timeouts'],
+    label: 'Timeouts',
+    description: 'Timeouts',
+    category: 'type',
+    matchChat: never,
+    matchNotice: (message) => modActionIn(message, TIMEOUT_KINDS),
+  },
+]
+
+const HAS_BY_VALUE: ReadonlyMap<string, HasDefinition> = new Map(
+  HAS_DEFINITIONS.flatMap((definition) =>
+    [definition.value, ...definition.aliases].map((value) => [value, definition] as const),
+  ),
+)
+
+export const HAS_OPTIONS: Record<ChatSearchHasCategory, readonly ChatSearchOption[]> = {
+  content: HAS_DEFINITIONS.filter((definition) => definition.category === 'content'),
+  type: HAS_DEFINITIONS.filter((definition) => definition.category === 'type'),
+}
+
+function resolveHas(value: string) {
+  return HAS_BY_VALUE.get(value.trim().toLowerCase()) ?? null
+}
+
+export function resolveHasOption(value: string): ChatSearchOption | null {
+  return resolveHas(value)
+}
+
+const ROLE_ALIASES: Record<ChatSearchRole, readonly string[]> = {
+  moderator: ['mod', 'mods', 'moderator', 'moderators'],
+  vip: ['vip', 'vips'],
+  subscriber: ['sub', 'subs', 'subscriber', 'subscribers'],
+  broadcaster: ['broadcaster', 'streamer'],
+}
+
+const ROLE_BY_ALIAS: ReadonlyMap<string, ChatSearchRole> = new Map(
+  (Object.keys(ROLE_ALIASES) as ChatSearchRole[]).flatMap((role) =>
+    ROLE_ALIASES[role].map((alias) => [alias, role] as const),
+  ),
+)
+
+export function resolveChatSearchRole(value: string): ChatSearchRole | null {
+  return ROLE_BY_ALIAS.get(value.trim().toLowerCase()) ?? null
+}
 
 function isFilterKey(value: string): value is ChatSearchFilterKey {
   return (CHAT_SEARCH_FILTER_KEYS as readonly string[]).includes(value)
@@ -117,13 +426,15 @@ export function parseChatSearchQuery(raw: string): ParsedChatSearchQuery {
     let tokenEnd = index
     while (tokenEnd < length && !isWhitespace(raw[tokenEnd]!)) tokenEnd += 1
 
-    const colon = raw.indexOf(':', index)
-    if (colon > index && colon < tokenEnd) {
-      const key = raw.slice(index, colon).toLowerCase()
+    const negated = raw.startsWith(CHAT_SEARCH_NEGATION_PREFIX, index)
+    const keyStart = negated ? index + CHAT_SEARCH_NEGATION_PREFIX.length : index
+    const colon = raw.indexOf(':', keyStart)
+    if (colon > keyStart && colon < tokenEnd) {
+      const key = raw.slice(keyStart, colon).toLowerCase()
       if (isFilterKey(key)) {
         index = colon + 1
         const value = (raw[index] === '"' ? readQuoted() : readUnquoted()).trim()
-        if (value) filters.push({ key, value, start: tokenStart, end: index })
+        if (value) filters.push({ key, value, negated, start: tokenStart, end: index })
         continue
       }
     }
@@ -166,11 +477,12 @@ export function getChatSearchTokenAtCursor(query: string, cursor: number): ChatS
 }
 
 export function replaceChatSearchToken(query: string, token: ChatSearchToken, insert: string) {
-  const spacer = insert.endsWith(':') ? '' : ' '
+  const open = insert.endsWith(':')
   const trailing = query.slice(token.end).replace(/^\s*/, '')
+  const separator = open && !trailing ? '' : ' '
   return {
-    query: `${query.slice(0, token.start)}${insert}${spacer}${trailing}`,
-    cursor: token.start + insert.length + spacer.length,
+    query: `${query.slice(0, token.start)}${insert}${separator}${trailing}`,
+    cursor: token.start + insert.length + (open ? 0 : separator.length),
   }
 }
 
@@ -180,7 +492,10 @@ function isIncompleteQuotedFilter(text: string, filter: ParsedFilter) {
   return valuePart.startsWith('"') && !valuePart.slice(1).includes('"')
 }
 
-export function splitCommittedSearchQuery(text: string): {
+export function splitCommittedSearchQuery(
+  text: string,
+  cursor: number = text.length,
+): {
   filters: ChatSearchFilter[]
   remainder: string
 } {
@@ -190,6 +505,7 @@ export function splitCommittedSearchQuery(text: string): {
   const endsWithSpace = text.length > 0 && isWhitespace(text[text.length - 1]!)
   const committed = parsed.filters.filter((filter) => {
     if (isIncompleteQuotedFilter(text, filter)) return false
+    if (cursor >= filter.start && cursor <= filter.end) return false
     const atEnd = text.slice(filter.end).trim() === ''
     return !atEnd || endsWithSpace
   })
@@ -198,23 +514,55 @@ export function splitCommittedSearchQuery(text: string): {
   let remainder = text
   for (let index = committed.length - 1; index >= 0; index -= 1) {
     const filter = committed[index]!
-    remainder = `${remainder.slice(0, filter.start)}${remainder.slice(filter.end)}`
+    const before = remainder.slice(0, filter.start).replace(/\s+$/, '')
+    const after = remainder.slice(filter.end).replace(/^\s+/, '')
+    remainder = before && after ? `${before} ${after}` : `${before}${after}`
   }
-  remainder = remainder.replace(/\s{2,}/g, ' ').replace(/^\s+/, '')
-  if (endsWithSpace) remainder = remainder.replace(/\s+$/, '')
+  remainder = remainder.replace(/^\s+/, '')
+  if (endsWithSpace) remainder = remainder.trim() ? `${remainder.trimEnd()} ` : ''
 
-  return { filters: committed.map(({ key, value }) => ({ key, value })), remainder }
+  return {
+    filters: committed.map(({ key, value, negated }) => ({ key, value, negated })),
+    remainder,
+  }
+}
+
+export function formatChatSearchFilter(filter: ChatSearchFilter) {
+  const value = /\s/.test(filter.value) ? `"${filter.value}"` : filter.value
+  return `${filter.negated ? CHAT_SEARCH_NEGATION_PREFIX : ''}${filter.key}:${value}`
 }
 
 export function serializeChatSearchQuery(filters: ChatSearchFilter[], remainder: string) {
-  const filterText = filters
-    .map(
-      (filter) => `${filter.key}:${/\s/.test(filter.value) ? `"${filter.value}"` : filter.value}`,
-    )
-    .join(' ')
+  const filterText = filters.map(formatChatSearchFilter).join(' ')
   if (!filterText) return remainder
   const rest = remainder.replace(/^\s+/, '')
   return rest ? `${filterText} ${rest}` : filterText
+}
+
+function filterIdentity(filter: ChatSearchFilter) {
+  let value = filter.value.trim().toLowerCase()
+  if (filter.key === 'in') value = isAllChannelsSearchValue(value) ? '*' : value.replace(/^#/, '')
+  else if (filter.key === 'from') value = value.replace(/^@/, '')
+  else if (filter.key === 'role') value = resolveChatSearchRole(value) ?? value
+  else value = resolveHas(value)?.value ?? value
+  return `${filter.key}:${value}`
+}
+
+export function sameChatSearchFilter(left: ChatSearchFilter, right: ChatSearchFilter) {
+  return filterIdentity(left) === filterIdentity(right)
+}
+
+export function mergeChatSearchFilters(current: ChatSearchFilter[], added: ChatSearchFilter[]) {
+  let next = current
+  for (const filter of added) {
+    const index = next.findIndex((existing) => sameChatSearchFilter(existing, filter))
+    if (index === -1) {
+      next = [...next, filter]
+    } else if (next[index]!.negated !== filter.negated) {
+      next = next.map((existing, i) => (i === index ? filter : existing))
+    }
+  }
+  return next
 }
 
 export function isAllChannelsSearchValue(value: string) {
@@ -235,81 +583,188 @@ export function resolveSearchChannelLogins(
   parsed: ParsedChatSearchQuery,
   channels: ChatSearchChannel[],
 ) {
-  const inFilters = parsed.filters.filter((filter) => filter.key === 'in')
-  if (
-    inFilters.length === 0 ||
-    inFilters.some((filter) => isAllChannelsSearchValue(filter.value))
-  ) {
-    return channels.map((channel) => channel.login)
+  const include: ParsedFilter[] = []
+  const exclude: ParsedFilter[] = []
+  for (const filter of parsed.filters) {
+    if (filter.key !== 'in') continue
+    ;(filter.negated ? exclude : include).push(filter)
   }
-  const resolved = new Set<string>()
-  for (const filter of inFilters) {
-    const login = resolveChannelSearchLogin(filter.value, channels)
-    if (login) resolved.add(login)
+
+  let logins: string[]
+  if (include.length === 0 || include.some((filter) => isAllChannelsSearchValue(filter.value))) {
+    logins = channels.map((channel) => channel.login)
+  } else {
+    const resolved = new Set<string>()
+    for (const filter of include) {
+      const login = resolveChannelSearchLogin(filter.value, channels)
+      if (login) resolved.add(login)
+    }
+    logins = [...resolved]
   }
-  return [...resolved]
+
+  if (exclude.length === 0) return logins
+  const excluded = new Set<string>()
+  for (const filter of exclude) {
+    if (isAllChannelsSearchValue(filter.value)) return []
+    const login =
+      resolveChannelSearchLogin(filter.value, channels) || normalizeChannelLogin(filter.value)
+    if (login) excluded.add(login)
+  }
+  return logins.filter((login) => !excluded.has(login))
 }
 
-function matchesFrom(row: ChatMessageRow, value: string) {
-  const needle = value.trim().replace(/^@/, '').toLowerCase()
-  if (!needle) return false
+type CompiledQuery = {
+  unsatisfiable: boolean
+  includeFrom: string[]
+  excludeFrom: string[]
+  includeRoles: ChatSearchRole[]
+  excludeRoles: ChatSearchRole[]
+  includeTypes: HasDefinition[]
+  excludeTypes: HasDefinition[]
+  includeContent: HasDefinition[]
+  excludeContent: HasDefinition[]
+  keywords: string[]
+}
+
+const compiledQueries = new WeakMap<ParsedChatSearchQuery, CompiledQuery>()
+
+function compileQuery(parsed: ParsedChatSearchQuery): CompiledQuery {
+  const cached = compiledQueries.get(parsed)
+  if (cached) return cached
+
+  const compiled: CompiledQuery = {
+    unsatisfiable: false,
+    includeFrom: [],
+    excludeFrom: [],
+    includeRoles: [],
+    excludeRoles: [],
+    includeTypes: [],
+    excludeTypes: [],
+    includeContent: [],
+    excludeContent: [],
+    keywords: parsed.keywords.filter(Boolean).map((keyword) => keyword.toLowerCase()),
+  }
+  let includeFromCount = 0
+  let includeRoleCount = 0
+
+  for (const filter of parsed.filters) {
+    switch (filter.key) {
+      case 'in':
+        break
+      case 'from': {
+        if (!filter.negated) includeFromCount += 1
+        const needle = filter.value.trim().replace(/^@/, '').toLowerCase()
+        if (needle) (filter.negated ? compiled.excludeFrom : compiled.includeFrom).push(needle)
+        break
+      }
+      case 'role': {
+        if (!filter.negated) includeRoleCount += 1
+        const role = resolveChatSearchRole(filter.value)
+        if (role) (filter.negated ? compiled.excludeRoles : compiled.includeRoles).push(role)
+        break
+      }
+      case 'has': {
+        const definition = resolveHas(filter.value)
+        if (!definition) {
+          if (!filter.negated) compiled.unsatisfiable = true
+          break
+        }
+        const type = definition.category === 'type'
+        const target = filter.negated
+          ? type
+            ? compiled.excludeTypes
+            : compiled.excludeContent
+          : type
+            ? compiled.includeTypes
+            : compiled.includeContent
+        target.push(definition)
+        break
+      }
+    }
+  }
+
+  if (
+    (includeFromCount > 0 && compiled.includeFrom.length === 0) ||
+    (includeRoleCount > 0 && compiled.includeRoles.length === 0)
+  ) {
+    compiled.unsatisfiable = true
+  }
+
+  compiledQueries.set(parsed, compiled)
+  return compiled
+}
+
+function userMatches(user: { userName: string; displayName: string } | null, needle: string) {
   return (
-    row.message.userName.toLowerCase() === needle ||
-    row.message.displayName.toLowerCase() === needle
+    user !== null &&
+    (user.userName.toLowerCase() === needle || user.displayName.toLowerCase() === needle)
   )
 }
 
-function matchesRole(row: ChatMessageRow, value: string) {
-  const { flags } = row.message
-  switch (value.trim().toLowerCase()) {
-    case 'mod':
+function rowMatchesFrom(row: ChatSearchRow, needle: string) {
+  if (row.kind === 'chat') return userMatches(row.message, needle)
+  return userMatches(row.message.actor, needle) || userMatches(row.message.target, needle)
+}
+
+function rowHasRole(row: ChatSearchRow, role: ChatSearchRole) {
+  if (row.kind === 'chat') {
+    const { flags } = row.message
+    switch (role) {
+      case 'moderator':
+        return flags.isModerator
+      case 'vip':
+        return flags.isVip
+      case 'subscriber':
+        return flags.isSubscriber
+      case 'broadcaster':
+        return flags.isBroadcaster
+    }
+  }
+  const sets = row.message.badges.map((badge) => badge.set)
+  switch (role) {
     case 'moderator':
-      return flags.isModerator
+      return sets.includes('moderator')
     case 'vip':
-      return flags.isVip
-    case 'sub':
+      return sets.includes('vip')
     case 'subscriber':
-      return flags.isSubscriber
+      return sets.includes('subscriber') || sets.includes('founder')
     case 'broadcaster':
-    case 'streamer':
-      return flags.isBroadcaster
-    default:
-      return false
+      return sets.includes('broadcaster')
   }
 }
 
-function matchesHas(row: ChatMessageRow, value: string) {
-  const { message, tokens } = row
-  const tokenized = !row.unprepared
-  switch (value.trim().toLowerCase()) {
-    case 'link':
-    case 'links':
-    case 'url':
-      return tokenized
-        ? tokens.some((token) => token.kind === 'link')
-        : URL_PATTERN.test(message.text)
-    case 'emote':
-    case 'emotes':
-      return tokenized ? tokens.some((token) => token.kind === 'emote') : message.emotes.length > 0
-    case 'gif':
-    case 'gifs':
-      return (message.gifs?.length ?? 0) > 0
-    case 'mention':
-    case 'mentions':
-      return tokenized
-        ? tokens.some((token) => token.kind === 'mention')
-        : MENTION_PATTERN.test(message.text)
-    default:
-      return false
-  }
+function rowMatchesHas(row: ChatSearchRow, definition: HasDefinition) {
+  return row.kind === 'chat' ? definition.matchChat(row) : definition.matchNotice(row.message, row)
 }
 
-function matchesFilters(row: ChatMessageRow, parsed: ParsedChatSearchQuery) {
-  const from = parsed.filters.filter((filter) => filter.key === 'from')
-  if (from.length > 0 && !from.some((filter) => matchesFrom(row, filter.value))) return false
-  const role = parsed.filters.filter((filter) => filter.key === 'role')
-  if (role.length > 0 && !role.some((filter) => matchesRole(row, filter.value))) return false
-  return parsed.filters.every((filter) => filter.key !== 'has' || matchesHas(row, filter.value))
+function rowMatchesFilters(row: ChatSearchRow, query: CompiledQuery) {
+  if (query.unsatisfiable) return false
+
+  if (query.includeTypes.length > 0) {
+    if (!query.includeTypes.some((definition) => rowMatchesHas(row, definition))) return false
+  } else if (
+    row.kind !== 'chat' &&
+    !query.excludeTypes.some((definition) => definition.value === 'chat')
+  ) {
+    return false
+  }
+  if (query.excludeTypes.some((definition) => rowMatchesHas(row, definition))) return false
+
+  if (
+    query.includeFrom.length > 0 &&
+    !query.includeFrom.some((needle) => rowMatchesFrom(row, needle))
+  ) {
+    return false
+  }
+  if (query.excludeFrom.some((needle) => rowMatchesFrom(row, needle))) return false
+
+  if (query.includeRoles.length > 0 && !query.includeRoles.some((role) => rowHasRole(row, role))) {
+    return false
+  }
+  if (query.excludeRoles.some((role) => rowHasRole(row, role))) return false
+
+  if (!query.includeContent.every((definition) => rowMatchesHas(row, definition))) return false
+  return !query.excludeContent.some((definition) => rowMatchesHas(row, definition))
 }
 
 export function keywordHighlightPattern(parsed: ParsedChatSearchQuery): RegExp | null {
@@ -325,30 +780,53 @@ export type ChatSearchOptions = {
   isHiddenUser?: ((userId: string | null, login: string) => boolean) | null
 }
 
+function haystackMatches(haystacks: string[], keywords: string[]) {
+  return keywords.every((needle) => haystacks.some((haystack) => haystack.includes(needle)))
+}
+
+function noticeHaystacks(message: TwitchSystemMessage, nicknames: ReadonlyMap<string, string>) {
+  const haystacks = [message.text, message.headline, message.details ?? '']
+  for (const user of [message.actor, message.target]) {
+    if (!user) continue
+    haystacks.push(user.userName, user.displayName)
+    const nickname = nicknames.get(user.userName.toLowerCase())
+    if (nickname) haystacks.push(nickname)
+  }
+  return haystacks.map((haystack) => haystack.toLowerCase())
+}
+
 export function matchChatSearchRow(
-  row: ChatMessageRow,
+  row: ChatRow,
   parsed: ParsedChatSearchQuery,
   options: ChatSearchOptions,
-) {
-  if (!options.includeDeleted && row.deleted) return false
-  if (options.isHiddenUser?.(row.message.userId, row.message.userName)) return false
-  if (!matchesFilters(row, parsed)) return false
-  if (parsed.keywords.length === 0) return true
+): row is ChatSearchRow {
+  if (row.kind === 'automod') return false
+  if (row.kind === 'chat') {
+    if (!options.includeDeleted && row.deleted) return false
+    if (options.isHiddenUser?.(row.message.userId, row.message.userName)) return false
+  } else {
+    const actor = row.message.actor
+    if (actor && options.isHiddenUser?.(actor.userId, actor.userName)) return false
+  }
 
+  const query = compileQuery(parsed)
+  if (!rowMatchesFilters(row, query)) return false
+  if (query.keywords.length === 0) return true
+
+  if (row.kind === 'notice') {
+    return haystackMatches(noticeHaystacks(row.message, options.nicknames), query.keywords)
+  }
   const { message } = row
-  const text = message.text.toLowerCase()
   const userName = message.userName.toLowerCase()
-  const displayName = message.displayName.toLowerCase()
-  const nickname = options.nicknames.get(userName)?.toLowerCase() ?? ''
-  return parsed.keywords.every((keyword) => {
-    const needle = keyword.toLowerCase()
-    return (
-      text.includes(needle) ||
-      displayName.includes(needle) ||
-      userName.includes(needle) ||
-      nickname.includes(needle)
-    )
-  })
+  return haystackMatches(
+    [
+      message.text.toLowerCase(),
+      message.displayName.toLowerCase(),
+      userName,
+      options.nicknames.get(userName)?.toLowerCase() ?? '',
+    ],
+    query.keywords,
+  )
 }
 
 export function searchChatRows(
@@ -360,8 +838,7 @@ export function searchChatRows(
   const results: ChatSearchResult[] = []
   for (const { channel, rows } of rowsByChannel) {
     for (const row of rows) {
-      if (row.kind === 'chat' && matchChatSearchRow(row, parsed, options))
-        results.push({ row, channel })
+      if (matchChatSearchRow(row, parsed, options)) results.push({ row, channel })
     }
   }
   if (rowsByChannel.length > 1) {
@@ -399,48 +876,39 @@ export function collectRecentSearchUsers(
   return users.map((entry) => entry.user)
 }
 
-function filterSuggestions(): ChatSearchSuggestion[] {
-  return CHAT_SEARCH_FILTER_KEYS.map((key) => ({
-    kind: 'filter',
-    id: `filter:${key}`,
-    insert: `${key}:`,
-    key,
-    description: FILTER_DESCRIPTIONS[key],
-  }))
+function negate<T extends ChatSearchSuggestion>(suggestion: T, negated: boolean): T {
+  if (!negated) return suggestion
+  return {
+    ...suggestion,
+    id: `${CHAT_SEARCH_NEGATION_PREFIX}${suggestion.id}`,
+    insert: `${CHAT_SEARCH_NEGATION_PREFIX}${suggestion.insert}`,
+    negated: true,
+  }
 }
 
-export function getChatSearchSuggestions({
-  token,
-  channels,
-  users,
-}: {
-  token: ChatSearchToken
-  channels: ChatSearchChannel[]
-  users: ChatSearchUser[]
-}): ChatSearchSuggestion[] {
-  const text = token.text
-  const colon = text.indexOf(':')
-
-  if (colon < 0) {
-    const needle = text.toLowerCase()
-    return filterSuggestions().filter((suggestion) => suggestion.insert.startsWith(needle))
-  }
-
-  const key = text.slice(0, colon).toLowerCase()
-  const value = text
-    .slice(colon + 1)
-    .replace(/^@/, '')
-    .replace(/^"/, '')
-    .replace(/"$/, '')
-  const needle = value.toLowerCase()
+function valueSuggestions(
+  key: string,
+  value: string,
+  negated: boolean,
+  channels: ChatSearchChannel[],
+  users: ChatSearchUser[],
+): ChatSearchSuggestion[] {
+  const needle = value.replace(/^@/, '').replace(/^"/, '').replace(/"$/, '').toLowerCase()
   const startsWith = (...candidates: string[]) =>
     !needle || candidates.some((candidate) => candidate.toLowerCase().startsWith(needle))
 
   switch (key) {
     case 'in': {
       const suggestions: ChatSearchSuggestion[] = []
-      if (!needle || '*'.startsWith(needle))
-        suggestions.push({ kind: 'channel', id: 'in:*', insert: 'in:*', channel: null })
+      if (!negated && (!needle || '*'.startsWith(needle))) {
+        suggestions.push({
+          kind: 'channel',
+          id: 'in:*',
+          insert: 'in:*',
+          channel: null,
+          negated: false,
+        })
+      }
       for (const channel of channels) {
         if (suggestions.length >= MAX_VALUE_SUGGESTIONS) break
         if (startsWith(channel.login, channel.displayName)) {
@@ -449,6 +917,7 @@ export function getChatSearchSuggestions({
             id: `in:${channel.login}`,
             insert: `in:${channel.login}`,
             channel,
+            negated: false,
           })
         }
       }
@@ -463,32 +932,119 @@ export function getChatSearchSuggestions({
           id: `from:${user.userName.toLowerCase()}`,
           insert: `from:${user.userName}`,
           user,
+          negated: false,
         }))
     case 'role':
+      return ROLE_OPTIONS.filter((option) =>
+        startsWith(option.value, option.description, ...ROLE_ALIASES[option.role]),
+      ).map((option) => ({
+        kind: 'value',
+        key: 'role',
+        id: `role:${option.value}`,
+        insert: `role:${option.value}`,
+        value: option.value,
+        label: option.description,
+        negated: false,
+      }))
     case 'has':
-      return (key === 'role' ? ROLE_VALUES : HAS_VALUES)
-        .filter((option) => startsWith(option.value, option.label))
-        .map((option) => ({
-          kind: 'value',
-          id: `${key}:${option.value}`,
-          insert: `${key}:${option.value}`,
-          label: option.label,
-        }))
+      return HAS_DEFINITIONS.filter((option) =>
+        startsWith(option.value, option.label, ...option.aliases),
+      ).map((option) => ({
+        kind: 'value',
+        key: 'has',
+        id: `has:${option.value}`,
+        insert: `has:${option.value}`,
+        value: option.value,
+        label: option.description,
+        negated: false,
+      }))
     default:
       return []
   }
 }
 
+export function getChatSearchSuggestions({
+  token,
+  channels,
+  users,
+}: {
+  token: ChatSearchToken
+  channels: ChatSearchChannel[]
+  users: ChatSearchUser[]
+}): ChatSearchSuggestion[] {
+  const negated = token.text.startsWith(CHAT_SEARCH_NEGATION_PREFIX)
+  const text = negated ? token.text.slice(CHAT_SEARCH_NEGATION_PREFIX.length) : token.text
+  const colon = text.indexOf(':')
+
+  if (colon >= 0) {
+    return valueSuggestions(
+      text.slice(0, colon).toLowerCase(),
+      text.slice(colon + 1),
+      negated,
+      channels,
+      users,
+    ).map((suggestion) => negate(suggestion, negated))
+  }
+
+  if (!text && !negated) return []
+  const needle = text.toLowerCase()
+  return CHAT_SEARCH_FILTER_KEYS.filter((key) => key.startsWith(needle)).map((key) =>
+    negate(
+      {
+        kind: 'filter',
+        id: `filter:${key}`,
+        insert: `${key}:`,
+        key,
+        description: (negated ? NEGATED_FILTER_DESCRIPTIONS : FILTER_DESCRIPTIONS)[key],
+        negated: false,
+      },
+      negated,
+    ),
+  )
+}
+
+export function getChatSearchTokenFilterKey(token: ChatSearchToken) {
+  const text = token.text.startsWith(CHAT_SEARCH_NEGATION_PREFIX)
+    ? token.text.slice(CHAT_SEARCH_NEGATION_PREFIX.length)
+    : token.text
+  const colon = text.indexOf(':')
+  if (colon < 0) return null
+  const key = text.slice(0, colon).toLowerCase()
+  return isFilterKey(key) ? key : null
+}
+
 export function describeChatSearchFilter(filter: ChatSearchFilter, channels: ChatSearchChannel[]) {
-  if (filter.key === 'in') {
-    if (isAllChannelsSearchValue(filter.value)) return 'All channels'
-    const login = resolveChannelSearchLogin(filter.value, channels)
-    return channels.find((channel) => channel.login === login)?.displayName ?? filter.value
+  switch (filter.key) {
+    case 'in': {
+      if (isAllChannelsSearchValue(filter.value)) return 'All channels'
+      const login = resolveChannelSearchLogin(filter.value, channels)
+      return channels.find((channel) => channel.login === login)?.displayName ?? filter.value
+    }
+    case 'from':
+      return `@${filter.value.replace(/^@/, '')}`
+    case 'role': {
+      const role = resolveChatSearchRole(filter.value)
+      return ROLE_OPTIONS.find((option) => option.role === role)?.label ?? filter.value
+    }
+    case 'has':
+      return resolveHas(filter.value)?.label ?? filter.value
   }
-  if (filter.key === 'role' || filter.key === 'has') {
-    const options = filter.key === 'role' ? ROLE_VALUES : HAS_VALUES
-    const value = filter.value.toLowerCase()
-    return options.find((option) => option.value === value)?.label ?? filter.value
+}
+
+export function describeChatSearchFilterForAccessibility(
+  filter: ChatSearchFilter,
+  channels: ChatSearchChannel[],
+) {
+  const label = describeChatSearchFilter(filter, channels)
+  const lead = filter.negated ? 'Excluding' : 'Only'
+  switch (filter.key) {
+    case 'in':
+      return `${lead} messages in ${label}`
+    case 'from':
+      return `${lead} messages from ${label}`
+    case 'role':
+      return `${lead} messages from ${label}`
+    case 'has':
+      return `${lead} ${label.toLowerCase()}`
   }
-  return filter.value.replace(/^@/, '')
 }

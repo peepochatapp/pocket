@@ -17,9 +17,13 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
-  type TextStyle,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
   type TextInputInstance,
+  type TextStyle,
+  type ViewInstance,
 } from 'react-native'
 import { useKeyboardState, useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, { useAnimatedStyle } from 'react-native-reanimated'
@@ -27,42 +31,54 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
 import { UserCardSheet } from '@/components/cards/user-card-sheet'
-import { formatTimestamp, useChatDisplay } from '@/components/chat/chat-display'
+import { ChatDisplayOverride, useChatDisplay } from '@/components/chat/chat-display'
 import {
-  badgeList,
-  highlightText,
-  renderInline,
+  ChatRowBody,
+  RowChannelContext,
+  RowHighlightContext,
   type TextHighlight,
 } from '@/components/chat/chat-message-row'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SIDEBAR_RAIL_WIDTH, TOP_BAR_HEIGHT } from '@/components/chrome/constants'
+import { HAS_ICONS, ROLE_ICONS, SearchFilterSheet } from '@/components/search/search-filter-sheet'
+import { AdaptiveDialog } from '@/components/ui/adaptive-dialog'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { SidePanel } from '@/components/ui/side-panel'
+import { Icon, type IconName } from '@/components/ui/icon'
+import {
+  POPOVER_MENU_WIDTH,
+  PopoverMenu,
+  PopoverMenuDivider,
+  PopoverMenuRow,
+  type MenuAnchor,
+} from '@/components/ui/popover-menu'
 import { SnackbarSlot } from '@/components/ui/snackbar'
-import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Radius, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { useFloatingLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
-import { chatStore, type ChatRow } from '@/lib/chat/chat-store'
-import { userTargetFromMessage, type UserCardTarget } from '@/lib/chat/user-card'
-import { usernameColor } from '@/lib/chat/username-color'
+import { chatStore, type ChatRow, type SourceChannel } from '@/lib/chat/chat-store'
+import type { UserCardTarget } from '@/lib/chat/user-card'
 import type { EmoteEntry } from '@/lib/emotes/emotes'
 import {
-  CHAT_SEARCH_FILTER_KEYS,
   collectRecentSearchUsers,
   describeChatSearchFilter,
-  FILTER_DESCRIPTIONS,
+  describeChatSearchFilterForAccessibility,
   getChatSearchSuggestions,
   getChatSearchTokenAtCursor,
+  getChatSearchTokenFilterKey,
   isAllChannelsSearchValue,
   isChatSearchQueryActive,
   keywordHighlightPattern,
+  mergeChatSearchFilters,
   parseChatSearchQuery,
   replaceChatSearchToken,
   resolveChannelSearchLogin,
+  resolveChatSearchRole,
+  resolveHasOption,
   resolveSearchChannelLogins,
+  ROLE_OPTIONS,
   searchChatRows,
   serializeChatSearchQuery,
   splitCommittedSearchQuery,
@@ -75,16 +91,37 @@ import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 type ChannelRows = { channel: string; rows: readonly ChatRow[] }
 
+type ListItem = {
+  key: string
+  result: ChatSearchResult
+  channel: SourceChannel | null
+  striped: boolean
+}
+
 const EMPTY_CHANNEL_ROWS: ChannelRows[] = []
-const FIELD_HEIGHT = 42
+const EMPTY_ROWS: readonly ChatRow[] = []
+const FIELD_HEIGHT = 44
+const CHIP_HEIGHT = 32
+const MENU_GAP = 6
+const MENU_EDGE = Spacing.two
+
+const QUICK_FILTERS: { label: string; icon: IconName; filter: ChatSearchFilter }[] = [
+  { label: 'Links', icon: 'link', filter: { key: 'has', value: 'link', negated: false } },
+  { label: 'Mods', icon: 'addMod', filter: { key: 'role', value: 'mod', negated: false } },
+  { label: 'Mentions', icon: 'mention', filter: { key: 'has', value: 'mention', negated: false } },
+  { label: 'Events', icon: 'star', filter: { key: 'has', value: 'event', negated: false } },
+  {
+    label: 'Mod actions',
+    icon: 'shield',
+    filter: { key: 'has', value: 'modaction', negated: false },
+  },
+]
 
 export type SearchRequest = {
   id: number
   channel: string | null
   user?: string | null
 }
-
-const EMPTY_ROWS: readonly ChatRow[] = []
 
 function useSearchRows(scope: string[], allLogins: string[], visible: boolean) {
   const [snapshot, setSnapshot] = useState<ReadonlyMap<string, readonly ChatRow[]> | null>(null)
@@ -105,14 +142,6 @@ function useSearchRows(scope: string[], allLogins: string[], visible: boolean) {
   return { rows, release }
 }
 
-function useKeyboardInset(bottomInset: number) {
-  const { height } = useReanimatedKeyboardAnimation()
-  return useAnimatedStyle(() => {
-    const keyboard = -height.get()
-    return { paddingBottom: keyboard > 0 ? Math.max(keyboard - bottomInset + 6, 0) : 0 }
-  })
-}
-
 export function SearchScreen({
   visible,
   request,
@@ -127,6 +156,7 @@ export function SearchScreen({
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const bottomInset = useBottomInset()
+  const floating = useFloatingLayout()
   const display = useChatDisplay()
   const { channels } = usePeepochat()
   const [filters, setFilters] = useState<ChatSearchFilter[]>([])
@@ -134,6 +164,8 @@ export function SearchScreen({
   const [cursor, setCursor] = useState(0)
   const [focused, setFocused] = useState(false)
   const [appliedRequest, setAppliedRequest] = useState<number | null>(null)
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
+  const [chipMenu, setChipMenu] = useState<{ index: number; anchor: MenuAnchor } | null>(null)
   const [userCard, setUserCard] = useState<{ target: UserCardTarget; channel: string } | null>(null)
   const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
   const inputRef = useRef<TextInputInstance>(null)
@@ -153,8 +185,8 @@ export function SearchScreen({
     const channel = request.channel ? normalizeChannelLogin(request.channel) : null
     if (channel && request.user) {
       setFilters([
-        { key: 'in', value: channel },
-        { key: 'from', value: request.user },
+        { key: 'in', value: channel, negated: false },
+        { key: 'from', value: request.user, negated: false },
       ])
       setRemainder('')
       setCursor(0)
@@ -162,14 +194,17 @@ export function SearchScreen({
       const scoped = filters.filter((filter) => filter.key === 'in')
       const sameScope =
         scoped.length === 1 &&
+        !scoped[0]!.negated &&
         !isAllChannelsSearchValue(scoped[0]!.value) &&
         resolveChannelSearchLogin(scoped[0]!.value, knownChannels) === channel
       if (!sameScope) {
-        setFilters([{ key: 'in', value: channel }])
+        setFilters([{ key: 'in', value: channel, negated: false }])
         setRemainder('')
         setCursor(0)
       }
     }
+    setChipMenu(null)
+    setFilterSheetOpen(false)
     setUserCard(null)
     setEmoteCard(null)
   }
@@ -188,7 +223,7 @@ export function SearchScreen({
     () => getChatSearchTokenAtCursor(remainder, Math.min(cursor, remainder.length)),
     [cursor, remainder],
   )
-  const wantsUsers = token.text.toLowerCase().startsWith('from:')
+  const wantsUsers = filterSheetOpen || getChatSearchTokenFilterKey(token) === 'from'
   const users = useMemo(
     () => (wantsUsers ? collectRecentSearchUsers(channelRows, display.blocked) : []),
     [channelRows, display.blocked, wantsUsers],
@@ -210,6 +245,35 @@ export function SearchScreen({
     [channelRows, display.blocked, display.deletedMessages, display.nicknames, searchedQuery],
   )
 
+  const showChannels = scopeLogins.length > 1
+  const channelSources = useMemo(() => {
+    const map = new Map<string, SourceChannel>()
+    for (const channel of knownChannels) {
+      map.set(channel.login, {
+        login: channel.login,
+        displayName: channel.displayName,
+        avatarUrl: channel.profileImageUrl ?? '',
+      })
+    }
+    return map
+  }, [knownChannels])
+  const items = useMemo<ListItem[]>(
+    () =>
+      results.map((result, index) => ({
+        key: `${result.channel}:${result.row.id}`,
+        result,
+        channel: showChannels
+          ? (channelSources.get(result.channel) ?? {
+              login: result.channel,
+              displayName: result.channel,
+              avatarUrl: '',
+            })
+          : null,
+        striped: display.alternatingRows && index % 2 === 1,
+      })),
+    [channelSources, display.alternatingRows, results, showChannels],
+  )
+
   const highlightPattern = useMemo(() => keywordHighlightPattern(searchedQuery), [searchedQuery])
   const highlight = useMemo<TextHighlight | null>(
     () =>
@@ -223,6 +287,14 @@ export function SearchScreen({
           }
         : null,
     [colors.primary, colors.text, highlightPattern],
+  )
+
+  const resultDisplay = useMemo(
+    () =>
+      display.timestampFormat === 'none'
+        ? { ...display, timestampFormat: '24-hour' as const }
+        : display,
+    [display],
   )
 
   const channelInfo = useMemo(() => {
@@ -241,9 +313,9 @@ export function SearchScreen({
   }, [onClose, visible])
 
   const applyText = useCallback((text: string, nextCursor: number) => {
-    const split = splitCommittedSearchQuery(text)
+    const split = splitCommittedSearchQuery(text, nextCursor)
     if (split.filters.length > 0) {
-      setFilters((current) => [...current, ...split.filters])
+      setFilters((current) => mergeChatSearchFilters(current, split.filters))
       setRemainder(split.remainder)
       setCursor(split.remainder.length)
       return
@@ -253,8 +325,7 @@ export function SearchScreen({
   }, [])
 
   const handleChangeText = (text: string) => {
-    const atEnd = cursor >= remainder.length
-    applyText(text, atEnd ? text.length : Math.min(cursor, text.length))
+    applyText(text, editedCursor(remainder, text))
   }
 
   const applySuggestion = (suggestion: ChatSearchSuggestion) => {
@@ -263,30 +334,33 @@ export function SearchScreen({
     inputRef.current?.focus()
   }
 
-  const insertFilter = (insert: string) => {
-    const next = replaceChatSearchToken(
-      remainder,
-      getChatSearchTokenAtCursor(remainder, remainder.length),
-      insert,
-    )
-    applyText(next.query, next.cursor)
-    inputRef.current?.focus()
-  }
+  const addFilter = useCallback((filter: ChatSearchFilter) => {
+    setFilters((current) => mergeChatSearchFilters(current, [filter]))
+  }, [])
 
   const removeFilter = (index: number) => {
     setFilters((current) => current.filter((_, i) => i !== index))
+  }
+
+  const toggleFilter = (index: number) => {
+    setFilters((current) =>
+      current.map((filter, i) => (i === index ? { ...filter, negated: !filter.negated } : filter)),
+    )
   }
 
   const clearSearch = () => {
     setFilters([])
     setRemainder('')
     setCursor(0)
-    inputRef.current?.focus()
+  }
+
+  const openFilterSheet = () => {
+    Keyboard.dismiss()
+    setFilterSheetOpen(true)
   }
 
   const handleSubmit = () => {
-    const colon = token.text.indexOf(':')
-    if (colon > 0 && colon < token.text.length - 1) {
+    if (getChatSearchTokenFilterKey(token) && !token.text.endsWith(':')) {
       const next = replaceChatSearchToken(remainder, token, token.text)
       applyText(next.query, next.cursor)
       return
@@ -308,25 +382,28 @@ export function SearchScreen({
   )
 
   const renderItem = useCallback(
-    ({ item, index }: { item: ChatSearchResult; index: number }) => (
+    ({ item }: { item: ListItem }) => (
       <SearchResultRow
-        result={item}
-        striped={display.alternatingRows && index % 2 === 1}
-        channel={channelInfo.get(item.channel) ?? null}
+        result={item.result}
+        channel={item.channel}
+        striped={item.striped}
         colors={colors}
-        highlight={highlight}
         onPress={handleJump}
         onUserPress={handleUserPress}
         onEmotePress={setEmoteCard}
       />
     ),
-    [channelInfo, colors, display.alternatingRows, handleJump, handleUserPress, highlight],
+    [colors, handleJump, handleUserPress],
   )
 
-  const showSuggestions = focused && suggestions.length > 0 && (hasQuery || remainder.length > 0)
+  const showSuggestions = focused && suggestions.length > 0
+  const menuFilter = chipMenu ? (filters[chipMenu.index] ?? null) : null
+  const bottomPadding = floating
+    ? Spacing.three - 4
+    : Math.max(bottomInset, Spacing.two) + Spacing.one
 
   return (
-    <SidePanel
+    <AdaptiveDialog
       visible={visible}
       onClose={onClose}
       closeLabel="Close search"
@@ -336,9 +413,9 @@ export function SearchScreen({
         style={[
           styles.header,
           {
-            backgroundColor: colors.sidebar,
+            backgroundColor: floating ? colors.background : colors.sidebar,
             borderBottomColor: colors.divider,
-            paddingTop: insets.top,
+            paddingTop: floating ? 0 : insets.top,
           },
         ]}
       >
@@ -367,28 +444,39 @@ export function SearchScreen({
         </View>
       </View>
 
-      <KeyboardInsetView bottomInset={bottomInset}>
+      <KeyboardInsetView bottomInset={bottomInset} enabled={!floating}>
         <View style={styles.body}>
-          {results.length > 0 ? (
-            <FlatList
-              data={results}
-              keyExtractor={resultKey}
-              renderItem={renderItem}
-              keyboardShouldPersistTaps="handled"
-              keyboardDismissMode="on-drag"
-              maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
-              initialNumToRender={16}
-              maxToRenderPerBatch={12}
-              windowSize={9}
-              indicatorStyle="white"
+          {items.length > 0 ? (
+            <ChatDisplayOverride value={resultDisplay}>
+              <RowHighlightContext.Provider value={highlight}>
+                <FlatList
+                  data={items}
+                  keyExtractor={itemKey}
+                  renderItem={renderItem}
+                  keyboardShouldPersistTaps="handled"
+                  keyboardDismissMode="on-drag"
+                  maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+                  initialNumToRender={16}
+                  maxToRenderPerBatch={12}
+                  windowSize={9}
+                  indicatorStyle="white"
+                  contentContainerStyle={styles.resultsContent}
+                />
+              </RowHighlightContext.Provider>
+            </ChatDisplayOverride>
+          ) : searchedHasQuery ? (
+            <EmptyState
+              icon="search"
+              title={scopeLogins.length === 0 ? 'No channels to search' : 'No messages found'}
+              message={
+                scopeLogins.length === 0
+                  ? 'Your channel filters leave nothing to search. Remove one to widen it.'
+                  : 'Only messages still loaded in chat can be searched.'
+              }
+              action={{ label: 'Clear search', icon: 'close', onPress: clearSearch }}
             />
           ) : (
-            <SearchEmpty
-              hasQuery={searchedHasQuery}
-              noChannel={scopeLogins.length === 0}
-              colors={colors}
-              onInsert={insertFilter}
-            />
+            <SearchIntro colors={colors} onAdd={addFilter} />
           )}
           <SnackbarSlot bottom={Spacing.two} />
         </View>
@@ -399,7 +487,7 @@ export function SearchScreen({
             {
               borderTopColor: colors.divider,
               backgroundColor: colors.background,
-              paddingBottom: Math.max(bottomInset, Spacing.two) + Spacing.one,
+              paddingBottom: bottomPadding,
             },
           ]}
         >
@@ -410,132 +498,378 @@ export function SearchScreen({
               onPick={applySuggestion}
             />
           ) : null}
-          <Pressable
-            onPress={() => inputRef.current?.focus()}
-            style={[styles.field, { borderColor: colors.inputBorder }]}
-          >
-            {filters.map((filter, index) => (
-              <FilterChip
-                key={`${filter.key}:${filter.value}:${index}`}
-                filter={filter}
-                label={describeChatSearchFilter(filter, knownChannels)}
-                channel={
-                  filter.key === 'in'
-                    ? (channelInfo.get(resolveChannelSearchLogin(filter.value, knownChannels)) ??
-                      null)
-                    : null
-                }
-                colors={colors}
-                onRemove={() => removeFilter(index)}
-              />
-            ))}
-            <TextInput
-              ref={inputRef}
-              value={remainder}
-              onChangeText={handleChangeText}
-              onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
-              onKeyPress={(event) => {
-                if (
-                  event.nativeEvent.key === 'Backspace' &&
-                  remainder.length === 0 &&
-                  filters.length > 0
-                ) {
-                  setFilters((current) => current.slice(0, -1))
-                }
+          {filters.length > 0 ? (
+            <FilterBar
+              filters={filters}
+              channels={knownChannels}
+              channelInfo={channelInfo}
+              colors={colors}
+              onAdd={openFilterSheet}
+              onOpenMenu={(index, anchor) => {
+                Keyboard.dismiss()
+                setChipMenu({ index, anchor })
               }}
-              onFocus={() => setFocused(true)}
-              onBlur={() => setFocused(false)}
-              onSubmitEditing={handleSubmit}
-              submitBehavior="submit"
-              autoFocus={remainder.length === 0}
-              placeholder={filters.length === 0 ? 'Search messages or add filters' : 'Add keywords'}
-              placeholderTextColor={colors.textSecondary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              spellCheck={false}
-              returnKeyType="search"
-              cursorColor={colors.chatLink}
-              selectionColor={colors.primary}
-              accessibilityLabel="Search messages"
-              style={[styles.input, { color: colors.text }]}
+              onRemove={removeFilter}
             />
-            {hasQuery || remainder.length > 0 ? (
+          ) : null}
+          <View style={styles.fieldRow}>
+            {filters.length === 0 ? (
               <Pressable
-                onPress={clearSearch}
-                hitSlop={6}
+                onPress={openFilterSheet}
                 accessibilityRole="button"
-                accessibilityLabel="Clear search"
-                style={({ pressed }) => [styles.clear, pressed && { opacity: PressedOpacity.icon }]}
+                accessibilityLabel="Add a filter"
+                style={({ pressed }) => [
+                  styles.fieldButton,
+                  {
+                    backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
+                    borderColor: colors.inputBorder,
+                  },
+                ]}
               >
-                <Icon name="close" size={18} color={colors.textSecondary} />
+                <Icon name="filter" size={20} color={colors.text} />
               </Pressable>
             ) : null}
-          </Pressable>
+            <Pressable
+              onPress={() => inputRef.current?.focus()}
+              style={[
+                styles.field,
+                { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
+              ]}
+            >
+              <Icon name="search" size={18} color={colors.textSecondary} />
+              <TextInput
+                ref={inputRef}
+                value={remainder}
+                onChangeText={handleChangeText}
+                onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
+                onKeyPress={(event) => {
+                  if (
+                    event.nativeEvent.key === 'Backspace' &&
+                    remainder.length === 0 &&
+                    filters.length > 0
+                  ) {
+                    setFilters((current) => current.slice(0, -1))
+                  }
+                }}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                onSubmitEditing={handleSubmit}
+                submitBehavior="submit"
+                autoFocus={remainder.length === 0 && filters.length === 0}
+                placeholder={filters.length === 0 ? 'Search messages' : 'Add keywords'}
+                placeholderTextColor={colors.textSecondary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                spellCheck={false}
+                returnKeyType="search"
+                cursorColor={colors.chatLink}
+                selectionColor={colors.primary}
+                accessibilityLabel="Search messages"
+                style={[styles.input, { color: colors.text }]}
+              />
+              {hasQuery || remainder.length > 0 ? (
+                <Pressable
+                  onPress={() => {
+                    clearSearch()
+                    inputRef.current?.focus()
+                  }}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear search"
+                  style={({ pressed }) => [
+                    styles.clear,
+                    pressed && { opacity: PressedOpacity.icon },
+                  ]}
+                >
+                  <Icon name="close" size={18} color={colors.textSecondary} />
+                </Pressable>
+              ) : null}
+            </Pressable>
+          </View>
         </View>
       </KeyboardInsetView>
 
+      {chipMenu && menuFilter ? (
+        <FilterChipMenu
+          anchor={chipMenu.anchor}
+          filter={menuFilter}
+          onToggle={() => {
+            toggleFilter(chipMenu.index)
+            setChipMenu(null)
+          }}
+          onRemove={() => {
+            removeFilter(chipMenu.index)
+            setChipMenu(null)
+          }}
+          onClose={() => setChipMenu(null)}
+        />
+      ) : null}
+
+      <SearchFilterSheet
+        visible={filterSheetOpen}
+        channels={knownChannels}
+        users={users}
+        onAdd={addFilter}
+        onClose={() => setFilterSheetOpen(false)}
+      />
       <UserCardSheet
         target={userCard?.target ?? null}
         channelLogin={userCard?.channel ?? ''}
         onClose={() => setUserCard(null)}
       />
       <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
-    </SidePanel>
+    </AdaptiveDialog>
   )
 }
 
-function resultKey(result: ChatSearchResult) {
-  return `${result.channel}:${result.row.id}`
+function editedCursor(previous: string, next: string) {
+  let start = 0
+  while (start < previous.length && start < next.length && previous[start] === next[start]) {
+    start += 1
+  }
+  let end = 0
+  while (
+    end < previous.length - start &&
+    end < next.length - start &&
+    previous[previous.length - 1 - end] === next[next.length - 1 - end]
+  ) {
+    end += 1
+  }
+  return next.length - end
+}
+
+function itemKey(item: ListItem) {
+  return item.key
+}
+
+function KeyboardInsetView({
+  bottomInset,
+  enabled,
+  children,
+}: {
+  bottomInset: number
+  enabled: boolean
+  children: ReactNode
+}) {
+  const { height } = useReanimatedKeyboardAnimation()
+  const style = useAnimatedStyle(() => {
+    if (!enabled) return { paddingBottom: 0 }
+    const keyboard = -height.get()
+    return { paddingBottom: keyboard > 0 ? Math.max(keyboard - bottomInset + 6, 0) : 0 }
+  })
+  return <Animated.View style={[styles.body, style]}>{children}</Animated.View>
+}
+
+function filterLeading(
+  filter: ChatSearchFilter,
+  channel: ChatSearchChannel | null,
+  color: string,
+): ReactNode {
+  switch (filter.key) {
+    case 'in':
+      return channel ? (
+        <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={20} />
+      ) : (
+        <Icon name="users" size={15} color={color} />
+      )
+    case 'from':
+      return <Icon name="avatar" size={15} color={color} />
+    case 'role': {
+      const role = resolveChatSearchRole(filter.value)
+      const option = ROLE_OPTIONS.find((candidate) => candidate.role === role)
+      return (
+        <Icon name={(option && ROLE_ICONS[option.value]) ?? 'addMod'} size={15} color={color} />
+      )
+    }
+    case 'has': {
+      const option = resolveHasOption(filter.value)
+      return <Icon name={(option && HAS_ICONS[option.value]) ?? 'chat'} size={15} color={color} />
+    }
+  }
+}
+
+function FilterBar({
+  filters,
+  channels,
+  channelInfo,
+  colors,
+  onAdd,
+  onOpenMenu,
+  onRemove,
+}: {
+  filters: ChatSearchFilter[]
+  channels: ChatSearchChannel[]
+  channelInfo: ReadonlyMap<string, ChatSearchChannel>
+  colors: ThemeColors
+  onAdd: () => void
+  onOpenMenu: (index: number, anchor: MenuAnchor) => void
+  onRemove: (index: number) => void
+}) {
+  const scrollRef = useRef<ScrollViewInstance>(null)
+  const countRef = useRef(filters.length)
+
+  return (
+    <ScrollView
+      ref={scrollRef}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      keyboardShouldPersistTaps="always"
+      contentContainerStyle={styles.filterBar}
+      onContentSizeChange={() => {
+        if (filters.length > countRef.current) scrollRef.current?.scrollToEnd({ animated: true })
+        countRef.current = filters.length
+      }}
+      accessibilityLabel="Search filters"
+    >
+      <Pressable
+        onPress={onAdd}
+        accessibilityRole="button"
+        accessibilityLabel="Add a filter"
+        style={({ pressed }) => [
+          styles.addFilter,
+          {
+            backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
+            borderColor: colors.chromeButtonBorder,
+          },
+        ]}
+      >
+        <Icon name="filter" size={16} color={colors.text} />
+        <Text style={[styles.addFilterText, { color: colors.text }]}>Filter</Text>
+      </Pressable>
+      {filters.map((filter, index) => (
+        <FilterChip
+          key={`${filter.negated ? '!' : ''}${filter.key}:${filter.value}`}
+          filter={filter}
+          label={describeChatSearchFilter(filter, channels)}
+          accessibilityLabel={describeChatSearchFilterForAccessibility(filter, channels)}
+          channel={
+            filter.key === 'in'
+              ? (channelInfo.get(resolveChannelSearchLogin(filter.value, channels)) ?? null)
+              : null
+          }
+          colors={colors}
+          onOpenMenu={(anchor) => onOpenMenu(index, anchor)}
+          onRemove={() => onRemove(index)}
+        />
+      ))}
+    </ScrollView>
+  )
 }
 
 function FilterChip({
   filter,
   label,
+  accessibilityLabel,
   channel,
   colors,
+  onOpenMenu,
   onRemove,
 }: {
   filter: ChatSearchFilter
   label: string
+  accessibilityLabel: string
   channel: ChatSearchChannel | null
   colors: ThemeColors
+  onOpenMenu: (anchor: MenuAnchor) => void
   onRemove: () => void
 }) {
+  const ref = useRef<ViewInstance>(null)
+  const { negated } = filter
+  const tint = negated ? colors.destructive : colors.chatLink
+
+  const openMenu = () => {
+    const view = ref.current
+    if (!view) return
+    view.measureInWindow((x, y, width, height) => onOpenMenu({ x, y, width, height }))
+  }
+
   return (
-    <Pressable
-      onPress={onRemove}
-      hitSlop={{ top: 4, bottom: 4 }}
-      accessibilityRole="button"
-      accessibilityLabel={`Remove ${filter.key} filter ${label}`}
-      style={({ pressed }) => [
-        styles.filterChip,
+    <View
+      ref={ref}
+      collapsable={false}
+      style={[
+        styles.chip,
         {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-          borderColor: colors.chatLink,
+          backgroundColor: negated ? `${colors.destructive}1A` : `${colors.primary}1F`,
+          borderColor: negated ? `${colors.destructive}66` : `${colors.chatLink}59`,
         },
       ]}
     >
-      {channel ? (
-        <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={18} />
-      ) : null}
-      <Text style={[styles.filterChipText, { color: colors.text }]} numberOfLines={1}>
-        <Text style={{ color: colors.chatLink }}>{filter.key}:</Text>
-        {label}
-      </Text>
-      <Icon name="close" size={13} color={colors.textSecondary} />
-    </Pressable>
+      <Pressable
+        onPress={openMenu}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        accessibilityHint="Opens options for this filter"
+        style={({ pressed }) => [styles.chipBody, pressed && { opacity: PressedOpacity.icon }]}
+      >
+        {filterLeading(filter, channel, tint)}
+        <Text
+          style={[styles.chipText, { color: negated ? colors.destructive : colors.text }]}
+          numberOfLines={1}
+        >
+          {negated ? <Text style={styles.negation}>-</Text> : null}
+          {label}
+        </Text>
+      </Pressable>
+      <Pressable
+        onPress={onRemove}
+        hitSlop={{ top: 6, bottom: 6, right: 6 }}
+        accessibilityRole="button"
+        accessibilityLabel={`Remove filter: ${accessibilityLabel}`}
+        style={({ pressed }) => [styles.chipRemove, pressed && { opacity: PressedOpacity.icon }]}
+      >
+        <Icon name="close" size={14} color={colors.textSecondary} />
+      </Pressable>
+    </View>
   )
 }
 
-function KeyboardInsetView({
-  bottomInset,
-  children,
+function FilterChipMenu({
+  anchor,
+  filter,
+  onToggle,
+  onRemove,
+  onClose,
 }: {
-  bottomInset: number
-  children: ReactNode
+  anchor: MenuAnchor
+  filter: ChatSearchFilter
+  onToggle: () => void
+  onRemove: () => void
+  onClose: () => void
 }) {
-  const keyboardInset = useKeyboardInset(bottomInset)
-  return <Animated.View style={[styles.body, keyboardInset]}>{children}</Animated.View>
+  const window = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const [menuHeight, setMenuHeight] = useState(0)
+
+  const above = anchor.y - MENU_GAP - menuHeight
+  const top =
+    above >= insets.top + MENU_EDGE
+      ? above
+      : Math.min(
+          anchor.y + anchor.height + MENU_GAP,
+          window.height - insets.bottom - MENU_EDGE - menuHeight,
+        )
+  const left = Math.max(
+    MENU_EDGE,
+    Math.min(anchor.x, window.width - POPOVER_MENU_WIDTH - MENU_EDGE),
+  )
+
+  return (
+    <PopoverMenu
+      position={{ top, left }}
+      measured={menuHeight > 0}
+      onLayout={(event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)}
+      onClose={onClose}
+    >
+      <PopoverMenuRow
+        icon={filter.negated ? 'check' : 'ban'}
+        label={filter.negated ? 'Only show these' : 'Hide these instead'}
+        onPress={onToggle}
+      />
+      <PopoverMenuDivider />
+      <PopoverMenuRow icon="delete" label="Remove filter" destructive onPress={onRemove} />
+    </PopoverMenu>
+  )
 }
 
 function KeyboardSuggestionList(props: Parameters<typeof SuggestionList>[0]) {
@@ -582,15 +916,18 @@ function SuggestionList({
 }
 
 function suggestionLabel(suggestion: ChatSearchSuggestion) {
+  const not = suggestion.negated ? 'Not ' : ''
   switch (suggestion.kind) {
     case 'filter':
       return `${suggestion.insert} ${suggestion.description}`
     case 'channel':
-      return suggestion.channel ? `In ${suggestion.channel.displayName}` : 'In all channels'
+      return suggestion.channel
+        ? `${not}in ${suggestion.channel.displayName}`
+        : `${not}in all channels`
     case 'user':
-      return `From ${suggestion.user.displayName}`
+      return `${not}from ${suggestion.user.displayName}`
     case 'value':
-      return suggestion.label
+      return `${not}${suggestion.label}`
   }
 }
 
@@ -598,18 +935,24 @@ function SuggestionLines({
   name,
   detail,
   leading,
+  negated,
   colors,
 }: {
   name: string
   detail: string | null
   leading?: ReactNode
+  negated: boolean
   colors: ThemeColors
 }) {
   return (
     <>
-      {leading ? <View style={styles.suggestionLeading}>{leading}</View> : null}
+      <View style={styles.suggestionLeading}>{leading}</View>
       <View style={styles.suggestionText}>
-        <Text style={[styles.suggestionName, { color: colors.text }]} numberOfLines={1}>
+        <Text
+          style={[styles.suggestionName, { color: negated ? colors.destructive : colors.text }]}
+          numberOfLines={1}
+        >
+          {negated ? <Text style={styles.negation}>-</Text> : null}
           {name}
         </Text>
         {detail ? (
@@ -632,10 +975,17 @@ function SuggestionContent({
   suggestion: ChatSearchSuggestion
   colors: ThemeColors
 }) {
+  const iconColor = suggestion.negated ? colors.destructive : colors.textSecondary
   switch (suggestion.kind) {
     case 'filter':
       return (
-        <SuggestionLines name={suggestion.insert} detail={suggestion.description} colors={colors} />
+        <SuggestionLines
+          name={suggestion.insert}
+          detail={suggestion.description}
+          leading={<Icon name="filter" size={18} color={iconColor} />}
+          negated={false}
+          colors={colors}
+        />
       )
     case 'channel':
       return suggestion.channel ? (
@@ -649,13 +999,15 @@ function SuggestionContent({
               size={28}
             />
           }
+          negated={suggestion.negated}
           colors={colors}
         />
       ) : (
         <SuggestionLines
           name="All channels"
           detail={suggestion.insert}
-          leading={<Icon name="users" size={20} color={colors.textSecondary} />}
+          leading={<Icon name="users" size={20} color={iconColor} />}
+          negated={suggestion.negated}
           colors={colors}
         />
       )
@@ -664,48 +1016,44 @@ function SuggestionContent({
         <SuggestionLines
           name={`@${suggestion.user.displayName}`}
           detail={suggestion.insert}
+          leading={<Icon name="avatar" size={20} color={iconColor} />}
+          negated={suggestion.negated}
           colors={colors}
         />
       )
-    case 'value':
-      return <SuggestionLines name={suggestion.label} detail={suggestion.insert} colors={colors} />
+    case 'value': {
+      const icon =
+        (suggestion.key === 'role' ? ROLE_ICONS : HAS_ICONS)[suggestion.value] ?? 'filter'
+      return (
+        <SuggestionLines
+          name={suggestion.label}
+          detail={suggestion.insert}
+          leading={<Icon name={icon} size={20} color={iconColor} />}
+          negated={suggestion.negated}
+          colors={colors}
+        />
+      )
+    }
   }
 }
 
 const SearchResultRow = memo(function SearchResultRow({
   result,
-  striped,
   channel,
+  striped,
   colors,
-  highlight,
   onPress,
   onUserPress,
   onEmotePress,
 }: {
   result: ChatSearchResult
+  channel: SourceChannel | null
   striped: boolean
-  channel: ChatSearchChannel | null
   colors: ThemeColors
-  highlight: TextHighlight | null
   onPress: (result: ChatSearchResult) => void
   onUserPress: (target: UserCardTarget, channel: string) => void
   onEmotePress: (emote: EmoteEntry) => void
 }) {
-  const display = useChatDisplay()
-  const { row } = result
-  const { message } = row
-  const nameColor = usernameColor(
-    message.color,
-    message.userName,
-    colors.chatBackground,
-    display.readableUsernames,
-  )
-  const name = display.nicknames.get(message.userName.toLowerCase()) ?? message.displayName
-  const time = formatTimestamp(
-    message.receivedAt,
-    display.timestampFormat === 'none' ? '24-hour' : display.timestampFormat,
-  )
-  const isAction = message.flags.isAction
   const userPress = useCallback(
     (target: UserCardTarget) => onUserPress(target, result.channel),
     [onUserPress, result.channel],
@@ -717,99 +1065,66 @@ const SearchResultRow = memo(function SearchResultRow({
       accessibilityRole="button"
       accessibilityHint="Jumps to this message in chat"
       android_ripple={{ color: colors.backgroundSelected }}
-      style={({ pressed }) => [
-        styles.result,
-        { borderBottomColor: colors.divider },
-        striped && { backgroundColor: colors.chatRowAlt },
-        pressed && { backgroundColor: colors.backgroundSelected },
-      ]}
+      style={({ pressed }) => pressed && { backgroundColor: colors.backgroundSelected }}
     >
-      <View style={styles.resultMeta}>
-        <ChannelAvatar login={result.channel} uri={channel?.profileImageUrl} size={18} />
-        <Text style={[styles.resultChannel, { color: colors.textSecondary }]} numberOfLines={1}>
-          {channel?.displayName ?? result.channel}
-        </Text>
-        <Text style={[styles.resultTime, { color: colors.chatTimestamp }]}>{time}</Text>
-        <Icon name="chevronRight" size={14} color={colors.chatTimestamp} />
-      </View>
-      <Text
-        style={[
-          display.fonts.regular,
-          { fontSize: display.fontSize, color: isAction ? nameColor : colors.chatMessage },
-          isAction && styles.italic,
-          row.deleted && styles.deleted,
-        ]}
-      >
-        {badgeList(row, display, colors)}
-        <Text
-          style={[display.fonts.bold, { color: nameColor }]}
-          onPress={() => userPress(userTargetFromMessage(message))}
-          suppressHighlighting
-        >
-          {highlightText(name, highlight)}
-        </Text>
-        {isAction ? ' ' : <Text style={{ color: colors.chatColon }}>: </Text>}
-        <Text style={row.deleted && styles.struck}>
-          {renderInline(row.tokens, colors, {
-            onUserPress: userPress,
-            onEmotePress,
-            highlight,
-            fonts: display.fonts,
-          })}
-        </Text>
-      </Text>
+      <RowChannelContext.Provider value={channel}>
+        <ChatRowBody
+          row={result.row}
+          colors={colors}
+          striped={striped}
+          onUserPress={userPress}
+          onEmotePress={onEmotePress}
+        />
+      </RowChannelContext.Provider>
     </Pressable>
   )
 })
 
-function SearchEmpty({
-  hasQuery,
-  noChannel,
+function SearchIntro({
   colors,
-  onInsert,
+  onAdd,
 }: {
-  hasQuery: boolean
-  noChannel: boolean
   colors: ThemeColors
-  onInsert: (insert: string) => void
+  onAdd: (filter: ChatSearchFilter) => void
 }) {
-  if (hasQuery) {
-    return (
-      <EmptyState
-        icon="search"
-        message={noChannel ? 'No channel matches that in: filter.' : 'No messages found.'}
-      />
-    )
-  }
-
+  const code = { color: colors.chatLink, fontFamily: Fonts.semiBold }
   return (
     <ScrollView
       contentContainerStyle={styles.intro}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <Text style={[styles.introTitle, { color: colors.text }]}>Search messages</Text>
-      <Text style={[styles.emptyText, { color: colors.textSecondary }]}>
-        Searches messages currently loaded in chat. Narrow it down with filters:
+      <View
+        style={[
+          styles.introIcon,
+          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
+        ]}
+      >
+        <Icon name="search" size={22} color={colors.textSecondary} />
+      </View>
+      <Text style={[styles.introTitle, { color: colors.text }]}>Search chat</Text>
+      <Text style={[styles.introText, { color: colors.textSecondary }]}>
+        Find messages loaded in your channels. Narrow it down with filters like{' '}
+        <Text style={code}>from:user</Text> or <Text style={code}>has:link</Text>, or put a{' '}
+        <Text style={code}>!</Text> at the start to exclude that filter.
       </Text>
-      <View style={styles.filterList}>
-        {CHAT_SEARCH_FILTER_KEYS.map((key) => (
+      <View style={styles.quickFilters}>
+        {QUICK_FILTERS.map((quick) => (
           <Pressable
-            key={key}
-            onPress={() => onInsert(`${key}:`)}
+            key={quick.label}
+            onPress={() => onAdd(quick.filter)}
             accessibilityRole="button"
-            accessibilityLabel={`Add ${key} filter, ${FILTER_DESCRIPTIONS[key]}`}
-            android_ripple={{ color: colors.backgroundSelected }}
+            accessibilityLabel={`Filter to ${quick.label.toLowerCase()}`}
             style={({ pressed }) => [
-              styles.filterRow,
-              { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
+              styles.quickFilter,
+              {
+                backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
+                borderColor: colors.chromeButtonBorder,
+              },
             ]}
           >
-            <Text style={[styles.filterKey, { color: colors.chatLink }]}>{key}:</Text>
-            <Text style={[styles.filterDescription, { color: colors.text }]} numberOfLines={1}>
-              {FILTER_DESCRIPTIONS[key]}
-            </Text>
-            <Icon name="add" size={18} color={colors.textSecondary} />
+            <Icon name={quick.icon} size={15} color={colors.textSecondary} />
+            <Text style={[styles.quickFilterText, { color: colors.text }]}>{quick.label}</Text>
           </Pressable>
         ))}
       </View>
@@ -850,56 +1165,107 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.medium,
     fontVariant: ['tabular-nums'],
   },
+  body: {
+    flex: 1,
+  },
+  resultsContent: {
+    paddingVertical: Spacing.one,
+  },
   bar: {
-    paddingHorizontal: Spacing.three - 4,
-    paddingTop: Spacing.two + 2,
+    paddingTop: Spacing.two,
     borderTopWidth: StyleSheet.hairlineWidth,
     gap: Spacing.two,
   },
-  field: {
-    minHeight: FIELD_HEIGHT,
+  filterBar: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: Spacing.two - 2,
+    paddingHorizontal: Spacing.three - 4,
+  },
+  addFilter: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.one + 2,
-    paddingLeft: Spacing.one + 2,
-    paddingVertical: Spacing.one + 1,
+    height: CHIP_HEIGHT,
+    paddingHorizontal: Spacing.three - 4,
+    borderRadius: CHIP_HEIGHT / 2,
     borderWidth: 1,
-    borderRadius: Radius.md,
+  },
+  addFilterText: {
+    fontSize: 13,
+    fontFamily: Fonts.semiBold,
+  },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: CHIP_HEIGHT,
+    maxWidth: 240,
+    borderRadius: CHIP_HEIGHT / 2,
+    borderWidth: 1,
+  },
+  chipBody: {
+    flexShrink: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.one + 2,
+    height: '100%',
+    paddingLeft: Spacing.one + 2,
+    paddingRight: Spacing.one,
+  },
+  chipText: {
+    flexShrink: 1,
+    fontSize: 13,
+    fontFamily: Fonts.medium,
+  },
+  negation: {
+    fontFamily: Fonts.bold,
+  },
+  chipRemove: {
+    height: '100%',
+    justifyContent: 'center',
+    paddingLeft: Spacing.one,
+    paddingRight: Spacing.two + 2,
+  },
+  fieldRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    marginHorizontal: Spacing.three - 4,
+  },
+  fieldButton: {
+    width: FIELD_HEIGHT,
+    height: FIELD_HEIGHT,
+    borderRadius: FIELD_HEIGHT / 2,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  field: {
+    flex: 1,
+    height: FIELD_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingLeft: Spacing.three - 4,
+    borderWidth: 1,
+    borderRadius: FIELD_HEIGHT / 2,
   },
   input: {
-    flexGrow: 1,
-    flexBasis: 120,
-    minHeight: FIELD_HEIGHT - 12,
+    flex: 1,
+    height: '100%',
     paddingVertical: 0,
-    paddingHorizontal: Spacing.one + 2,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: Fonts.regular,
   },
   clear: {
-    width: 36,
-    height: FIELD_HEIGHT - 12,
+    width: 40,
+    height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filterChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    height: 30,
-    maxWidth: '100%',
-    paddingLeft: Spacing.two,
-    paddingRight: Spacing.two - 2,
-    borderRadius: 15,
-    borderWidth: 1,
-  },
-  filterChipText: {
-    flexShrink: 1,
-    fontSize: 13,
-    fontFamily: Fonts.medium,
-  },
   card: {
+    marginHorizontal: Spacing.three - 4,
     borderWidth: 1,
     borderRadius: Radius.md,
     overflow: 'hidden',
@@ -931,79 +1297,54 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     fontFamily: Fonts.regular,
   },
-  body: {
-    flex: 1,
-  },
-  result: {
-    paddingHorizontal: Spacing.three - 4,
-    paddingVertical: Spacing.two,
-    gap: 3,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  resultMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  resultChannel: {
-    flex: 1,
-    fontSize: 12,
-    fontFamily: Fonts.medium,
-  },
-  resultTime: {
-    fontSize: 12,
-    fontFamily: Fonts.regular,
-    fontVariant: ['tabular-nums'],
-  },
-  italic: {
-    fontStyle: 'italic',
-  },
-  deleted: {
-    opacity: 0.5,
-  },
-  struck: {
-    textDecorationLine: 'line-through',
-  },
-  emptyText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontFamily: Fonts.regular,
-    textAlign: 'center',
-  },
   intro: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.four,
-    paddingBottom: Spacing.four,
+    alignItems: 'center',
+    paddingHorizontal: Spacing.four,
+    paddingVertical: Spacing.four,
     gap: Spacing.two,
+  },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: Spacing.one,
   },
   introTitle: {
     fontSize: 17,
     fontFamily: Fonts.bold,
     textAlign: 'center',
   },
-  filterList: {
-    marginTop: Spacing.two,
-    gap: Spacing.two - 2,
+  introText: {
+    maxWidth: 360,
+    fontSize: 14,
+    lineHeight: 20,
+    fontFamily: Fonts.regular,
+    textAlign: 'center',
   },
-  filterRow: {
+  quickFilters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: Spacing.two - 2,
+    maxWidth: 420,
+    marginTop: Spacing.two,
+  },
+  quickFilter: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three - 4,
-    height: 50,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.md,
-    overflow: 'hidden',
+    gap: Spacing.one + 2,
+    height: CHIP_HEIGHT,
+    paddingHorizontal: Spacing.three - 4,
+    borderRadius: CHIP_HEIGHT / 2,
+    borderWidth: 1,
   },
-  filterKey: {
-    width: 52,
-    fontSize: 15,
-    fontFamily: Fonts.semiBold,
-  },
-  filterDescription: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: Fonts.regular,
+  quickFilterText: {
+    fontSize: 13,
+    fontFamily: Fonts.medium,
   },
 })
