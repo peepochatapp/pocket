@@ -53,7 +53,6 @@ type IndexedEmote = { emote: EmoteEntry; lower: string; rank: number }
 
 export type EmoteSearchIndex = {
   byProvider: readonly IndexedEmote[]
-  byLower: readonly IndexedEmote[]
 }
 
 const NO_CATALOG: EmoteCatalog = new Map()
@@ -70,11 +69,10 @@ function buildIndex(userEmotes: readonly EmoteEntry[], catalog: EmoteCatalog): E
   for (const emote of userEmotes) add(emote)
   for (const emote of catalog.values()) add(emote)
 
-  const byProvider = [...entries].sort(
+  const byProvider = entries.sort(
     (left, right) => left.rank - right.rank || compareText(left.emote.code, right.emote.code),
   )
-  const byLower = entries.sort((left, right) => compareText(left.lower, right.lower))
-  return { byProvider, byLower }
+  return { byProvider }
 }
 
 export function emoteSearchIndex(
@@ -109,11 +107,14 @@ export function findEmoteSuggestions(word: string, index: EmoteSearchIndex): Emo
   return matches
 }
 
-function compareInline(left: IndexedEmote, right: IndexedEmote) {
+type InlineMatch = { entry: IndexedEmote; prefix: boolean }
+
+function compareInline(left: InlineMatch, right: InlineMatch) {
   return (
-    left.emote.code.length - right.emote.code.length ||
-    left.rank - right.rank ||
-    compareText(left.emote.code, right.emote.code)
+    Number(right.prefix) - Number(left.prefix) ||
+    left.entry.emote.code.length - right.entry.emote.code.length ||
+    left.entry.rank - right.entry.rank ||
+    compareText(left.entry.emote.code, right.entry.emote.code)
   )
 }
 
@@ -123,29 +124,20 @@ export function findInlineEmoteSuggestions(
 ): EmoteSuggestion[] {
   if (word.length < MIN_COLON_QUERY || /^[@:/]/.test(word)) return []
   const query = word.toLowerCase()
-  const list = index.byLower
 
-  let low = 0
-  let high = list.length
-  while (low < high) {
-    const middle = (low + high) >>> 1
-    if (list[middle]!.lower < query) low = middle + 1
-    else high = middle
-  }
-
-  const best: IndexedEmote[] = []
-  for (let position = low; position < list.length; position += 1) {
-    const entry = list[position]!
-    if (!entry.lower.startsWith(query)) break
-    if (entry.emote.code === word) continue
-    if (best.length === SUGGESTION_LIMIT && compareInline(entry, best[best.length - 1]!) >= 0)
+  const best: InlineMatch[] = []
+  for (const entry of index.byProvider) {
+    const position = entry.lower.indexOf(query)
+    if (position === -1 || entry.emote.code === word) continue
+    const match = { entry, prefix: position === 0 }
+    if (best.length === SUGGESTION_LIMIT && compareInline(match, best[best.length - 1]!) >= 0)
       continue
     let slot = best.length
-    while (slot > 0 && compareInline(entry, best[slot - 1]!) < 0) slot -= 1
-    best.splice(slot, 0, entry)
+    while (slot > 0 && compareInline(match, best[slot - 1]!) < 0) slot -= 1
+    best.splice(slot, 0, match)
     if (best.length > SUGGESTION_LIMIT) best.pop()
   }
-  return best.map((entry) => entry.emote)
+  return best.map((match) => match.entry.emote)
 }
 
 export type ChatterSuggestion = {
