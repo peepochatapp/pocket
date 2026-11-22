@@ -19,6 +19,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { useUnreadPingsByChannel } from '@/lib/notifications/notification-center'
 import type { TwitchChannel } from '@/lib/peepochat/config'
+import { closeStream, useWatchedStream } from '@/lib/player/player-store'
 
 export type { MenuAnchor }
 
@@ -26,13 +27,14 @@ type Props = {
   channel: TwitchChannel | null
   anchor: MenuAnchor | null
   onClose: () => void
+  onWatch: (login: string) => void
 }
 
 const CARET = 12
 const ANCHOR_GAP = 10
 const EDGE = Spacing.two
 
-export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
+export function ChannelContextMenu({ channel, anchor, onClose, onWatch }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
   const window = useWindowDimensions()
@@ -46,6 +48,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
       Boolean(channel && chatStore.getMeta().activity[channel.login]?.unread),
     ) || Boolean(channel && unreadPings[channel.login])
   const [menuHeight, setMenuHeight] = useState(0)
+  const watchedLogin = useWatchedStream()
 
   if (!channel || !anchor) return null
 
@@ -79,6 +82,13 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
     updateChannel(login, { liveNotifications: next === liveByDefault ? undefined : next })
   }
 
+  const watching = watchedLogin === login
+  const toggleWatch = () => {
+    onClose()
+    if (watching) closeStream()
+    else onWatch(login)
+  }
+
   const confirmRemove = () => {
     onClose()
     Alert.alert(`Remove ${name}?`, 'You can add the channel again at any time.', [
@@ -109,6 +119,11 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
         label="Mark as read"
         disabled={!hasUnread}
         onPress={markRead}
+      />
+      <PopoverMenuRow
+        icon={watching ? 'close' : 'watch'}
+        label={watching ? 'Stop watching' : 'Watch stream'}
+        onPress={toggleWatch}
       />
       <PopoverMenuDivider />
       <PopoverMenuCheckRow

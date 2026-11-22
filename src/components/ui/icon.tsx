@@ -86,6 +86,24 @@ const ICONS = {
   chatModes: { ios: 'shield.lefthalf.filled', android: 'swords', web: 'swords' },
   filter: { ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list' },
   link: { ios: 'link', android: 'link', web: 'link' },
+  watch: { ios: 'play.tv', android: 'live_tv', web: 'live_tv' },
+  playArrow: { ios: 'play.fill', android: 'play_arrow', web: 'play_arrow' },
+  pauseBars: { ios: 'pause.fill', android: 'pause', web: 'pause' },
+  volumeOn: { ios: 'speaker.wave.2.fill', android: 'volume_up', web: 'volume_up' },
+  volumeOff: { ios: 'speaker.slash.fill', android: 'volume_off', web: 'volume_off' },
+  fullscreen: {
+    ios: 'arrow.up.left.and.arrow.down.right',
+    android: 'fullscreen',
+    web: 'fullscreen',
+  },
+  fullscreenExit: {
+    ios: 'arrow.down.right.and.arrow.up.left',
+    android: 'fullscreen_exit',
+    web: 'fullscreen_exit',
+  },
+  pip: { ios: 'pip.enter', android: 'picture_in_picture_alt', web: 'picture_in_picture_alt' },
+  quality: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  chatOff: { ios: 'bubble.left', android: 'speaker_notes_off', web: 'speaker_notes_off' },
 } satisfies Record<string, SymbolViewProps['name']>
 
 export type IconName = keyof typeof ICONS

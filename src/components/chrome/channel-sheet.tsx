@@ -25,6 +25,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { chatlogsChannelUrl, twitchChannelUrl, twitchReportUrl } from '@/lib/chat/moderation'
 import type { TwitchChannel } from '@/lib/peepochat/config'
+import { closeStream, useWatchedStream } from '@/lib/player/player-store'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
 const AVATAR_SIZE = 56
@@ -62,9 +63,10 @@ type Props = {
   channel: TwitchChannel | null
   onClose: () => void
   onSearch: (login: string) => void
+  onWatch: (login: string) => void
 }
 
-export function ChannelSheet({ channel, onClose, onSearch }: Props) {
+export function ChannelSheet({ channel, onClose, onSearch, onWatch }: Props) {
   const { account, config } = usePeepochat()
   const removeChannel = useRemoveChannel()
   const sheetWidth = useSheetWidth()
@@ -74,6 +76,7 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const liveChecked = useLiveChecked(shown?.login)
   const live = config.highlights.liveIndicatorsEnabled ? liveStream : null
   const [chattersLogin, setChattersLogin] = useState<string | null>(null)
+  const watchedLogin = useWatchedStream()
   // Some follow-ups open another modal, which iOS can't present while this one animates out.
   const afterDismiss = useRef<(() => void) | null>(null)
 
@@ -106,6 +109,13 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const reloadEmotes = () => {
     onClose()
     void chatStore.reloadEmotes(login)
+  }
+
+  const watching = watchedLogin === login
+  const toggleWatch = () => {
+    onClose()
+    if (watching) closeStream()
+    else onWatch(login)
   }
 
   const openUrl = (url: string, inApp = false) => {
@@ -171,6 +181,11 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
                 onPress={reloadEmotes}
               />
             </View>
+            <CardButton
+              label={watching ? 'Stop watching' : 'Watch stream'}
+              icon={watching ? 'close' : 'watch'}
+              onPress={toggleWatch}
+            />
             <CardButton label="Remove channel" icon="delete" destructive onPress={confirmRemove} />
           </View>
         }

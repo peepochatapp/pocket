@@ -52,6 +52,7 @@ import { Shape, Spacing } from '@/constants/theme'
 import { SHEET_MAX_WIDTH, useWideLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
+import { usePictureInPicture } from '@/lib/player/stream-window'
 
 type Props = {
   visible: boolean
@@ -147,6 +148,7 @@ function SheetPanel({
   setClosing,
 }: Props & { setClosing: (closing: boolean) => void }) {
   const colors = useTheme()
+  const pictureInPicture = usePictureInPicture()
   const insets = useSafeAreaInsets()
   const bottomInset = useBottomInset()
   const window = useWindowDimensions()
@@ -527,7 +529,10 @@ function SheetPanel({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <GestureHandlerRootView style={styles.root} onLayout={handleRootLayout}>
+      <GestureHandlerRootView
+        style={[styles.root, pictureInPicture && styles.hidden]}
+        onLayout={handleRootLayout}
+      >
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -683,6 +688,9 @@ function mergeRefs(...refs: unknown[]) {
 }
 
 const styles = StyleSheet.create({
+  hidden: {
+    opacity: 0,
+  },
   root: {
     flex: 1,
     justifyContent: 'flex-end',

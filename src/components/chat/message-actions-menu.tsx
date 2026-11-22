@@ -24,6 +24,7 @@ import { scheduleOnRN } from 'react-native-worklets'
 
 import { ChatRowView } from '@/components/chat/chat-message-row'
 import { type IconName } from '@/components/ui/icon'
+import { ModalContent } from '@/components/ui/modal-content'
 import { PopoverMenuDivider, PopoverMenuRow, type MenuAnchor } from '@/components/ui/popover-menu'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -365,70 +366,76 @@ function MenuBody({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <Animated.View
-        style={[StyleSheet.absoluteFill, { backgroundColor: colors.sheetBackdrop }, backdropStyle]}
-      >
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={onClose}
-          accessibilityLabel="Close message actions"
-        />
-      </Animated.View>
-
-      <Animated.View
-        pointerEvents="none"
-        style={[
-          styles.preview,
-          {
-            top: anchor.y,
-            left: anchor.x,
-            width: anchor.width,
-            height: layout.previewHeight,
-            backgroundColor: colors.chatBackground,
-          },
-          previewStyle,
-        ]}
-      >
-        <ChatRowView row={row} colors={colors} />
-      </Animated.View>
-
-      {hasMenu ? (
+      <ModalContent>
         <Animated.View
-          onLayout={handleMenuLayout}
-          accessibilityRole="menu"
           style={[
-            styles.menu,
-            {
-              left: onRight ? window.width - INSET - menuWidth : INSET,
-              width: menuWidth,
-              backgroundColor: colors.background,
-              borderColor: colors.chromeButtonBorder,
-              transformOrigin: `${onRight ? 'right' : 'left'} ${layout.menuBelow ? 'top' : 'bottom'}`,
-            },
-            menuStyle,
+            StyleSheet.absoluteFill,
+            { backgroundColor: colors.sheetBackdrop },
+            backdropStyle,
           ]}
         >
-          {error ? (
-            <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>
-          ) : null}
-          {groups.map((group, index) => (
-            <Fragment key={group[0].key}>
-              {index > 0 || error ? <PopoverMenuDivider /> : null}
-              {group.map((item) => (
-                <PopoverMenuRow
-                  key={item.key}
-                  icon={item.icon}
-                  label={item.label}
-                  destructive={item.destructive}
-                  submenu={item.submenu}
-                  disabled={pending}
-                  onPress={item.onPress}
-                />
-              ))}
-            </Fragment>
-          ))}
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={onClose}
+            accessibilityLabel="Close message actions"
+          />
         </Animated.View>
-      ) : null}
+
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.preview,
+            {
+              top: anchor.y,
+              left: anchor.x,
+              width: anchor.width,
+              height: layout.previewHeight,
+              backgroundColor: colors.chatBackground,
+            },
+            previewStyle,
+          ]}
+        >
+          <ChatRowView row={row} colors={colors} />
+        </Animated.View>
+
+        {hasMenu ? (
+          <Animated.View
+            onLayout={handleMenuLayout}
+            accessibilityRole="menu"
+            style={[
+              styles.menu,
+              {
+                left: onRight ? window.width - INSET - menuWidth : INSET,
+                width: menuWidth,
+                backgroundColor: colors.background,
+                borderColor: colors.chromeButtonBorder,
+                transformOrigin: `${onRight ? 'right' : 'left'} ${layout.menuBelow ? 'top' : 'bottom'}`,
+              },
+              menuStyle,
+            ]}
+          >
+            {error ? (
+              <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text>
+            ) : null}
+            {groups.map((group, index) => (
+              <Fragment key={group[0].key}>
+                {index > 0 || error ? <PopoverMenuDivider /> : null}
+                {group.map((item) => (
+                  <PopoverMenuRow
+                    key={item.key}
+                    icon={item.icon}
+                    label={item.label}
+                    destructive={item.destructive}
+                    submenu={item.submenu}
+                    disabled={pending}
+                    onPress={item.onPress}
+                  />
+                ))}
+              </Fragment>
+            ))}
+          </Animated.View>
+        ) : null}
+      </ModalContent>
     </Modal>
   )
 }

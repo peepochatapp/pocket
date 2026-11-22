@@ -54,6 +54,7 @@
         }
       ],
       "./plugins/with-release-signing",
+      "./plugins/with-picture-in-picture",
       "expo-image",
       "expo-web-browser",
       "expo-sharing",
