@@ -17,6 +17,9 @@ import { useTheme } from '@/hooks/use-theme'
 
 export type StepDirection = 1 | -1
 
+export const ONBOARDING_CONTENT_MAX_WIDTH = 560
+const TRAY_PADDING = Spacing.four - 4
+
 export function stepEntering(direction: StepDirection) {
   return (direction > 0 ? FadeInRight : FadeInLeft).duration(260)
 }
@@ -35,7 +38,7 @@ export function OnboardingHeader({
   return (
     <Animated.View
       entering={FadeIn.duration(200)}
-      style={[styles.header, { paddingTop: insets.top + Spacing.two }]}
+      style={[styles.header, styles.constrained, { paddingTop: insets.top + Spacing.two }]}
     >
       <Pressable
         onPress={onBack ?? undefined}
@@ -119,14 +122,14 @@ export function StepLayout({
     <View style={styles.step}>
       <Animated.View entering={stepEntering(direction)} style={styles.step}>
         {fill ? (
-          <View style={styles.step}>
+          <View style={[styles.step, styles.constrained]}>
             <View style={styles.fillHeading}>{heading}</View>
             <View style={styles.fillBody}>{children}</View>
           </View>
         ) : (
           <ScrollView
             style={styles.step}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerStyle={[styles.scrollContent, styles.constrained]}
             keyboardShouldPersistTaps="handled"
           >
             {heading}
@@ -153,7 +156,7 @@ export function ActionTray({ children }: { children: ReactNode }) {
         },
       ]}
     >
-      {children}
+      <View style={styles.trayContent}>{children}</View>
     </View>
   )
 }
@@ -319,10 +322,20 @@ const styles = StyleSheet.create({
     flex: 1,
     marginTop: Spacing.three + 4,
   },
+  constrained: {
+    width: '100%',
+    maxWidth: ONBOARDING_CONTENT_MAX_WIDTH,
+    alignSelf: 'center',
+  },
   tray: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: Spacing.four - 4,
+    paddingHorizontal: TRAY_PADDING,
     paddingTop: Spacing.three,
+  },
+  trayContent: {
+    width: '100%',
+    maxWidth: ONBOARDING_CONTENT_MAX_WIDTH - TRAY_PADDING * 2,
+    alignSelf: 'center',
     gap: Spacing.three - 4,
   },
   primary: {

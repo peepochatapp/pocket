@@ -1,7 +1,7 @@
 import { File } from 'expo-file-system'
 import { Image } from 'expo-image'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { BackHandler, StyleSheet, Text, View } from 'react-native'
+import { BackHandler, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import Animated, { FadeIn, FadeInDown } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
@@ -17,11 +17,13 @@ import {
   TrayNote,
   type StepDirection,
 } from '@/components/onboarding/onboarding-parts'
-import { WelcomeHero } from '@/components/onboarding/welcome-hero'
+import { WelcomeHero, WelcomeShowcase } from '@/components/onboarding/welcome-hero'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useNotificationAccess } from '@/hooks/chat/use-notification-access'
 import { useTwitchSignIn } from '@/hooks/twitch/use-twitch-sign-in'
+import { isWideLayout } from '@/hooks/use-adaptive-layout'
+import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 import { parseBackup, type ParsedBackup } from '@/lib/peepochat/backup'
 import type { TwitchChannel } from '@/lib/peepochat/config'
@@ -29,6 +31,24 @@ import type { TwitchChannel } from '@/lib/peepochat/config'
 type Step = 'welcome' | 'review' | 'restore-sign-in' | 'notifications' | 'channels'
 type SignedOutStep = Extract<Step, 'welcome' | 'review' | 'restore-sign-in'>
 type Flow = 'fresh' | 'restore'
+type Layout = 'compact' | 'stacked' | 'split'
+
+const SPLIT_MIN_WIDTH = 720
+const SHOWCASE_MIN_ASPECT = 1.3
+const PANEL_MIN_WIDTH = 360
+const PANEL_MAX_WIDTH = 480
+const PANEL_FRACTION = 0.4
+const SHOWCASE_GUTTER = Spacing.five + Spacing.two
+
+function onboardingLayout(width: number, height: number): Layout {
+  if (width >= SPLIT_MIN_WIDTH && width >= height * SHOWCASE_MIN_ASPECT) return 'split'
+  if (isWideLayout(width) && height >= width * SHOWCASE_MIN_ASPECT) return 'stacked'
+  return 'compact'
+}
+
+function panelWidth(width: number) {
+  return Math.round(Math.min(PANEL_MAX_WIDTH, Math.max(PANEL_MIN_WIDTH, width * PANEL_FRACTION)))
+}
 
 const ORDER: Record<Step, number> = {
   welcome: 0,
@@ -44,6 +64,9 @@ function isCancel(error: unknown) {
 
 export function OnboardingScreen() {
   const colors = useTheme()
+  const window = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const layout = onboardingLayout(window.width, window.height)
   const {
     account,
     channels,
@@ -207,66 +230,95 @@ export function OnboardingScreen() {
   const signInBusy = twitch.status !== 'idle'
   const signInStatus = twitch.status === 'finishing' ? 'Signing you in…' : null
 
-  return (
-    <View style={[styles.root, { backgroundColor: colors.chatBackground }]}>
-      {step === 'welcome' ? (
-        <WelcomeStep
-          returning={setupComplete}
-          busy={signInBusy}
-          status={signInStatus}
-          error={twitch.error ?? pickError}
-          picking={picking}
-          onSignIn={() => {
-            setPickError(null)
-            void twitch.signIn()
-          }}
-          onRestore={() => void pickBackup()}
+  const content =
+    step === 'welcome' ? (
+      <WelcomeStep
+        layout={layout}
+        returning={setupComplete}
+        busy={signInBusy}
+        status={signInStatus}
+        error={twitch.error ?? pickError}
+        picking={picking}
+        onSignIn={() => {
+          setPickError(null)
+          void twitch.signIn()
+        }}
+        onRestore={() => void pickBackup()}
+      />
+    ) : step === 'waiting' || step === 'done' ? null : (
+      <>
+        <OnboardingHeader
+          onBack={onBack}
+          progress={sequence.indexOf(step) + 1}
+          total={sequence.length}
         />
-      ) : step === 'waiting' || step === 'done' ? null : (
-        <>
-          <OnboardingHeader
-            onBack={onBack}
-            progress={sequence.indexOf(step) + 1}
-            total={sequence.length}
+        {step === 'review' && pendingBackup ? (
+          <BackupReviewStep
+            direction={direction}
+            backup={pendingBackup}
+            busy={picking}
+            error={pickError}
+            onRestore={confirmRestore}
+            onChooseAnother={() => void pickBackup()}
           />
-          {step === 'review' && pendingBackup ? (
-            <BackupReviewStep
-              direction={direction}
-              backup={pendingBackup}
-              busy={picking}
-              error={pickError}
-              onRestore={confirmRestore}
-              onChooseAnother={() => void pickBackup()}
-            />
-          ) : step === 'restore-sign-in' ? (
-            <RestoreSignInStep
-              direction={direction}
-              channels={channels}
-              busy={signInBusy}
-              status={signInStatus}
-              error={twitch.error}
-              onSignIn={() => void twitch.signIn()}
-            />
-          ) : step === 'notifications' && account ? (
-            <NotificationsStep
-              direction={direction}
-              access={access}
-              login={account.login}
-              busy={requesting}
-              onEnable={() => void enableNotifications()}
-              onOpenSettings={() => BackgroundConnection?.openNotificationSettings()}
-              onSkip={skipNotifications}
-            />
-          ) : step === 'channels' && account ? (
-            <ChannelsStep direction={direction} account={account} onFinish={finishChannels} />
-          ) : null}
-        </>
-      )}
-    </View>
-  )
+        ) : step === 'restore-sign-in' ? (
+          <RestoreSignInStep
+            direction={direction}
+            channels={channels}
+            busy={signInBusy}
+            status={signInStatus}
+            error={twitch.error}
+            onSignIn={() => void twitch.signIn()}
+          />
+        ) : step === 'notifications' && account ? (
+          <NotificationsStep
+            direction={direction}
+            access={access}
+            login={account.login}
+            busy={requesting}
+            onEnable={() => void enableNotifications()}
+            onOpenSettings={() => BackgroundConnection?.openNotificationSettings()}
+            onSkip={skipNotifications}
+          />
+        ) : step === 'channels' && account ? (
+          <ChannelsStep direction={direction} account={account} onFinish={finishChannels} />
+        ) : null}
+      </>
+    )
+
+  if (layout === 'split') {
+    return (
+      <View style={[styles.root, styles.split, { backgroundColor: colors.background }]}>
+        <WelcomeShowcase
+          style={{
+            paddingTop: insets.top + SHOWCASE_GUTTER,
+            paddingBottom: insets.bottom + SHOWCASE_GUTTER,
+            paddingLeft: insets.left + SHOWCASE_GUTTER,
+            paddingRight: SHOWCASE_GUTTER,
+          }}
+        />
+        <View
+          style={[
+            styles.panel,
+            {
+              width: panelWidth(window.width),
+              paddingRight: insets.right,
+              backgroundColor: colors.chatBackground,
+              borderLeftColor: colors.divider,
+            },
+          ]}
+        >
+          {content}
+        </View>
+      </View>
+    )
+  }
+
+  return <View style={[styles.root, { backgroundColor: colors.chatBackground }]}>{content}</View>
 }
 
 function WelcomeStep({
+  layout,
   returning,
   busy,
   status,
@@ -275,6 +327,7 @@ function WelcomeStep({
   onSignIn,
   onRestore,
 }: {
+  layout: Layout
   returning: boolean
   busy: boolean
   status: string | null
@@ -285,42 +338,97 @@ function WelcomeStep({
 }) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
+  const bottomInset = useBottomInset()
+  const split = layout === 'split'
+
+  const intro = (
+    <>
+      <Image
+        source={require('@/../assets/images/icon.png')}
+        style={[styles.logo, split ? styles.splitLogo : layout === 'stacked' && styles.stackedLogo]}
+        contentFit="cover"
+      />
+      <Text
+        style={[styles.title, split && styles.splitTitle, { color: colors.text }]}
+        accessibilityRole="header"
+      >
+        {returning ? 'Welcome back' : 'Welcome to Peepochat'}
+      </Text>
+      <Text
+        style={[
+          styles.description,
+          split && styles.splitDescription,
+          { color: colors.textSecondary },
+        ]}
+      >
+        {returning
+          ? 'Your channels and settings are still on this device. Sign in to pick up where you left off.'
+          : 'Keep all your Twitch chats in one sidebar, with 7TV, BTTV, and FFZ emotes built in.'}
+      </Text>
+    </>
+  )
+
+  const actions = (
+    <>
+      <PrimaryButton
+        label="Sign in with Twitch"
+        onPress={onSignIn}
+        busy={busy}
+        disabled={picking}
+      />
+      <SecondaryButton
+        label="Restore a backup"
+        icon="restore"
+        onPress={onRestore}
+        busy={picking}
+        disabled={busy}
+      />
+      {error ? <TrayNote error>{error}</TrayNote> : status ? <TrayNote>{status}</TrayNote> : null}
+    </>
+  )
+
+  if (split) {
+    return (
+      <Animated.View entering={FadeIn.duration(200)} style={styles.root}>
+        <ScrollView
+          style={styles.root}
+          contentContainerStyle={[
+            styles.splitContent,
+            {
+              paddingTop: insets.top + Spacing.five,
+              paddingBottom: bottomInset + Spacing.five,
+            },
+          ]}
+        >
+          <Animated.View entering={FadeInDown.duration(420).delay(120)} style={styles.splitIntro}>
+            {intro}
+          </Animated.View>
+          <Animated.View entering={FadeInDown.duration(420).delay(200)} style={styles.splitActions}>
+            {actions}
+          </Animated.View>
+        </ScrollView>
+      </Animated.View>
+    )
+  }
+
   return (
     <Animated.View entering={FadeIn.duration(200)} style={styles.root}>
-      <View style={styles.hero}>
-        <WelcomeHero topInset={insets.top} />
-      </View>
+      {layout === 'stacked' ? (
+        <WelcomeShowcase
+          style={{
+            paddingTop: insets.top + SHOWCASE_GUTTER,
+            paddingHorizontal: Math.max(insets.left, insets.right) + SHOWCASE_GUTTER,
+          }}
+        />
+      ) : (
+        <View style={styles.hero}>
+          <WelcomeHero topInset={insets.top} />
+        </View>
+      )}
       <Animated.View entering={FadeInDown.duration(420).delay(120)} style={styles.intro}>
-        <Image
-          source={require('@/../assets/images/icon.png')}
-          style={styles.logo}
-          contentFit="cover"
-        />
-        <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
-          {returning ? 'Welcome back' : 'Welcome to Peepochat'}
-        </Text>
-        <Text style={[styles.description, { color: colors.textSecondary }]}>
-          {returning
-            ? 'Your channels and settings are still on this phone. Sign in to pick up where you left off.'
-            : 'Keep all your Twitch chats in one sidebar, with 7TV, BTTV, and FFZ emotes built in.'}
-        </Text>
+        {intro}
       </Animated.View>
-      <ActionTray>
-        <PrimaryButton
-          label="Sign in with Twitch"
-          onPress={onSignIn}
-          busy={busy}
-          disabled={picking}
-        />
-        <SecondaryButton
-          label="Restore a backup"
-          icon="restore"
-          onPress={onRestore}
-          busy={picking}
-          disabled={busy}
-        />
-        {error ? <TrayNote error>{error}</TrayNote> : status ? <TrayNote>{status}</TrayNote> : null}
-      </ActionTray>
+      <ActionTray>{actions}</ActionTray>
     </Animated.View>
   )
 }
@@ -328,6 +436,40 @@ function WelcomeStep({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  split: {
+    flexDirection: 'row',
+  },
+  panel: {
+    borderLeftWidth: StyleSheet.hairlineWidth,
+  },
+  splitContent: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.five + Spacing.two,
+    gap: Spacing.five,
+  },
+  splitIntro: {
+    gap: Spacing.two,
+  },
+  splitActions: {
+    gap: Spacing.three - 4,
+  },
+  splitLogo: {
+    width: 80,
+    height: 80,
+    marginTop: 0,
+    marginBottom: Spacing.three,
+    borderRadius: 24,
+  },
+  splitTitle: {
+    textAlign: 'left',
+  },
+  splitDescription: {
+    textAlign: 'left',
+  },
+  stackedLogo: {
+    marginTop: Spacing.five,
   },
   hero: {
     flex: 1,
