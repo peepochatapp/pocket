@@ -7,12 +7,20 @@ import {
   View,
   useWindowDimensions,
   type LayoutChangeEvent,
+  type StyleProp,
   type ViewInstance,
+  type ViewStyle,
 } from 'react-native'
 import Animated, { FadeInDown, LinearTransition } from 'react-native-reanimated'
 
-import { CHANNEL_GAP, CHANNEL_ICON_SIZE, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
-import { ChatMetrics, Fonts, Radius } from '@/constants/theme'
+import {
+  CHANNEL_GAP,
+  CHANNEL_ICON_SIZE,
+  SIDEBAR_RAIL_WIDTH,
+  TOP_BAR_HEIGHT,
+} from '@/components/chrome/constants'
+import { Icon } from '@/components/ui/icon'
+import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import { useResolvedScheme, useTheme } from '@/hooks/use-theme'
@@ -128,6 +136,8 @@ const CHANNELS = [
   },
 ]
 
+const ACTIVE_CHANNEL = CHANNELS.find((channel) => channel.active) ?? CHANNELS[0]
+
 const TILT_DEG = 0
 const TILT = (Math.abs(TILT_DEG) * Math.PI) / 180
 const TILT_MARGIN = TILT_DEG ? 8 : 0
@@ -142,6 +152,9 @@ const CHAT_PADDING_BOTTOM = 8
 // of 1 (radius = intensity) on Android.
 const BLUR = 4
 const FADE_HEIGHT = 0.55
+const WINDOW_MAX_WIDTH = 760
+const WINDOW_MAX_HEIGHT = 900
+const COMPOSER_HEIGHT = 44
 
 type Row = { id: number; message: Message; time: string; animate: boolean }
 
@@ -275,30 +288,11 @@ function Rail({ top, left }: { top: number; left: number }) {
   )
 }
 
-export function WelcomeHero({ topInset }: { topInset: number }) {
-  const colors = useTheme()
+function useFeedRows(height: number | null) {
   const { reduceMotion } = usePerformance()
   const { fontScale } = useWindowDimensions()
   const [rows, setRows] = useState<Row[] | null>(null)
-  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
-  const scheme = useResolvedScheme()
-  const blurTarget = useRef<ViewInstance>(null)
-
-  const onLayout = (event: LayoutChangeEvent) => {
-    const { width, height } = event.nativeEvent.layout
-    if (!size || size.width !== width || size.height !== height) setSize({ width, height })
-  }
-
-  const canvas = size && {
-    width: Math.ceil(size.width * Math.cos(TILT) + size.height * Math.sin(TILT)) + TILT_MARGIN,
-    height: Math.ceil(size.width * Math.sin(TILT) + size.height * Math.cos(TILT)) + TILT_MARGIN,
-  }
-  const overhang = size &&
-    canvas && {
-      x: (canvas.width - size.width) / 2,
-      y: (canvas.height - size.height) / 2,
-    }
-  const count = canvas ? rowsToFill(canvas.height, fontScale) : 0
+  const count = height ? rowsToFill(height, fontScale) : 0
 
   if (count > 0 && !rows) setRows(initialRows(count))
   else if (rows && rows.length < count) setRows(backfillRows(rows, count))
@@ -317,6 +311,50 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
     }, TICK_MS)
     return () => clearInterval(timer)
   }, [reduceMotion, count])
+
+  return rows
+}
+
+function FeedRows({ rows }: { rows: Row[] }) {
+  return rows.map((row) => (
+    <Animated.View
+      key={row.id}
+      entering={row.animate ? FadeInDown.duration(260) : undefined}
+      layout={LinearTransition.duration(260)}
+      style={styles.row}
+    >
+      <ChatLine row={row} />
+    </Animated.View>
+  ))
+}
+
+function useMeasuredSize() {
+  const [size, setSize] = useState<{ width: number; height: number } | null>(null)
+  const onLayout = (event: LayoutChangeEvent) => {
+    const { width, height } = event.nativeEvent.layout
+    setSize((current) =>
+      current && current.width === width && current.height === height ? current : { width, height },
+    )
+  }
+  return [size, onLayout] as const
+}
+
+export function WelcomeHero({ topInset }: { topInset: number }) {
+  const colors = useTheme()
+  const [size, onLayout] = useMeasuredSize()
+  const scheme = useResolvedScheme()
+  const blurTarget = useRef<ViewInstance>(null)
+
+  const canvas = size && {
+    width: Math.ceil(size.width * Math.cos(TILT) + size.height * Math.sin(TILT)) + TILT_MARGIN,
+    height: Math.ceil(size.width * Math.sin(TILT) + size.height * Math.cos(TILT)) + TILT_MARGIN,
+  }
+  const overhang = size &&
+    canvas && {
+      x: (canvas.width - size.width) / 2,
+      y: (canvas.height - size.height) / 2,
+    }
+  const rows = useFeedRows(canvas ? canvas.height : null)
 
   return (
     <View
@@ -344,16 +382,7 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
               left={overhang.x + size.height * Math.sin(TILT) * 0.5}
             />
             <View style={[styles.chat, { backgroundColor: colors.chatBackground }]}>
-              {rows.map((row) => (
-                <Animated.View
-                  key={row.id}
-                  entering={row.animate ? FadeInDown.duration(260) : undefined}
-                  layout={LinearTransition.duration(260)}
-                  style={styles.row}
-                >
-                  <ChatLine row={row} />
-                </Animated.View>
-              ))}
+              <FeedRows rows={rows} />
             </View>
           </View>
         ) : null}
@@ -386,6 +415,109 @@ export function WelcomeHero({ topInset }: { topInset: number }) {
           },
         ]}
       />
+    </View>
+  )
+}
+
+function ShowcaseTopBar() {
+  const colors = useTheme()
+  return (
+    <View
+      style={[
+        styles.topBar,
+        { backgroundColor: colors.sidebar, borderBottomColor: colors.divider },
+      ]}
+    >
+      <View style={styles.topBarSlot}>
+        <Icon name="menu" size={22} color={colors.text} />
+      </View>
+      <View style={styles.topBarCenter}>
+        <Image source={ACTIVE_CHANNEL.source} style={styles.topBarAvatar} contentFit="cover" />
+        <Text style={[styles.topBarTitle, { color: colors.text }]} numberOfLines={1}>
+          {ACTIVE_CHANNEL.key}
+        </Text>
+      </View>
+      <View style={styles.topBarSlot}>
+        <Icon name="bell" size={22} color={colors.text} />
+      </View>
+    </View>
+  )
+}
+
+function ShowcaseComposer() {
+  const colors = useTheme()
+  return (
+    <View
+      style={[
+        styles.composer,
+        { backgroundColor: colors.background, borderTopColor: colors.divider },
+      ]}
+    >
+      <View
+        style={[
+          styles.composerInput,
+          { backgroundColor: colors.chatBackground, borderColor: colors.inputBorder },
+        ]}
+      >
+        <Text style={[styles.composerPlaceholder, { color: colors.textSecondary }]}>
+          Send a message...
+        </Text>
+        <Icon name="emoji" size={22} color={colors.textSecondary} />
+      </View>
+      <View
+        style={[
+          styles.composerSend,
+          {
+            backgroundColor: colors.shineBase,
+            borderColor: colors.shine,
+            experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+          },
+        ]}
+      >
+        <Icon name="send" size={20} color={colors.primaryForeground} />
+      </View>
+    </View>
+  )
+}
+
+export function WelcomeShowcase({ style }: { style?: StyleProp<ViewStyle> }) {
+  const colors = useTheme()
+  const [size, onLayout] = useMeasuredSize()
+  const rows = useFeedRows(size ? size.height : null)
+
+  return (
+    <View
+      style={[styles.showcase, style]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    >
+      <View
+        style={[
+          styles.window,
+          { backgroundColor: colors.chatBackground, borderColor: colors.cardBorder },
+        ]}
+      >
+        <ShowcaseTopBar />
+        <View style={styles.windowBody}>
+          <Rail top={12} left={0} />
+          <View
+            style={[styles.chat, styles.windowChat, { backgroundColor: colors.chatBackground }]}
+            onLayout={onLayout}
+          >
+            {rows ? <FeedRows rows={rows} /> : null}
+            <View
+              pointerEvents="none"
+              style={[
+                styles.windowFade,
+                {
+                  experimental_backgroundImage: `linear-gradient(to bottom, ${colors.chatBackground}, transparent)`,
+                },
+              ]}
+            />
+          </View>
+        </View>
+        <ShowcaseComposer />
+      </View>
     </View>
   )
 }
@@ -485,6 +617,95 @@ const styles = StyleSheet.create({
     top: 0,
     left: 0,
     right: 0,
+  },
+  showcase: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  window: {
+    flex: 1,
+    width: '100%',
+    maxWidth: WINDOW_MAX_WIDTH,
+    maxHeight: WINDOW_MAX_HEIGHT,
+    borderRadius: Radius.xl,
+    borderWidth: StyleSheet.hairlineWidth,
+    overflow: 'hidden',
+    boxShadow: '0 24px 64px rgba(0, 0, 0, 0.22)',
+  },
+  windowBody: {
+    flex: 1,
+    flexDirection: 'row',
+  },
+  windowChat: {
+    overflow: 'hidden',
+  },
+  windowFade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 72,
+  },
+  topBar: {
+    height: TOP_BAR_HEIGHT,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  topBarSlot: {
+    width: SIDEBAR_RAIL_WIDTH,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topBarCenter: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.two,
+  },
+  topBarAvatar: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+  },
+  topBarTitle: {
+    flexShrink: 1,
+    fontSize: 17,
+    fontFamily: Fonts.bold,
+  },
+  composer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingHorizontal: Spacing.three - 4,
+    paddingVertical: Spacing.two + 2,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  composerInput: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    height: COMPOSER_HEIGHT,
+    borderWidth: 1,
+    borderRadius: Radius.md,
+    paddingLeft: Spacing.three - 4,
+    paddingRight: Spacing.three - 6,
+  },
+  composerPlaceholder: {
+    flex: 1,
+    fontSize: 15,
+    fontFamily: Fonts.regular,
+  },
+  composerSend: {
+    width: COMPOSER_HEIGHT,
+    height: COMPOSER_HEIGHT,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
   fadeBottom: {
     position: 'absolute',

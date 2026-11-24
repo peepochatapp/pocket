@@ -167,7 +167,7 @@ export function RestoreSignInStep({
     <StepLayout
       direction={direction}
       title="Sign in to finish restoring"
-      description="Backups never include your Twitch sign-in. Use the account you want on this phone."
+      description="Backups never include your Twitch sign-in. Use the account you want on this device."
       actions={
         <>
           <PrimaryButton label="Sign in with Twitch" onPress={onSignIn} busy={busy} />
