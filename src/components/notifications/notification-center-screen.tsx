@@ -25,6 +25,7 @@ import { Fonts, PressedOpacity, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
+import { selectionHaptic } from '@/lib/ui/haptics'
 import { USERNAME_MENTION_RULE_ID } from '@/lib/chat/chat-events'
 import {
   formatLiveNotificationText,
@@ -136,7 +137,9 @@ function HeaderTabs({
           <Pressable
             key={tab.value}
             onPress={() => {
-              if (!selected) onChange(tab.value)
+              if (selected) return
+              selectionHaptic()
+              onChange(tab.value)
             }}
             accessibilityRole="tab"
             accessibilityState={{ selected }}

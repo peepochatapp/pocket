@@ -4,6 +4,7 @@ import { View } from 'react-native'
 
 import { MaterialHost } from '@/components/ui/material-host'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 
 import type { SwitchProps } from './switch'
 
@@ -43,6 +44,10 @@ export function Switch({
     }
   }, [colors])
   const interactive = onValueChange !== undefined
+  const handleChange = (next: boolean) => {
+    toggleHaptic(next)
+    onValueChange?.(next)
+  }
   return (
     <View
       accessible={interactive}
@@ -51,7 +56,7 @@ export function Switch({
       accessibilityState={{ checked: value, disabled }}
       accessibilityActions={interactive ? [{ name: 'activate' }] : undefined}
       onAccessibilityAction={() => {
-        if (!disabled) onValueChange?.(!value)
+        if (interactive && !disabled) handleChange(!value)
       }}
       pointerEvents={interactive ? 'auto' : 'none'}
       importantForAccessibility={interactive ? 'yes' : 'no-hide-descendants'}
@@ -61,7 +66,7 @@ export function Switch({
           <ComposeSwitch
             value={value}
             enabled={!disabled}
-            onCheckedChange={onValueChange}
+            onCheckedChange={interactive ? handleChange : undefined}
             colors={switchColors}
           />
         </MaterialHost>

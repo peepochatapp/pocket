@@ -1,6 +1,7 @@
 import { Switch as NativeSwitch, View } from 'react-native'
 
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 
 export type SwitchProps = {
   value: boolean
@@ -18,6 +19,10 @@ export function Switch({
 }: SwitchProps) {
   const colors = useTheme()
   const interactive = onValueChange !== undefined
+  const handleChange = (next: boolean) => {
+    toggleHaptic(next)
+    onValueChange?.(next)
+  }
   return (
     <View
       pointerEvents={interactive ? 'auto' : 'none'}
@@ -25,7 +30,7 @@ export function Switch({
     >
       <NativeSwitch
         value={value}
-        onValueChange={onValueChange}
+        onValueChange={interactive ? handleChange : undefined}
         disabled={disabled}
         trackColor={{ false: colors.backgroundSelected, true: colors.primary }}
         thumbColor={value ? colors.primaryForeground : colors.textSecondary}

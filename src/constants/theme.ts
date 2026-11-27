@@ -141,6 +141,8 @@ export const Motion = {
   slowEffects: spring(1, 800),
 } as const
 
+export const ShineBorderWidth = 2
+
 export const PressedOpacity = {
   filled: 0.85,
   icon: 0.6,

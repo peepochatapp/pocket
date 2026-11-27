@@ -10,13 +10,19 @@ import {
 } from 'react-native'
 
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Shape, Spacing } from '@/constants/theme'
+import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 
 export type MenuAnchor = { x: number; y: number; width: number; height: number }
 
 export const POPOVER_MENU_WIDTH = 216
+export const POPOVER_MENU_RADIUS = Shape.large
+
+export function popoverMenuSurface(colors: ThemeColors) {
+  return colors.backgroundElement
+}
 
 export function PopoverMenu({
   position,
@@ -57,7 +63,7 @@ export function PopoverMenu({
           position,
           {
             width,
-            backgroundColor: colors.backgroundElement,
+            backgroundColor: popoverMenuSurface(colors),
             opacity: measured ? 1 : 0,
           },
         ]}
@@ -120,7 +126,14 @@ export function PopoverMenuCheckRow({
   const colors = useTheme()
   return (
     <Pressable
-      onPress={onPress}
+      onPress={
+        onPress
+          ? () => {
+              toggleHaptic(!checked)
+              onPress()
+            }
+          : undefined
+      }
       disabled={disabled}
       accessibilityRole="checkbox"
       accessibilityState={{ checked, disabled }}
@@ -155,7 +168,7 @@ export function PopoverMenuDivider() {
 const styles = StyleSheet.create({
   menu: {
     position: 'absolute',
-    borderRadius: Shape.large,
+    borderRadius: POPOVER_MENU_RADIUS,
     paddingVertical: Spacing.one,
     shadowColor: '#000',
     shadowOpacity: 0.35,

@@ -44,7 +44,9 @@ import { HAS_ICONS, ROLE_ICONS, SearchFilterSheet } from '@/components/search/se
 import { AdaptiveDialog } from '@/components/ui/adaptive-dialog'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
+import { ExpressiveShape } from '@/components/ui/expressive-shape'
 import { Icon, type IconName } from '@/components/ui/icon'
+import { MorphPressable } from '@/components/ui/morph-pressable'
 import {
   POPOVER_MENU_WIDTH,
   PopoverMenu,
@@ -53,7 +55,7 @@ import {
   type MenuAnchor,
 } from '@/components/ui/popover-menu'
 import { SnackbarSlot } from '@/components/ui/snackbar'
-import { Fonts, PressedOpacity, Radius, Shape, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, PressedOpacity, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useFloatingLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
@@ -100,7 +102,7 @@ type ListItem = {
 
 const EMPTY_CHANNEL_ROWS: ChannelRows[] = []
 const EMPTY_ROWS: readonly ChatRow[] = []
-const FIELD_HEIGHT = 44
+const FIELD_HEIGHT = 52
 const CHIP_HEIGHT = 32
 const MENU_GAP = 6
 const MENU_EDGE = Spacing.two
@@ -514,29 +516,28 @@ export function SearchScreen({
           ) : null}
           <View style={styles.fieldRow}>
             {filters.length === 0 ? (
-              <Pressable
+              <MorphPressable
                 onPress={openFilterSheet}
                 accessibilityRole="button"
                 accessibilityLabel="Add a filter"
+                radius={FIELD_HEIGHT / 2}
+                pressedRadius={Shape.medium}
                 style={({ pressed }) => [
                   styles.fieldButton,
                   {
-                    backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-                    borderColor: colors.inputBorder,
+                    backgroundColor: colors.primaryContainer,
+                    opacity: pressed ? PressedOpacity.filled : 1,
                   },
                 ]}
               >
-                <Icon name="filter" size={20} color={colors.text} />
-              </Pressable>
+                <Icon name="filter" size={22} color={colors.onPrimaryContainer} />
+              </MorphPressable>
             ) : null}
             <Pressable
               onPress={() => inputRef.current?.focus()}
-              style={[
-                styles.field,
-                { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
-              ]}
+              style={[styles.field, { backgroundColor: colors.backgroundElement }]}
             >
-              <Icon name="search" size={18} color={colors.textSecondary} />
+              <Icon name="search" size={22} color={colors.textSecondary} />
               <TextInput
                 ref={inputRef}
                 value={remainder}
@@ -581,7 +582,7 @@ export function SearchScreen({
                     pressed && { opacity: PressedOpacity.icon },
                   ]}
                 >
-                  <Icon name="close" size={18} color={colors.textSecondary} />
+                  <Icon name="close" size={20} color={colors.textSecondary} />
                 </Pressable>
               ) : null}
             </Pressable>
@@ -728,12 +729,12 @@ function FilterBar({
         style={({ pressed }) => [
           styles.addFilter,
           {
-            backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-            borderColor: colors.chromeButtonBorder,
+            backgroundColor: pressed ? colors.backgroundSelected : 'transparent',
+            borderColor: colors.inputBorder,
           },
         ]}
       >
-        <Icon name="filter" size={16} color={colors.text} />
+        <Icon name="add" size={18} color={colors.chatLink} />
         <Text style={[styles.addFilterText, { color: colors.text }]}>Filter</Text>
       </Pressable>
       {filters.map((filter, index) => (
@@ -887,7 +888,7 @@ function SuggestionList({
   onPick: (suggestion: ChatSearchSuggestion) => void
 }) {
   return (
-    <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement }]}>
       <ScrollView
         style={styles.cardList}
         keyboardShouldPersistTaps="always"
@@ -904,7 +905,7 @@ function SuggestionList({
             android_ripple={{ color: colors.backgroundSelected }}
             style={({ pressed }) => [
               styles.suggestionRow,
-              pressed && { backgroundColor: colors.backgroundElement },
+              pressed && { backgroundColor: colors.backgroundSelected },
             ]}
           >
             <SuggestionContent suggestion={suggestion} colors={colors} />
@@ -1094,13 +1095,10 @@ function SearchIntro({
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
     >
-      <View
-        style={[
-          styles.introIcon,
-          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
-        ]}
-      >
-        <Icon name="search" size={22} color={colors.textSecondary} />
+      <View style={styles.introIcon}>
+        <ExpressiveShape shape="cookie9" size={72} color={colors.primaryContainer}>
+          <Icon name="search" size={28} color={colors.onPrimaryContainer} />
+        </ExpressiveShape>
       </View>
       <Text style={[styles.introTitle, { color: colors.text }]}>Search chat</Text>
       <Text style={[styles.introText, { color: colors.textSecondary }]}>
@@ -1118,12 +1116,12 @@ function SearchIntro({
             style={({ pressed }) => [
               styles.quickFilter,
               {
-                backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-                borderColor: colors.chromeButtonBorder,
+                backgroundColor: pressed ? colors.backgroundSelected : 'transparent',
+                borderColor: colors.inputBorder,
               },
             ]}
           >
-            <Icon name={quick.icon} size={15} color={colors.textSecondary} />
+            <Icon name={quick.icon} size={18} color={colors.chatLink} />
             <Text style={[styles.quickFilterText, { color: colors.text }]}>{quick.label}</Text>
           </Pressable>
         ))}
@@ -1187,8 +1185,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     height: CHIP_HEIGHT,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: CHIP_HEIGHT / 2,
+    paddingLeft: Spacing.two,
+    paddingRight: Spacing.three - 4,
+    borderRadius: Shape.small,
     borderWidth: 1,
   },
   addFilterText: {
@@ -1235,8 +1234,6 @@ const styles = StyleSheet.create({
   fieldButton: {
     width: FIELD_HEIGHT,
     height: FIELD_HEIGHT,
-    borderRadius: FIELD_HEIGHT / 2,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1245,9 +1242,9 @@ const styles = StyleSheet.create({
     height: FIELD_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.two,
-    paddingLeft: Spacing.three - 4,
-    borderWidth: 1,
+    gap: Spacing.three - 4,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.one,
     borderRadius: FIELD_HEIGHT / 2,
   },
   input: {
@@ -1259,15 +1256,15 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.regular,
   },
   clear: {
-    width: 40,
+    width: 44,
     height: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
   card: {
     marginHorizontal: Spacing.three - 4,
-    borderWidth: 1,
-    borderRadius: Radius.md,
+    borderRadius: Shape.large,
+    paddingVertical: Spacing.one,
     overflow: 'hidden',
   },
   cardList: {
@@ -1306,16 +1303,10 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   introIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.one,
+    marginBottom: Spacing.two,
   },
   introTitle: {
-    fontSize: 17,
+    fontSize: 18,
     fontFamily: Fonts.bold,
     textAlign: 'center',
   },
@@ -1339,8 +1330,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.one + 2,
     height: CHIP_HEIGHT,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: CHIP_HEIGHT / 2,
+    paddingLeft: Spacing.two,
+    paddingRight: Spacing.three - 4,
+    borderRadius: Shape.small,
     borderWidth: 1,
   },
   quickFilterText: {

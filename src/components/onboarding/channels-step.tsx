@@ -14,6 +14,7 @@ import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useFollowedChannels, type FollowedChannelRow } from '@/hooks/twitch/use-followed-channels'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 import type { TwitchAccount, TwitchChannel } from '@/lib/peepochat/config'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
@@ -265,7 +266,10 @@ export function ChannelsStep({
           const checked = selected.has(channel.login)
           return (
             <Pressable
-              onPress={() => toggle(toChannel(channel))}
+              onPress={() => {
+                toggleHaptic(!checked)
+                toggle(toChannel(channel))
+              }}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
               accessibilityLabel={channel.displayName}

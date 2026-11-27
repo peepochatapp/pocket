@@ -14,8 +14,11 @@ import Animated, {
   FadeIn,
   FadeOut,
   interpolate,
+  interpolateColor,
   useAnimatedStyle,
+  useAnimatedReaction,
   useSharedValue,
+  withSpring,
 } from 'react-native-reanimated'
 
 import { EmoteCardSheet } from '@/components/cards/emote-card-sheet'
@@ -30,6 +33,7 @@ import { AutomodSheet } from '@/components/chat/automod-sheet'
 import { ComposerOverlaySlot, useComposerOverlayRef } from '@/components/chat/composer-overlay'
 import { useChromeActions } from '@/components/chrome/chrome-actions'
 import {
+  SWIPE_HINT_SIZE,
   SWIPE_REPLY_DISTANCE,
   useMessageSwipe,
   type SwipeReplyHandler,
@@ -48,7 +52,7 @@ import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
 import { MorphPressable } from '@/components/ui/morph-pressable'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
-import { Fonts, PressedOpacity, Shape, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Motion, PressedOpacity, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
@@ -100,9 +104,8 @@ function rowType(row: ChatRow) {
 type Selection = { id: string | null; active: boolean }
 
 type ListSwipe = {
-  rowId: string | null
   styles: RowSwipeStyles
-  onTouchRow: (row: ChatRow) => void
+  onTouchRow: (row: ChatRow) => boolean
 }
 
 function ChatMessages({
@@ -329,10 +332,20 @@ function ChatMessages({
   const jumpRowId = jumpHighlight?.rowId ?? null
   const selectedId = selection.id
   const selectionActive = selection.active
-  const swipeRowId = swipe?.rowId ?? null
+  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
+  const swipeTouch = swipe?.onTouchRow
+  const handleTouchRow = useMemo(
+    () =>
+      swipeTouch
+        ? (row: ChatRow) => {
+            if (swipeTouch(row)) setSwipeRowId(row.id)
+          }
+        : undefined,
+    [swipeTouch],
+  )
   const extraData = useMemo(
-    () => ({ jumpRowId, selectedId, selectionActive, swipe }),
-    [jumpRowId, selectedId, selectionActive, swipe],
+    () => ({ jumpRowId, selectedId, selectionActive, swipe, swipeRowId }),
+    [jumpRowId, selectedId, selectionActive, swipe, swipeRowId],
   )
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
@@ -344,7 +357,7 @@ function ChatMessages({
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
-        onTouchRow={swipe?.onTouchRow}
+        onTouchRow={handleTouchRow}
         swipeable={swipe !== null}
         swipe={swipe && item.id === swipeRowId ? swipe.styles : undefined}
         jumpHighlighted={item.id === jumpRowId}
@@ -354,6 +367,7 @@ function ChatMessages({
     [
       swipe,
       swipeRowId,
+      handleTouchRow,
       colors,
       onLongPress,
       onAutomodPress,
@@ -561,45 +575,87 @@ export function ChatPane({ channelLogin, canSend }: Props) {
 
   const messageSwipe = useMessageSwipe()
   const fallbackOffset = useSharedValue(0)
+  const fallbackEligible = useSharedValue(false)
   const swipeOffset = messageSwipe?.offset ?? fallbackOffset
+  const swipeEligible = messageSwipe?.eligible ?? fallbackEligible
   const swipeReply = messageSwipe !== null && config.chat.swipeLeftAction === 'reply'
-  const touchedRow = useRef<ChatRow | null>(null)
+  const touchedRow = useRef<ChatMessageRow | null>(null)
   const swipingRow = useRef<ChatMessageRow | null>(null)
-  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
+  const swipeArmed = useSharedValue(0)
+  useAnimatedReaction(
+    () => -swipeOffset.get() >= SWIPE_REPLY_DISTANCE,
+    (armed, previous) => {
+      if (armed !== previous) swipeArmed.set(withSpring(armed ? 1 : 0, Motion.fastSpatial))
+    },
+  )
   const swipeRowStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: swipeOffset.get() }],
   }))
   const swipeHintStyle = useAnimatedStyle(() => {
-    const pull = -swipeOffset.get()
+    const pull = Math.max(0, -swipeOffset.get())
+    const armed = swipeArmed.get()
     return {
       opacity: interpolate(
         pull,
-        [SWIPE_REPLY_DISTANCE * 0.3, SWIPE_REPLY_DISTANCE],
+        [SWIPE_REPLY_DISTANCE * 0.25, SWIPE_REPLY_DISTANCE * 0.7],
         [0, 1],
         'clamp',
       ),
+      borderRadius: interpolate(armed, [0, 1], [SWIPE_HINT_SIZE / 2, Shape.medium]),
+      backgroundColor: interpolateColor(
+        armed,
+        [0, 1],
+        [colors.secondaryContainer, colors.primaryContainer],
+      ),
       transform: [
         { translateX: (SWIPE_REPLY_DISTANCE - pull) / 2 },
-        { scale: interpolate(pull, [0, SWIPE_REPLY_DISTANCE], [0.6, 1], 'clamp') },
+        {
+          scale: interpolate(pull, [0, SWIPE_REPLY_DISTANCE], [0.5, 1], 'clamp') + armed * 0.12,
+        },
+        { rotate: `${interpolate(armed, [0, 1], [-30, 0])}deg` },
       ],
     }
   })
-  const handleTouchRow = useCallback((row: ChatRow) => {
-    touchedRow.current = row
-  }, [])
+  const swipeIconStyle = useAnimatedStyle(() => ({
+    opacity: 1 - swipeArmed.get(),
+  }))
+  const swipeArmedIconStyle = useAnimatedStyle(() => ({
+    opacity: swipeArmed.get(),
+  }))
+  const handleTouchRow = useCallback(
+    (row: ChatRow) => {
+      const eligible = canSend && row.kind === 'chat' && !row.deleted
+      touchedRow.current = eligible ? row : null
+      swipeEligible.set(eligible)
+      return eligible
+    },
+    [canSend, swipeEligible],
+  )
   const clearTouchedRow = useCallback(() => {
     touchedRow.current = null
-  }, [])
+    swipeEligible.set(false)
+  }, [swipeEligible])
   const listSwipe = useMemo<ListSwipe | null>(
     () =>
       swipeReply
         ? {
-            rowId: swipeRowId,
-            styles: { row: swipeRowStyle, hint: swipeHintStyle },
+            styles: {
+              row: swipeRowStyle,
+              hint: swipeHintStyle,
+              icon: swipeIconStyle,
+              armedIcon: swipeArmedIconStyle,
+            },
             onTouchRow: handleTouchRow,
           }
         : null,
-    [handleTouchRow, swipeHintStyle, swipeReply, swipeRowId, swipeRowStyle],
+    [
+      handleTouchRow,
+      swipeArmedIconStyle,
+      swipeHintStyle,
+      swipeIconStyle,
+      swipeReply,
+      swipeRowStyle,
+    ],
   )
 
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
@@ -634,15 +690,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     if (!messageSwipe || !swipeReply) return
     const handler: SwipeReplyHandler = {
       begin: () => {
-        const row = touchedRow.current
-        if (!canSend || !row || row.kind !== 'chat' || row.deleted) {
-          swipingRow.current = null
-          setSwipeRowId(null)
-          return false
-        }
-        swipingRow.current = row
-        setSwipeRowId(row.id)
-        return true
+        swipingRow.current = canSend ? touchedRow.current : null
+        return swipingRow.current !== null
       },
       end: (commit) => {
         const row = swipingRow.current

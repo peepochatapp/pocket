@@ -4,12 +4,12 @@ import { useMemo, useRef, useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 
 import { MaterialHost } from '@/components/ui/material-host'
-import { snap, type SliderProps } from '@/components/ui/slider-shared'
+import { MAX_MARKED_STOPS, snap, type SliderProps } from '@/components/ui/slider-shared'
 import { useTheme } from '@/hooks/use-theme'
+import { stepHaptic } from '@/lib/ui/haptics'
 
 export type { SliderProps }
 
-const MAX_MARKED_STOPS = 20
 const MODIFIERS = [fillMaxWidth()]
 
 export function Slider({
@@ -56,6 +56,7 @@ export function Slider({
     const next = snap(raw, min, max, step)
     latest.current = next
     if (next === shown) return
+    stepHaptic(!marked)
     setDraft(next)
     onChange?.(next)
   }

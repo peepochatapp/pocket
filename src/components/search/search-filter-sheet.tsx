@@ -4,8 +4,9 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { SettingsSegmented } from '@/components/settings/settings-primitives'
 import { Icon, type IconName } from '@/components/ui/icon'
+import { MorphPressable } from '@/components/ui/morph-pressable'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
-import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import {
   HAS_OPTIONS,
@@ -149,18 +150,20 @@ export function SearchFilterSheet({
     <Sheet visible={visible} onClose={onClose} maxHeight="80%" fill>
       <View style={styles.header}>
         {page === 'kinds' ? null : (
-          <Pressable
+          <MorphPressable
             onPress={() => setPage('kinds')}
             hitSlop={8}
             accessibilityRole="button"
             accessibilityLabel="Back to filter types"
+            radius={BACK_SIZE / 2}
+            pressedRadius={Shape.medium}
             style={({ pressed }) => [
               styles.back,
               { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
             ]}
           >
-            <Icon name="back" size={18} color={colors.text} />
-          </Pressable>
+            <Icon name="back" size={20} color={colors.text} />
+          </MorphPressable>
         )}
         <Text style={[styles.title, { color: colors.text }]} accessibilityRole="header">
           {title}
@@ -170,13 +173,8 @@ export function SearchFilterSheet({
         <SettingsSegmented value={mode} options={MODE_OPTIONS} onChange={setMode} />
       </View>
       {page === 'from' ? (
-        <View
-          style={[
-            styles.field,
-            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          ]}
-        >
-          <Icon name="search" size={18} color={colors.textSecondary} />
+        <View style={[styles.field, { backgroundColor: colors.backgroundElement }]}>
+          <Icon name="search" size={20} color={colors.textSecondary} />
           <TextInput
             value={userQuery}
             onChangeText={setUserQuery}
@@ -406,6 +404,9 @@ function OptionRow({
   )
 }
 
+const BACK_SIZE = 40
+const FIELD_HEIGHT = 48
+
 const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
@@ -416,9 +417,8 @@ const styles = StyleSheet.create({
     paddingTop: Spacing.one,
   },
   back: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: BACK_SIZE,
+    height: BACK_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -436,12 +436,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    height: 42,
+    height: FIELD_HEIGHT,
     marginHorizontal: Spacing.three,
     marginBottom: Spacing.two,
-    paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.md,
-    borderWidth: 1,
+    paddingHorizontal: Spacing.three,
+    borderRadius: FIELD_HEIGHT / 2,
   },
   fieldInput: {
     flex: 1,
@@ -464,7 +463,7 @@ const styles = StyleSheet.create({
     minHeight: 54,
     paddingHorizontal: Spacing.three - 4,
     paddingVertical: Spacing.one + 2,
-    borderRadius: Radius.md,
+    borderRadius: Shape.large,
     overflow: 'hidden',
   },
   leading: {

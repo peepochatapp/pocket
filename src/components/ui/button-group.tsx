@@ -12,6 +12,7 @@ import { CONNECTED_GAP } from '@/components/ui/connected-shape'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Motion, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
+import { selectionHaptic } from '@/lib/ui/haptics'
 
 export type ButtonGroupOption<T extends string> = { value: T; label: string; icon?: IconName }
 
@@ -92,7 +93,9 @@ function GroupItem<T extends string>({
     <Pressable
       disabled={disabled}
       onPress={() => {
-        if (!selected) onSelect()
+        if (selected) return
+        selectionHaptic()
+        onSelect()
       }}
       onPressIn={() => setPressed(true)}
       onPressOut={() => setPressed(false)}

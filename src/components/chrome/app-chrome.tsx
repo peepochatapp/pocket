@@ -1,5 +1,4 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
-import * as Haptics from 'expo-haptics'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
 import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewInstance } from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
@@ -31,6 +30,7 @@ import { TopBar } from '@/components/chrome/top-bar'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
 import { SearchScreen, type SearchRequest } from '@/components/search/search-screen'
 import { SettingsScreen } from '@/components/settings/settings-screen'
+import { Motion } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useSidePanelWidth } from '@/hooks/use-adaptive-layout'
@@ -46,10 +46,10 @@ import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 import type { ChatSearchResult } from '@/lib/search/chat-search'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
+import { thresholdHaptic } from '@/lib/ui/haptics'
 import { showSnackbar } from '@/lib/ui/snackbar'
 
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
-const REPLY_SPRING = { damping: 22, stiffness: 260, mass: 0.7 }
 const REPLY_RESISTANCE = 0.35
 const NOTIFICATIONS_OPEN_AT = 0.4
 
@@ -59,10 +59,6 @@ const SWIPE_NOTIFICATIONS = 2
 const SWIPE_REPLY = 3
 const SWIPE_NONE = 4
 const SWIPE_PENDING = 5
-
-function selectionTick() {
-  void Haptics.selectionAsync()
-}
 
 const PROFILE_BATCH = 100
 const PROFILE_RETRY_MS = 5_000
@@ -164,6 +160,9 @@ export function AppChrome({ children }: PropsWithChildren) {
   const replyOffset = useSharedValue(0)
   const replyTracking = useSharedValue(false)
   const replyArmed = useSharedValue(false)
+  const replyEligible = useSharedValue(false)
+  const replyStart = useSharedValue(0)
+  const replyRebase = useSharedValue(false)
   const [replyTarget] = useState(createSwipeReplyTarget)
   const blurTarget = useRef<ViewInstance>(null)
   const panelWidth = useSidePanelWidth()
@@ -231,14 +230,15 @@ export function AppChrome({ children }: PropsWithChildren) {
     setNotificationsOpen(true)
   }, [])
 
-  const beginReply = useCallback(
-    () => replyTracking.set(replyTarget.begin()),
-    [replyTarget, replyTracking],
-  )
+  const beginReply = useCallback(() => {
+    if (!replyTarget.begin() || replyTracking.get()) return
+    replyRebase.set(true)
+    replyTracking.set(true)
+  }, [replyRebase, replyTarget, replyTracking])
   const endReply = replyTarget.end
   const messageSwipe = useMemo<MessageSwipe>(
-    () => ({ offset: replyOffset, setHandler: replyTarget.setHandler }),
-    [replyOffset, replyTarget],
+    () => ({ offset: replyOffset, eligible: replyEligible, setHandler: replyTarget.setHandler }),
+    [replyEligible, replyOffset, replyTarget],
   )
 
   const swipe = useMemo(() => {
@@ -251,6 +251,9 @@ export function AppChrome({ children }: PropsWithChildren) {
     return Gesture.Pan()
       .activeOffsetX([-18, 18])
       .failOffsetY([-14, 14])
+      .onBegin(() => {
+        replyEligible.set(false)
+      })
       .onStart(() => {
         gestureStart.set(progress.get())
         if (progress.get() === 0) {
@@ -272,8 +275,11 @@ export function AppChrome({ children }: PropsWithChildren) {
               notificationsDrag.set(0)
               scheduleOnRN(setNotificationsDragging, true)
             } else if (leftKind === SWIPE_REPLY) {
-              replyTracking.set(false)
+              const tracking = replyEligible.get()
+              replyTracking.set(tracking)
+              replyRebase.set(false)
               replyArmed.set(false)
+              replyStart.set(event.translationX)
               replyOffset.set(0)
               scheduleOnRN(beginReply)
             }
@@ -286,7 +292,11 @@ export function AppChrome({ children }: PropsWithChildren) {
         } else if (kind === SWIPE_NOTIFICATIONS) {
           notificationsDrag.set(Math.min(1, Math.max(0, -event.translationX / panelWidth)))
         } else if (kind === SWIPE_REPLY) {
-          const pull = Math.max(0, -event.translationX)
+          if (replyRebase.get()) {
+            replyRebase.set(false)
+            replyStart.set(event.translationX)
+          }
+          const pull = Math.max(0, replyStart.get() - event.translationX)
           const eased =
             pull <= SWIPE_REPLY_DISTANCE
               ? pull
@@ -295,7 +305,7 @@ export function AppChrome({ children }: PropsWithChildren) {
           const armed = pull >= SWIPE_REPLY_DISTANCE
           if (armed !== replyArmed.get()) {
             replyArmed.set(armed)
-            if (armed && replyTracking.get()) scheduleOnRN(selectionTick)
+            if (armed && replyTracking.get()) scheduleOnRN(thresholdHaptic)
           }
         }
       })
@@ -322,7 +332,7 @@ export function AppChrome({ children }: PropsWithChildren) {
           const commit = replyTracking.get() && replyArmed.get()
           replyTracking.set(false)
           replyArmed.set(false)
-          replyOffset.set(withSpring(0, REPLY_SPRING))
+          replyOffset.set(withSpring(0, Motion.spatial))
           scheduleOnRN(endReply, commit)
         }
       })
@@ -335,7 +345,10 @@ export function AppChrome({ children }: PropsWithChildren) {
     notificationsDrag,
     progress,
     replyArmed,
+    replyEligible,
     replyOffset,
+    replyRebase,
+    replyStart,
     replyTracking,
     settle,
     swipeKind,

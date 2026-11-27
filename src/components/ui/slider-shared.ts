@@ -1,3 +1,5 @@
+export const MAX_MARKED_STOPS = 20
+
 export type SliderProps = {
   value: number
   min: number
