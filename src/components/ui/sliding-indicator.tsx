@@ -1,13 +1,8 @@
 import { useEffect, useState } from 'react'
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated'
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated'
 
-const SLIDE = { duration: 240, easing: Easing.out(Easing.cubic) }
+import { Motion } from '@/constants/theme'
 
 /**
  * The highlight behind the selected option of a row of equal-width options
@@ -36,7 +31,7 @@ export function SlidingIndicator({
   const target = offsetOf(index, segment, padding, gap)
 
   useEffect(() => {
-    if (segment > 0) x.set(withTiming(target, SLIDE))
+    if (segment > 0) x.set(withSpring(target, Motion.spatial))
   }, [segment, target, x])
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: x.get() }] }))

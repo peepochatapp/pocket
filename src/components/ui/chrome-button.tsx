@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
-import { Pressable, StyleSheet } from 'react-native'
+import { StyleSheet } from 'react-native'
 
 import { TOP_BAR_BUTTON_SIZE } from '@/components/chrome/constants'
 import { Icon, type IconName } from '@/components/ui/icon'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import { Shape } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export function ChromeButton({
@@ -18,11 +20,13 @@ export function ChromeButton({
 }) {
   const colors = useTheme()
   return (
-    <Pressable
+    <MorphPressable
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={8}
       onPress={onPress}
+      radius={TOP_BAR_BUTTON_SIZE / 2}
+      pressedRadius={Shape.medium}
       style={({ pressed }) => [
         styles.button,
         {
@@ -32,7 +36,7 @@ export function ChromeButton({
       ]}
     >
       {icon ? <Icon name={icon} size={22} color={colors.text} /> : children}
-    </Pressable>
+    </MorphPressable>
   )
 }
 
@@ -40,9 +44,9 @@ const styles = StyleSheet.create({
   button: {
     width: TOP_BAR_BUTTON_SIZE,
     height: TOP_BAR_BUTTON_SIZE,
-    borderRadius: TOP_BAR_BUTTON_SIZE / 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
 })

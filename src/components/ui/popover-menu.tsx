@@ -10,7 +10,7 @@ import {
 } from 'react-native'
 
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -57,8 +57,7 @@ export function PopoverMenu({
           position,
           {
             width,
-            backgroundColor: colors.background,
-            borderColor: colors.chromeButtonBorder,
+            backgroundColor: colors.backgroundElement,
             opacity: measured ? 1 : 0,
           },
         ]}
@@ -94,7 +93,7 @@ export function PopoverMenuRow({
       accessibilityState={{ disabled }}
       style={({ pressed }) => [
         styles.row,
-        pressed && { backgroundColor: colors.backgroundElement },
+        pressed && { backgroundColor: colors.backgroundSelected },
         disabled && styles.disabled,
       ]}
     >
@@ -127,7 +126,7 @@ export function PopoverMenuCheckRow({
       accessibilityState={{ checked, disabled }}
       style={({ pressed }) => [
         styles.row,
-        pressed && { backgroundColor: colors.backgroundElement },
+        pressed && { backgroundColor: colors.backgroundSelected },
         disabled && styles.disabled,
       ]}
     >
@@ -135,8 +134,8 @@ export function PopoverMenuCheckRow({
         style={[
           styles.box,
           checked
-            ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
-            : { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
+            ? { backgroundColor: colors.primary, borderColor: colors.primary }
+            : { borderColor: colors.textSecondary },
         ]}
       >
         {checked ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
@@ -150,14 +149,13 @@ export function PopoverMenuCheckRow({
 
 export function PopoverMenuDivider() {
   const colors = useTheme()
-  return <View style={[styles.divider, { backgroundColor: colors.divider }]} />
+  return <View style={[styles.divider, { backgroundColor: colors.inputBorder }]} />
 }
 
 const styles = StyleSheet.create({
   menu: {
     position: 'absolute',
-    borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderRadius: Shape.large,
     paddingVertical: Spacing.one,
     shadowColor: '#000',
     shadowOpacity: 0.35,
@@ -169,10 +167,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two + 2,
-    minHeight: 38,
+    minHeight: 44,
     paddingHorizontal: Spacing.three - 4,
     marginHorizontal: Spacing.one,
-    borderRadius: Radius.sm,
+    borderRadius: Shape.medium,
   },
   label: {
     flexShrink: 1,
@@ -183,16 +181,17 @@ const styles = StyleSheet.create({
     flexGrow: 1,
   },
   box: {
-    width: 20,
-    height: 20,
-    borderRadius: 5,
-    borderWidth: 1,
+    width: 18,
+    height: 18,
+    borderRadius: 2,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
   },
   divider: {
     height: StyleSheet.hairlineWidth,
     marginVertical: Spacing.one,
+    marginHorizontal: Spacing.three - 4,
   },
   disabled: {
     opacity: 0.4,

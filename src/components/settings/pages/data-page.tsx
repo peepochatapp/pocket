@@ -1,7 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system'
 import * as Sharing from 'expo-sharing'
 import { useState } from 'react'
-import { ActivityIndicator, Alert, Platform, StyleSheet, Text, View } from 'react-native'
+import { Alert, Platform, StyleSheet, Text, View } from 'react-native'
 
 import {
   SettingsButtonRow,
@@ -9,6 +9,7 @@ import {
   SettingsPage,
   SettingsSection,
 } from '@/components/settings/settings-primitives'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
@@ -163,7 +164,7 @@ export function DataPage() {
       ],
     )
 
-  const spinner = <ActivityIndicator color={colors.textSecondary} />
+  const spinner = <LoadingIndicator color={colors.chatLink} size={24} />
 
   return (
     <SettingsPage>

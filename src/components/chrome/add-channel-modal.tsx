@@ -1,6 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
 import {
-  ActivityIndicator,
   Pressable,
   SectionList,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
@@ -169,7 +169,7 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
             onSubmitEditing={submit}
             style={[styles.searchInput, { color: colors.text }]}
           />
-          {adding ? <ActivityIndicator size="small" color={colors.textSecondary} /> : null}
+          {adding ? <LoadingIndicator color={colors.chatLink} size={24} /> : null}
         </View>
         {error ? <Text style={[styles.error, { color: colors.destructive }]}>{error}</Text> : null}
       </View>

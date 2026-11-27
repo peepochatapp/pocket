@@ -12,7 +12,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Motion, Shape, Spacing } from '@/constants/theme'
 import { SHEET_MAX_WIDTH } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 import {
@@ -22,12 +22,14 @@ import {
   type Snackbar,
 } from '@/lib/ui/snackbar'
 
-const ENTER = FadeInDown.duration(200)
+const ENTER = FadeInDown.springify()
+  .damping(Motion.spatial.damping)
+  .stiffness(Motion.spatial.stiffness)
+  .mass(Motion.spatial.mass)
 const EXIT = FadeOutDown.duration(150)
 const DISMISS_DOWN = 24
 const DISMISS_SIDEWAYS = 80
 const FLICK = 700
-const SETTLE = { damping: 20, stiffness: 300 }
 
 export function SnackbarSlot({ bottom }: { bottom: number }) {
   const snackbar = useSnackbar()
@@ -68,8 +70,8 @@ function SnackbarCard({ snackbar }: { snackbar: Snackbar }) {
             y.set(withTiming(120, { duration: 140 }))
             scheduleOnRN(dismissSnackbar, id)
           } else {
-            x.set(withSpring(0, SETTLE))
-            y.set(withSpring(0, SETTLE))
+            x.set(withSpring(0, Motion.spatial))
+            y.set(withSpring(0, Motion.spatial))
           }
         }),
     [id, width, x, y],
@@ -88,16 +90,12 @@ function SnackbarCard({ snackbar }: { snackbar: Snackbar }) {
       <GestureDetector gesture={pan}>
         <Animated.View
           accessibilityLiveRegion="polite"
-          style={[
-            styles.card,
-            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-            dragStyle,
-          ]}
+          style={[styles.card, { backgroundColor: colors.inverseSurface }, dragStyle]}
         >
           {snackbar.icon ? (
-            <Icon name={snackbar.icon} size={18} color={colors.textSecondary} />
+            <Icon name={snackbar.icon} size={18} color={colors.inverseOnSurface} />
           ) : null}
-          <Text style={[styles.message, { color: colors.text }]} numberOfLines={2}>
+          <Text style={[styles.message, { color: colors.inverseOnSurface }]} numberOfLines={2}>
             {snackbar.message}
           </Text>
           {action ? (
@@ -108,12 +106,11 @@ function SnackbarCard({ snackbar }: { snackbar: Snackbar }) {
               }}
               hitSlop={8}
               accessibilityRole="button"
-              style={({ pressed }) => [
-                styles.action,
-                pressed && { backgroundColor: colors.backgroundSelected },
-              ]}
+              style={({ pressed }) => [styles.action, pressed && styles.actionPressed]}
             >
-              <Text style={[styles.actionLabel, { color: colors.chatLink }]}>{action.label}</Text>
+              <Text style={[styles.actionLabel, { color: colors.inversePrimary }]}>
+                {action.label}
+              </Text>
             </Pressable>
           ) : null}
         </Animated.View>
@@ -143,8 +140,7 @@ const styles = StyleSheet.create({
     paddingLeft: Spacing.three,
     paddingRight: Spacing.two,
     paddingVertical: Spacing.one,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderRadius: Shape.medium,
     boxShadow: '0 4px 14px rgba(0,0,0,0.3)',
   },
   message: {
@@ -158,7 +154,10 @@ const styles = StyleSheet.create({
     minHeight: 40,
     justifyContent: 'center',
     paddingHorizontal: Spacing.three - 4,
-    borderRadius: Radius.md,
+    borderRadius: Shape.full,
+  },
+  actionPressed: {
+    backgroundColor: 'rgba(128, 128, 128, 0.2)',
   },
   actionLabel: {
     fontSize: 14,

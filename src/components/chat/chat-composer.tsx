@@ -9,15 +9,7 @@ import {
   useSyncExternalStore,
   type Ref,
 } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-  type TextInputInstance,
-} from 'react-native'
+import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from 'react-native'
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -39,7 +31,8 @@ import {
 } from '@/components/chat/composer-suggestions'
 import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
+import { Fonts, Motion, PressedOpacity, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatRole } from '@/hooks/chat/use-chat'
@@ -63,7 +56,7 @@ import type { EmoteEntry } from '@/lib/emotes/emotes'
 
 const MAX_LENGTH = 500
 const COUNTER_THRESHOLD = 450
-const CONTROL_HEIGHT = 42
+const CONTROL_HEIGHT = 48
 const RESTORE_WINDOW_MS = 8_000
 
 export type ComposerReply = ReplyTarget
@@ -476,7 +469,10 @@ export function ChatComposer({
         <View
           style={[
             styles.inputWrap,
-            { borderColor: colors.inputBorder, opacity: enabled && !banned ? 1 : 0.6 },
+            {
+              backgroundColor: colors.backgroundElement,
+              opacity: enabled && !banned ? 1 : 0.6,
+            },
           ]}
         >
           <TextInput
@@ -558,7 +554,6 @@ export function ChatComposer({
 }
 
 const PRESS_IN = { duration: 90, easing: Easing.out(Easing.quad) }
-const RELEASE = { damping: 14, stiffness: 380, mass: 0.6 }
 
 function SendButton({
   sendable,
@@ -570,38 +565,55 @@ function SendButton({
   onPress: () => void
 }) {
   const colors = useTheme()
+  const [pressed, setPressed] = useState(false)
+  const ready = sendable || busy
+  const corner = pressed ? Shape.medium : ready ? Shape.large : CONTROL_HEIGHT / 2
+  const radius = useSharedValue(corner)
   const scale = useSharedValue(1)
-  const scaleStyle = useAnimatedStyle(() => ({ transform: [{ scale: scale.get() }] }))
+
+  useEffect(() => {
+    radius.set(withSpring(corner, Motion.fastSpatial))
+  }, [corner, radius])
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    borderRadius: Math.max(0, radius.get()),
+    transform: [{ scale: scale.get() }],
+  }))
+
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => scale.set(withTiming(0.88, PRESS_IN))}
-      onPressOut={() => scale.set(withSpring(1, RELEASE))}
+      onPressIn={() => {
+        setPressed(true)
+        scale.set(withTiming(0.9, PRESS_IN))
+      }}
+      onPressOut={() => {
+        setPressed(false)
+        scale.set(withSpring(1, Motion.fastSpatial))
+      }}
       disabled={!sendable}
       accessibilityRole="button"
       accessibilityLabel="Send message"
       accessibilityState={{ disabled: !sendable, busy }}
     >
-      {({ pressed }) => (
-        <Animated.View
-          style={[
-            styles.send,
-            {
-              borderColor: colors.shine,
-              experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-              backgroundColor: colors.shineBase,
-              opacity: !sendable && !busy ? 0.55 : pressed ? PressedOpacity.filled : 1,
-            },
-            scaleStyle,
-          ]}
-        >
-          {busy ? (
-            <ActivityIndicator size="small" color={colors.primaryForeground} />
-          ) : (
-            <Icon name="send" size={20} color={colors.primaryForeground} />
-          )}
-        </Animated.View>
-      )}
+      <Animated.View
+        style={[
+          styles.send,
+          {
+            borderColor: colors.shine,
+            experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+            backgroundColor: colors.shineBase,
+            opacity: !ready ? 0.55 : pressed ? PressedOpacity.filled : 1,
+          },
+          animatedStyle,
+        ]}
+      >
+        {busy ? (
+          <LoadingIndicator color={colors.primaryForeground} size={26} />
+        ) : (
+          <Icon name="send" size={20} color={colors.primaryForeground} />
+        )}
+      </Animated.View>
     </Pressable>
   )
 }
@@ -622,17 +634,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     minHeight: CONTROL_HEIGHT,
-    borderWidth: 1,
-    borderRadius: Radius.md,
+    borderRadius: CONTROL_HEIGHT / 2,
+    paddingRight: Spacing.one,
   },
   input: {
     flex: 1,
     minHeight: CONTROL_HEIGHT - 2,
     maxHeight: 110,
-    paddingLeft: Spacing.three - 4,
+    paddingLeft: Spacing.three + 2,
     paddingRight: Spacing.one,
-    paddingTop: 10,
-    paddingBottom: 10,
+    paddingTop: 12,
+    paddingBottom: 12,
     fontSize: 15,
     lineHeight: 20,
     fontFamily: Fonts.regular,
@@ -650,7 +662,6 @@ const styles = StyleSheet.create({
   send: {
     width: CONTROL_HEIGHT,
     height: CONTROL_HEIGHT,
-    borderRadius: Radius.md,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

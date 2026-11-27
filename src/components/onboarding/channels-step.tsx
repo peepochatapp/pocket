@@ -1,13 +1,5 @@
 import { useMemo, useState } from 'react'
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
@@ -17,6 +9,7 @@ import {
   TrayNote,
   type StepDirection,
 } from '@/components/onboarding/onboarding-parts'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useFollowedChannels, type FollowedChannelRow } from '@/hooks/twitch/use-followed-channels'
@@ -231,7 +224,7 @@ export function ChannelsStep({
             accessibilityLabel="Search channels"
           />
           {looking || (followed.loading && followed.rows.length === 0) ? (
-            <ActivityIndicator size="small" color={colors.textSecondary} />
+            <LoadingIndicator color={colors.chatLink} size={24} />
           ) : null}
         </View>
         {error ? (

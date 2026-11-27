@@ -7,7 +7,7 @@ import {
   SettingsSection,
 } from '@/components/settings/settings-primitives'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { pocketVersion } from '@/lib/peepochat/backup'
 
@@ -90,9 +90,7 @@ export function AboutPage() {
       </View>
 
       <SettingsSection title="Developed by">
-        <View
-          style={[styles.card, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}
-        >
+        <View style={[styles.card, { backgroundColor: colors.backgroundElement }]}>
           <Text style={[styles.cardTitle, { color: colors.text }]}>rcwOwO</Text>
           <Text style={[styles.cardBody, { color: colors.textSecondary }]}>
             Peepochat is built by myself, rcwOwO. I love to build tools for both Twitch streamers
@@ -155,9 +153,8 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.medium,
   },
   card: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    padding: Spacing.three,
+    borderRadius: Shape.largeIncreased,
+    padding: Spacing.three + 2,
     gap: Spacing.one,
   },
   cardTitle: {
