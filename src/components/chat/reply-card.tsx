@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { useChatDisplay } from '@/components/chat/chat-display'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { hasReplyThread, type ReplyTarget } from '@/lib/chat/reply-threads'
@@ -34,22 +35,18 @@ export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props
   )
 
   return (
-    <View
-      style={[
-        styles.card,
-        { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-      ]}
-    >
+    <View style={[styles.card, { backgroundColor: colors.backgroundElement }]}>
       <Pressable
         onPress={onOpenThread}
         disabled={!hasThread}
         accessibilityRole={hasThread ? 'button' : undefined}
         accessibilityLabel={`Replying to ${reply.displayName}${hasThread ? '. View thread' : ''}`}
-        style={({ pressed }) => [
-          styles.target,
-          pressed && { backgroundColor: colors.backgroundSelected },
-        ]}
+        android_ripple={{ color: colors.backgroundSelected }}
+        style={styles.target}
       >
+        <View style={[styles.badge, { backgroundColor: colors.primaryContainer }]}>
+          <Icon name="reply" size={18} color={colors.onPrimaryContainer} />
+        </View>
         <View style={styles.text}>
           <Text style={[styles.label, { color: colors.textSecondary }]} numberOfLines={1}>
             Replying to <Text style={[styles.name, { color: nameColor }]}>{reply.displayName}</Text>
@@ -62,41 +59,49 @@ export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props
           ) : null}
         </View>
       </Pressable>
-      <Pressable
+      <MorphPressable
         onPress={onCancel}
         accessibilityRole="button"
         accessibilityLabel="Cancel reply"
-        style={styles.cancel}
+        hitSlop={8}
+        radius={CANCEL_SIZE / 2}
+        pressedRadius={Shape.small}
+        style={({ pressed }) => [
+          styles.cancel,
+          { backgroundColor: pressed ? colors.backgroundSelected : 'transparent' },
+        ]}
       >
-        {({ pressed }) => (
-          <View
-            style={[
-              styles.cancelCircle,
-              { backgroundColor: pressed ? colors.chromeButtonBorder : colors.backgroundSelected },
-            ]}
-          >
-            <Icon name="close" size={18} color={colors.text} />
-          </View>
-        )}
-      </Pressable>
+        <Icon name="close" size={20} color={colors.textSecondary} />
+      </MorphPressable>
     </View>
   )
 }
+
+const CANCEL_SIZE = 40
 
 const styles = StyleSheet.create({
   card: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderRadius: Radius.md,
-    borderWidth: 1,
+    borderRadius: Shape.largeIncreased,
     overflow: 'hidden',
+    paddingRight: Spacing.one,
   },
   target: {
     flex: 1,
     flexDirection: 'row',
+    alignItems: 'center',
     alignSelf: 'stretch',
-    paddingVertical: Spacing.two,
-    paddingLeft: Spacing.three - 4,
+    gap: Spacing.three - 4,
+    paddingVertical: Spacing.two + 2,
+    paddingLeft: Spacing.two + 2,
+  },
+  badge: {
+    width: 36,
+    height: 36,
+    borderRadius: Shape.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   text: {
     flex: 1,
@@ -119,15 +124,8 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.semiBold,
   },
   cancel: {
-    width: 52,
-    alignSelf: 'stretch',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelCircle: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
+    width: CANCEL_SIZE,
+    height: CANCEL_SIZE,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,17 +1,18 @@
-import * as Haptics from 'expo-haptics'
 import { useState, useSyncExternalStore } from 'react'
 import { Alert, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
+  POPOVER_MENU_RADIUS,
   POPOVER_MENU_WIDTH,
   PopoverMenu,
   PopoverMenuCheckRow,
   PopoverMenuDivider,
   PopoverMenuRow,
+  popoverMenuSurface,
   type MenuAnchor,
 } from '@/components/ui/popover-menu'
-import { Radius, Spacing } from '@/constants/theme'
+import { Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
@@ -58,7 +59,8 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   const maxTop = window.height - insets.bottom - EDGE - menuHeight
   const top = Math.max(minTop, Math.min(maxTop, anchorMid - menuHeight / 2))
   const caretTop =
-    Math.max(Radius.lg, Math.min(menuHeight - Radius.lg, anchorMid - top)) - CARET / 2
+    Math.max(POPOVER_MENU_RADIUS, Math.min(menuHeight - POPOVER_MENU_RADIUS, anchorMid - top)) -
+    CARET / 2
 
   const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
 
@@ -68,13 +70,11 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
   }
 
   const toggleUnread = () => {
-    void Haptics.selectionAsync()
     const next = !unreadIndicators
     updateChannel(login, { unreadIndicators: next === unreadByDefault ? undefined : next })
   }
 
   const toggleLive = () => {
-    void Haptics.selectionAsync()
     const next = !liveNotifications
     updateChannel(login, { liveNotifications: next === liveByDefault ? undefined : next })
   }
@@ -100,8 +100,7 @@ export function ChannelContextMenu({ channel, anchor, onClose }: Props) {
           styles.caret,
           {
             top: caretTop,
-            backgroundColor: colors.background,
-            borderColor: colors.chromeButtonBorder,
+            backgroundColor: popoverMenuSurface(colors),
           },
         ]}
       />
@@ -134,8 +133,7 @@ const styles = StyleSheet.create({
     left: -CARET / 2,
     width: CARET,
     height: CARET,
-    borderLeftWidth: 1,
-    borderBottomWidth: 1,
+    borderRadius: 2,
     transform: [{ rotate: '45deg' }],
   },
 })

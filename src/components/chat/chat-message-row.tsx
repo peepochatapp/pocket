@@ -36,7 +36,7 @@ import {
   type ChatDisplay,
 } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
-import { SWIPE_REPLY_DISTANCE } from '@/components/chrome/message-swipe'
+import { SWIPE_HINT_SIZE, SWIPE_REPLY_DISTANCE } from '@/components/chrome/message-swipe'
 import { Icon, type IconName } from '@/components/ui/icon'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
@@ -1144,6 +1144,8 @@ function NoticeRow(props: Omit<NoticeProps, 'display'>) {
 export type RowSwipeStyles = {
   row: AnimatedStyle<ViewStyle>
   hint: AnimatedStyle<ViewStyle>
+  icon: AnimatedStyle<ViewStyle>
+  armedIcon: AnimatedStyle<ViewStyle>
 }
 
 export const ChatRowView = memo(function ChatRowView({
@@ -1207,7 +1209,7 @@ export const ChatRowView = memo(function ChatRowView({
       }
     >
       {swipeable ? <Animated.View style={swipe?.row}>{body}</Animated.View> : body}
-      {swipe ? <SwipeReplyHint style={swipe.hint} colors={colors} /> : null}
+      {swipe ? <SwipeReplyHint styles={swipe} colors={colors} /> : null}
       {selected !== undefined ? <SelectionTint active={selected} colors={colors} /> : null}
       {jumpHighlighted ? <JumpFlash colors={colors} /> : null}
     </View>
@@ -1262,22 +1264,21 @@ export function ChatRowBody({
 }
 
 function SwipeReplyHint({
-  style,
+  styles: swipe,
   colors,
 }: {
-  style: AnimatedStyle<ViewStyle>
+  styles: RowSwipeStyles
   colors: ThemeColors
 }) {
   return (
     <View pointerEvents="none" style={styles.swipeHint}>
-      <Animated.View
-        style={[
-          styles.swipeHintIcon,
-          { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          style,
-        ]}
-      >
-        <Icon name="reply" size={16} color={colors.text} />
+      <Animated.View style={[styles.swipeHintIcon, swipe.hint]}>
+        <Animated.View style={[styles.swipeHintGlyph, swipe.icon]}>
+          <Icon name="reply" size={20} color={colors.onSecondaryContainer} />
+        </Animated.View>
+        <Animated.View style={[styles.swipeHintGlyph, swipe.armedIcon]}>
+          <Icon name="reply" size={20} color={colors.onPrimaryContainer} />
+        </Animated.View>
       </Animated.View>
     </View>
   )
@@ -1408,10 +1409,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   swipeHintIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 1,
+    width: SWIPE_HINT_SIZE,
+    height: SWIPE_HINT_SIZE,
+  },
+  swipeHintGlyph: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

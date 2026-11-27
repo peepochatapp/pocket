@@ -3,6 +3,7 @@ import type { SharedValue } from 'react-native-reanimated'
 
 export const SWIPE_REPLY_DISTANCE = 64
 export const SWIPE_REPLY_MAX = 88
+export const SWIPE_HINT_SIZE = 40
 
 export type SwipeReplyHandler = {
   begin: () => boolean
@@ -28,6 +29,7 @@ export function createSwipeReplyTarget(): SwipeReplyTarget {
 
 export type MessageSwipe = {
   offset: SharedValue<number>
+  eligible: SharedValue<boolean>
   setHandler: (handler: SwipeReplyHandler | null) => void
 }
 

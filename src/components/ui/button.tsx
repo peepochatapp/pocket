@@ -3,7 +3,7 @@ import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { MorphPressable } from '@/components/ui/morph-pressable'
-import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Shape, ShineBorderWidth, Spacing, type ThemeColors } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export type ButtonVariant = 'filled' | 'tonal' | 'neutral' | 'text'
@@ -112,7 +112,7 @@ export function Button({
         },
         shine && {
           borderColor: colors.shine,
-          borderWidth: 1,
+          borderWidth: ShineBorderWidth,
           experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
         },
         pressed && (variant === 'filled' || variant === 'tonal') && styles.pressedFill,

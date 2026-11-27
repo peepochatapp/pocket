@@ -32,7 +32,7 @@ import {
 import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
-import { Fonts, Motion, PressedOpacity, Shape, Spacing } from '@/constants/theme'
+import { Fonts, Motion, PressedOpacity, Shape, ShineBorderWidth, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatRole } from '@/hooks/chat/use-chat'
@@ -662,7 +662,7 @@ const styles = StyleSheet.create({
   send: {
     width: CONTROL_HEIGHT,
     height: CONTROL_HEIGHT,
-    borderWidth: 1,
+    borderWidth: ShineBorderWidth,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

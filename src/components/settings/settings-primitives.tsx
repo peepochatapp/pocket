@@ -20,6 +20,7 @@ import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { Fonts, Radius, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
+import { selectionHaptic, toggleHaptic } from '@/lib/ui/haptics'
 
 export const PAGE_PADDING = Spacing.three
 export const PAGE_MAX_WIDTH = 720
@@ -197,7 +198,10 @@ export function SettingsSwitchRow({
   const colors = useTheme()
   return (
     <Pressable
-      onPress={() => onValueChange(!value)}
+      onPress={() => {
+        toggleHaptic(!value)
+        onValueChange(!value)
+      }}
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
@@ -279,7 +283,9 @@ export function SettingsSelectRow<T extends string>({
                   key={option.value}
                   onPress={() => {
                     setOpen(false)
-                    if (!selected) onChange(option.value)
+                    if (selected) return
+                    selectionHaptic()
+                    onChange(option.value)
                   }}
                   accessibilityRole="radio"
                   accessibilityState={{ checked: selected }}

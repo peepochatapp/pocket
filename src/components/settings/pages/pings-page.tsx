@@ -15,6 +15,7 @@ import { Switch } from '@/components/ui/switch'
 import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 import { createPingRuleId, type PingRule } from '@/lib/peepochat/config'
 
 function isValidPattern(pattern: string) {
@@ -66,7 +67,10 @@ function PingRuleRow({
           style={[styles.pattern, { color: colors.text }, !rule.enabled && styles.muted]}
         />
         <Pressable
-          onPress={() => onChange({ notify: !rule.notify })}
+          onPress={() => {
+            toggleHaptic(!rule.notify)
+            onChange({ notify: !rule.notify })
+          }}
           hitSlop={6}
           accessibilityRole="switch"
           accessibilityState={{ checked: rule.notify }}

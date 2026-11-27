@@ -2,8 +2,9 @@ import { useState } from 'react'
 import { StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 
-import { snap, type SliderProps } from '@/components/ui/slider-shared'
+import { MAX_MARKED_STOPS, snap, type SliderProps } from '@/components/ui/slider-shared'
 import { useTheme } from '@/hooks/use-theme'
+import { stepHaptic } from '@/lib/ui/haptics'
 
 export type { SliderProps }
 
@@ -39,7 +40,8 @@ export function Slider({
 
   const move = (x: number) => {
     const next = valueAt(x)
-    if (next === draft) return
+    if (next === (draft ?? value)) return
+    stepHaptic(Math.round((max - min) / step) > MAX_MARKED_STOPS)
     setDraft(next)
     onChange?.(next)
   }
