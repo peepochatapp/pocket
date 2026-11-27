@@ -8,6 +8,7 @@ import {
   SettingsSection,
   settingsStyles,
 } from '@/components/settings/settings-primitives'
+import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
@@ -132,7 +133,7 @@ export function NicknamesPage() {
 
   const inputStyle = [
     settingsStyles.input,
-    { color: colors.text, borderColor: colors.inputBorder, backgroundColor: colors.chatBackground },
+    { color: colors.text, backgroundColor: colors.chatBackground },
   ]
 
   return (
@@ -169,21 +170,7 @@ export function NicknamesPage() {
                 returnKeyType="done"
                 style={inputStyle}
               />
-              <Pressable
-                onPress={add}
-                disabled={!canAdd}
-                accessibilityRole="button"
-                style={({ pressed }) => [
-                  settingsStyles.smallButton,
-                  { backgroundColor: colors.primary },
-                  pressed && { opacity: PressedOpacity.filled },
-                  !canAdd && styles.muted,
-                ]}
-              >
-                <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>
-                  Add
-                </Text>
-              </Pressable>
+              <Button label="Add" size="small" onPress={add} disabled={!canAdd} />
             </View>
             {error ? (
               <Text style={[settingsStyles.error, { color: colors.destructive }]}>{error}</Text>
@@ -243,8 +230,5 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 13,
     fontFamily: Fonts.regular,
-  },
-  muted: {
-    opacity: 0.5,
   },
 })

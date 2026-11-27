@@ -154,7 +154,7 @@ const BLUR = 4
 const FADE_HEIGHT = 0.55
 const WINDOW_MAX_WIDTH = 760
 const WINDOW_MAX_HEIGHT = 900
-const COMPOSER_HEIGHT = 44
+const COMPOSER_HEIGHT = 48
 
 type Row = { id: number; message: Message; time: string; animate: boolean }
 
@@ -453,12 +453,7 @@ function ShowcaseComposer() {
         { backgroundColor: colors.background, borderTopColor: colors.divider },
       ]}
     >
-      <View
-        style={[
-          styles.composerInput,
-          { backgroundColor: colors.chatBackground, borderColor: colors.inputBorder },
-        ]}
-      >
+      <View style={[styles.composerInput, { backgroundColor: colors.backgroundElement }]}>
         <Text style={[styles.composerPlaceholder, { color: colors.textSecondary }]}>
           Send a message...
         </Text>
@@ -471,6 +466,7 @@ function ShowcaseComposer() {
             backgroundColor: colors.shineBase,
             borderColor: colors.shine,
             experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+            opacity: 0.55,
           },
         ]}
       >
@@ -688,10 +684,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: COMPOSER_HEIGHT,
-    borderWidth: 1,
-    borderRadius: Radius.md,
-    paddingLeft: Spacing.three - 4,
-    paddingRight: Spacing.three - 6,
+    borderRadius: COMPOSER_HEIGHT / 2,
+    paddingLeft: Spacing.three + 2,
+    paddingRight: Spacing.three - 4,
   },
   composerPlaceholder: {
     flex: 1,
@@ -701,7 +696,7 @@ const styles = StyleSheet.create({
   composerSend: {
     width: COMPOSER_HEIGHT,
     height: COMPOSER_HEIGHT,
-    borderRadius: Radius.md,
+    borderRadius: COMPOSER_HEIGHT / 2,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

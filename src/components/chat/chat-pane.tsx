@@ -2,7 +2,6 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import * as Haptics from 'expo-haptics'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -47,8 +46,9 @@ import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/message-actions-menu'
 import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
+import { MorphPressable } from '@/components/ui/morph-pressable'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
-import { Fonts, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, PressedOpacity, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatConnected, useChatReconnecting, useChatRows } from '@/hooks/chat/use-chat'
@@ -78,7 +78,7 @@ const LIST_OVERRIDES = { initialDrawBatchSize: 64 }
 const KEPT_LISTS = 3
 const SMOOTH_JUMP_SCREENS = 1.5
 const SMOOTH_JUMP_TIMEOUT_MS = 800
-const PAUSED_PILL_HEIGHT = 34
+const PAUSED_PILL_HEIGHT = 40
 const PAUSED_PILL_BOTTOM = Spacing.three - 4
 
 type Props = {
@@ -406,24 +406,26 @@ function ChatMessages({
           style={styles.pausedWrap}
           pointerEvents="box-none"
         >
-          <Pressable
+          <MorphPressable
             onPress={jumpToLatest}
             accessibilityRole="button"
+            radius={PAUSED_PILL_HEIGHT / 2}
+            pressedRadius={Shape.medium}
             style={({ pressed }) => [
               styles.pausedPill,
               {
-                backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-                borderColor: colors.chromeButtonBorder,
+                backgroundColor: colors.primaryContainer,
+                opacity: pressed ? PressedOpacity.filled : 1,
               },
             ]}
           >
-            <Icon name="down" size={15} color={colors.text} />
-            <Text style={[styles.pausedText, { color: colors.text }]}>
+            <Icon name="down" size={16} color={colors.onPrimaryContainer} />
+            <Text style={[styles.pausedText, { color: colors.onPrimaryContainer }]}>
               {newCount > 0
                 ? `${newCount >= 200 ? '200+' : newCount} new message${newCount === 1 ? '' : 's'}`
                 : 'Chat paused'}
             </Text>
-          </Pressable>
+          </MorphPressable>
         </Animated.View>
       ) : null}
     </View>
@@ -788,8 +790,6 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: Spacing.three - 2,
     height: PAUSED_PILL_HEIGHT,
-    borderRadius: PAUSED_PILL_HEIGHT / 2,
-    borderWidth: 1,
     boxShadow: '0 4px 14px rgba(0,0,0,0.35)',
   },
   pausedText: {

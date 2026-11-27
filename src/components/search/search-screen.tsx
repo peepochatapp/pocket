@@ -53,7 +53,7 @@ import {
   type MenuAnchor,
 } from '@/components/ui/popover-menu'
 import { SnackbarSlot } from '@/components/ui/snackbar'
-import { Fonts, PressedOpacity, Radius, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, PressedOpacity, Radius, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useFloatingLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
@@ -1200,7 +1200,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     height: CHIP_HEIGHT,
     maxWidth: 240,
-    borderRadius: CHIP_HEIGHT / 2,
+    borderRadius: Shape.small,
     borderWidth: 1,
   },
   chipBody: {

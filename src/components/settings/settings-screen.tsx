@@ -35,7 +35,8 @@ import {
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { type IconName } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { CONNECTED_GAP } from '@/components/ui/connected-shape'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTwitchAuth } from '@/hooks/twitch/use-twitch-auth'
 import { isWideLayout, settingsListWidth } from '@/hooks/use-adaptive-layout'
@@ -90,12 +91,7 @@ function ProfileCard() {
 
   return (
     <View style={styles.profile}>
-      <View
-        style={[
-          styles.profileCard,
-          { backgroundColor: colors.card, borderColor: colors.cardBorder },
-        ]}
-      >
+      <View style={[styles.profileCard, { backgroundColor: colors.backgroundElement }]}>
         <View style={styles.profileName}>
           <Text style={[styles.displayName, { color: colors.text }]} numberOfLines={1}>
             {account.displayName || account.login}
@@ -106,7 +102,7 @@ function ProfileCard() {
             </Text>
           ) : null}
         </View>
-        <View style={[styles.profileDivider, { backgroundColor: colors.cardBorder }]} />
+        <View style={[styles.profileDivider, { backgroundColor: colors.chatBackground }]} />
         <SettingsButtonRow
           icon="logout"
           label="Log out of this account"
@@ -347,8 +343,7 @@ const styles = StyleSheet.create({
     paddingTop: AVATAR_SIZE / 2,
   },
   profileCard: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
+    borderRadius: Shape.extraLarge,
     overflow: 'hidden',
     paddingTop: AVATAR_SIZE / 2 + Spacing.two,
   },
@@ -372,7 +367,7 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.regular,
   },
   profileDivider: {
-    height: StyleSheet.hairlineWidth,
+    height: CONNECTED_GAP,
   },
   footer: {
     alignItems: 'center',

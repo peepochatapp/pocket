@@ -5,16 +5,16 @@ import Animated, {
   Easing,
   useAnimatedStyle,
   useSharedValue,
+  withSpring,
   withTiming,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
-import { Radius, Spacing } from '@/constants/theme'
+import { Motion, Shape, Spacing } from '@/constants/theme'
 import { isFloatingLayout } from '@/hooks/use-adaptive-layout'
 import { useTheme } from '@/hooks/use-theme'
 
-const OPEN = { duration: 240, easing: Easing.out(Easing.cubic) }
 const CLOSE = { duration: 180, easing: Easing.in(Easing.cubic) }
 const DIALOG_MAX_WIDTH = 640
 const DIALOG_MAX_HEIGHT = 760
@@ -73,7 +73,7 @@ function AdaptiveDialogContent({
 
   useEffect(() => {
     if (visible) {
-      progress.set(withTiming(1, OPEN))
+      progress.set(withSpring(1, Motion.spatial))
       return
     }
     Keyboard.dismiss()
@@ -95,17 +95,18 @@ function AdaptiveDialogContent({
     }
   })
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: floating ? progress.get() : 0,
+    opacity: floating ? Math.min(1, progress.get()) : 0,
   }))
   const panelStyle = useAnimatedStyle(() => {
     const shown = progress.get()
+    const clamped = Math.min(1, shown)
     if (floating) {
       return {
-        opacity: shown,
+        opacity: clamped,
         transform: [{ translateX: 0 }, { scale: 1 - (1 - shown) * FLOATING_SCALE }],
       }
     }
-    return { opacity: 1, transform: [{ translateX: (1 - shown) * width }, { scale: 1 }] }
+    return { opacity: 1, transform: [{ translateX: (1 - clamped) * width }, { scale: 1 }] }
   })
 
   const panelHeight = Math.min(
@@ -138,15 +139,7 @@ function AdaptiveDialogContent({
             style={[
               styles.panel,
               { backgroundColor: colors.chatBackground },
-              floating
-                ? [
-                    styles.floatingPanel,
-                    {
-                      height: panelHeight,
-                      borderColor: colors.cardBorder,
-                    },
-                  ]
-                : styles.fullPanel,
+              floating ? [styles.floatingPanel, { height: panelHeight }] : styles.fullPanel,
               panelStyle,
             ]}
           >
@@ -183,8 +176,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: DIALOG_MAX_WIDTH,
     maxHeight: '100%',
-    borderRadius: Radius.xl,
-    borderWidth: 1,
+    borderRadius: Shape.extraLarge,
     shadowColor: '#000',
     shadowOpacity: 0.35,
     shadowRadius: 24,

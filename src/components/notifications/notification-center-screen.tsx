@@ -20,7 +20,8 @@ import { SidePanel } from '@/components/ui/side-panel'
 import { SlidingIndicator } from '@/components/ui/sliding-indicator'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import { Fonts, PressedOpacity, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
@@ -39,9 +40,10 @@ import { showUndoSnackbar } from '@/lib/ui/snackbar'
 const BUTTON_IN = FadeIn.duration(160)
 const BUTTON_OUT = FadeOut.duration(120)
 const ROW_LAYOUT = LinearTransition.duration(200)
-const FLOATING_CLEARANCE = 80
-const FLOATING_BUTTON_HEIGHT = 48
+const FLOATING_CLEARANCE = 88
+const FLOATING_BUTTON_HEIGHT = 56
 const TAB_INSET = 3
+const TAB_HEIGHT = 36
 
 const dateFormatter = new Intl.DateTimeFormat(undefined, {
   month: 'short',
@@ -124,7 +126,7 @@ function HeaderTabs({
         index={TABS.findIndex((tab) => tab.value === value)}
         padding={TAB_INSET}
         gap={TAB_INSET}
-        radius={Radius.md - 1}
+        radius={TAB_HEIGHT / 2}
         color={colors.primary}
       />
       {TABS.map((tab) => {
@@ -189,9 +191,11 @@ function FloatingButton({
   const color = tone === 'destructive' ? '#FFFFFF' : colors.primaryForeground
   return (
     <Animated.View entering={BUTTON_IN} exiting={BUTTON_OUT} layout={ROW_LAYOUT}>
-      <Pressable
+      <MorphPressable
         accessibilityRole="button"
         onPress={onPress}
+        radius={Shape.large}
+        pressedRadius={Shape.small}
         style={({ pressed }) => [
           styles.floatingButton,
           { backgroundColor: background },
@@ -202,7 +206,7 @@ function FloatingButton({
         <Text style={[styles.floatingButtonText, { color }]} numberOfLines={1}>
           {label}
         </Text>
-      </Pressable>
+      </MorphPressable>
     </Animated.View>
   )
 }
@@ -481,7 +485,7 @@ export function NotificationCenterScreen({
                   pressed && { backgroundColor: colors.backgroundSelected },
                 ]}
               >
-                <Text style={[styles.textButtonLabel, { color: colors.primary }]}>
+                <Text style={[styles.textButtonLabel, { color: colors.chatLink }]}>
                   {allSelected ? 'Deselect all' : 'Select all'}
                 </Text>
               </Pressable>
@@ -719,7 +723,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: Spacing.three,
     marginRight: Spacing.two,
-    borderRadius: Radius.md,
+    borderRadius: 20,
   },
   textButtonLabel: {
     fontSize: 15,
@@ -736,17 +740,16 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     padding: TAB_INSET,
     gap: TAB_INSET,
-    borderRadius: Radius.md + 2,
+    borderRadius: TAB_HEIGHT / 2 + TAB_INSET + 1,
     borderWidth: 1,
   },
   tab: {
     flex: 1,
-    height: 36,
+    height: TAB_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.one + 2,
-    borderRadius: Radius.md - 1,
   },
   tabLabel: {
     fontSize: 14,
@@ -768,8 +771,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    paddingHorizontal: Spacing.four,
-    borderRadius: 24,
+    paddingHorizontal: Spacing.four - 4,
     shadowColor: '#000000',
     shadowOpacity: 0.25,
     shadowRadius: 10,

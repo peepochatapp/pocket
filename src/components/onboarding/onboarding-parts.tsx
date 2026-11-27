@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react'
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { ScrollView, StyleSheet, Text, View } from 'react-native'
 import Animated, {
   FadeIn,
   FadeInLeft,
@@ -10,8 +10,10 @@ import Animated, {
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
+import { Button } from '@/components/ui/button'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 
@@ -40,12 +42,14 @@ export function OnboardingHeader({
       entering={FadeIn.duration(200)}
       style={[styles.header, styles.constrained, { paddingTop: insets.top + Spacing.two }]}
     >
-      <Pressable
+      <MorphPressable
         onPress={onBack ?? undefined}
         disabled={!onBack}
         accessibilityRole="button"
         accessibilityLabel="Back"
         hitSlop={4}
+        radius={22}
+        pressedRadius={Shape.medium}
         style={({ pressed }) => [
           styles.back,
           {
@@ -56,7 +60,7 @@ export function OnboardingHeader({
         ]}
       >
         <Icon name="back" size={22} color={colors.text} />
-      </Pressable>
+      </MorphPressable>
       <View
         style={styles.progress}
         accessibilityRole="progressbar"
@@ -172,32 +176,7 @@ export function PrimaryButton({
   busy?: boolean
   disabled?: boolean
 }) {
-  const colors = useTheme()
-  const inactive = busy || disabled
-  return (
-    <Pressable
-      onPress={onPress}
-      disabled={inactive}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityState={{ disabled: inactive, busy }}
-      style={({ pressed }) => [
-        styles.primary,
-        {
-          backgroundColor: colors.shineBase,
-          borderColor: colors.shine,
-          experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-          opacity: disabled ? 0.45 : pressed || busy ? 0.8 : 1,
-        },
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator color={colors.primaryForeground} />
-      ) : (
-        <Text style={[styles.primaryLabel, { color: colors.primaryForeground }]}>{label}</Text>
-      )}
-    </Pressable>
-  )
+  return <Button label={label} onPress={onPress} busy={busy} disabled={disabled} size="large" />
 }
 
 export function SecondaryButton({
@@ -213,29 +192,15 @@ export function SecondaryButton({
   busy?: boolean
   disabled?: boolean
 }) {
-  const colors = useTheme()
   return (
-    <Pressable
+    <Button
+      label={label}
+      icon={icon}
       onPress={onPress}
-      disabled={busy || disabled}
-      accessibilityRole="button"
-      accessibilityState={{ disabled: busy || disabled, busy }}
-      android_ripple={{ color: colors.backgroundSelected }}
-      style={({ pressed }) => [
-        styles.secondary,
-        {
-          backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement,
-          opacity: disabled ? 0.5 : 1,
-        },
-      ]}
-    >
-      {busy ? (
-        <ActivityIndicator size="small" color={colors.text} />
-      ) : icon ? (
-        <Icon name={icon} size={20} color={colors.text} />
-      ) : null}
-      <Text style={[styles.secondaryLabel, { color: colors.text }]}>{label}</Text>
-    </Pressable>
+      busy={busy}
+      disabled={disabled}
+      variant="tonal"
+    />
   )
 }
 
@@ -262,7 +227,6 @@ const styles = StyleSheet.create({
   back: {
     width: 44,
     height: 44,
-    borderRadius: 22,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: 'transparent',
     alignItems: 'center',
@@ -337,33 +301,6 @@ const styles = StyleSheet.create({
     maxWidth: ONBOARDING_CONTENT_MAX_WIDTH - TRAY_PADDING * 2,
     alignSelf: 'center',
     gap: Spacing.three - 4,
-  },
-  primary: {
-    borderWidth: 1,
-    overflow: 'hidden',
-    borderRadius: Radius.lg,
-    minHeight: 52,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Spacing.four,
-  },
-  primaryLabel: {
-    fontSize: 16,
-    fontFamily: Fonts.bold,
-  },
-  secondary: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: Spacing.two,
-    minHeight: 48,
-    borderRadius: Radius.lg,
-    paddingHorizontal: Spacing.four,
-    overflow: 'hidden',
-  },
-  secondaryLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.semiBold,
   },
   note: {
     fontSize: 12,
