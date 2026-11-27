@@ -15,7 +15,7 @@ import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon } from '@/components/ui/icon'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useFollowedChannels, type FollowedChannelRow } from '@/hooks/twitch/use-followed-channels'
 import { useTheme } from '@/hooks/use-theme'
@@ -146,13 +146,8 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
     >
       <View style={styles.header}>
         <Text style={[styles.title, { color: colors.text }]}>Add a channel</Text>
-        <View
-          style={[
-            styles.search,
-            { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          ]}
-        >
-          <Icon name="search" size={18} color={colors.textSecondary} />
+        <View style={[styles.search, { backgroundColor: colors.backgroundElement }]}>
+          <Icon name="search" size={20} color={colors.textSecondary} />
           <TextInput
             ref={inputRef}
             value={query}
@@ -195,14 +190,16 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
               return (
                 <Pressable
                   onPress={() => void addByLogin(item.login)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${item.login}`}
                   android_ripple={{ color: colors.backgroundSelected }}
                   style={({ pressed }) => [
                     styles.row,
                     pressed && { backgroundColor: colors.backgroundElement },
                   ]}
                 >
-                  <View style={[styles.addIcon, { backgroundColor: colors.backgroundElement }]}>
-                    <Icon name="add" size={20} color={colors.text} />
+                  <View style={[styles.addIcon, { backgroundColor: colors.primaryContainer }]}>
+                    <Icon name="add" size={20} color={colors.onPrimaryContainer} />
                   </View>
                   <Text
                     style={[styles.rowName, styles.rowText, { color: colors.text }]}
@@ -214,45 +211,67 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
               )
             }
             const { channel } = item
+            const { live } = channel
             const isAdded = added.has(channel.login)
+            const activity = live
+              ? [live.gameName, live.title.trim()].filter(Boolean).join(' · ')
+              : ''
             return (
               <Pressable
                 onPress={() => open(channel.login, channel.displayName, channel.profileImageUrl)}
+                accessibilityRole="button"
+                accessibilityLabel={[
+                  channel.displayName,
+                  live ? `live, ${formatViewers(live.viewerCount)} viewers` : null,
+                  activity || null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+                accessibilityHint={isAdded ? 'Switches to this channel' : 'Adds this channel'}
                 android_ripple={{ color: colors.backgroundSelected }}
                 style={({ pressed }) => [
                   styles.row,
                   pressed && { backgroundColor: colors.backgroundElement },
                 ]}
               >
-                <ChannelAvatar
-                  login={channel.login}
-                  uri={channel.profileImageUrl}
-                  size={36}
-                  live={Boolean(channel.live)}
-                />
+                <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={36} />
                 <View style={styles.rowText}>
-                  <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
-                    {channel.displayName}
-                  </Text>
-                  {channel.live ? (
+                  <View style={styles.nameLine}>
+                    <Text
+                      style={[styles.rowName, styles.name, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {channel.displayName}
+                    </Text>
+                    {live ? (
+                      <View style={styles.viewers}>
+                        <View style={[styles.liveDot, { backgroundColor: colors.live }]} />
+                        <Text style={[styles.viewerCount, { color: colors.textSecondary }]}>
+                          {formatViewers(live.viewerCount)}
+                        </Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  {activity ? (
                     <Text
                       style={[styles.rowMeta, { color: colors.textSecondary }]}
                       numberOfLines={1}
                     >
-                      <Text style={{ color: colors.live }}>● </Text>
-                      {formatViewers(channel.live.viewerCount)}
-                      {channel.live.gameName ? ` · ${channel.live.gameName}` : ''}
+                      {live?.gameName ? <Text style={styles.game}>{live.gameName}</Text> : null}
+                      {live?.gameName && live.title.trim() ? ACTIVITY_SEPARATOR : ''}
+                      {live?.title.trim()}
                     </Text>
                   ) : null}
                 </View>
-                <Text
-                  style={[
-                    styles.rowAction,
-                    { color: isAdded ? colors.textSecondary : colors.chatLink },
-                  ]}
-                >
-                  {isAdded ? 'Open' : 'Add'}
-                </Text>
+                <View style={styles.trailing}>
+                  {isAdded ? (
+                    <Icon name="check" size={22} color={colors.textSecondary} />
+                  ) : (
+                    <View style={[styles.filledAdd, { backgroundColor: colors.primary }]}>
+                      <Icon name="add" size={18} color={colors.primaryForeground} />
+                    </View>
+                  )}
+                </View>
               </Pressable>
             )
           }}
@@ -273,6 +292,8 @@ export function AddChannelModal({ visible, onClose, onAdded }: Props) {
     </Sheet>
   )
 }
+
+const ACTIVITY_SEPARATOR = '  ·  '
 
 const SKELETON_WIDTHS = ['46%', '62%', '38%', '54%', '42%', '58%'] as const
 
@@ -305,10 +326,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    height: 44,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    paddingHorizontal: Spacing.three - 4,
+    height: 48,
+    borderRadius: 24,
+    paddingHorizontal: Spacing.three,
   },
   searchInput: {
     flex: 1,
@@ -348,6 +368,44 @@ const styles = StyleSheet.create({
   },
   rowText: {
     flex: 1,
+    gap: 1,
+  },
+  nameLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  name: {
+    flexShrink: 1,
+  },
+  viewers: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  liveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  viewerCount: {
+    fontSize: 13,
+    fontFamily: Fonts.medium,
+    fontVariant: ['tabular-nums'],
+  },
+  game: {
+    fontFamily: Fonts.medium,
+  },
+  trailing: {
+    width: 28,
+    alignItems: 'center',
+  },
+  filledAdd: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   skeletonAvatar: {
     width: 36,
@@ -365,10 +423,6 @@ const styles = StyleSheet.create({
   rowMeta: {
     fontSize: 12,
     fontFamily: Fonts.regular,
-  },
-  rowAction: {
-    fontSize: 14,
-    fontFamily: Fonts.semiBold,
   },
   hint: {
     fontSize: 13,
