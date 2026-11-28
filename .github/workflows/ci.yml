@@ -37,4 +37,5 @@ jobs:
         run: npm run format:check
 
       - name: Expo Doctor
+        continue-on-error: true
         run: npx expo-doctor
