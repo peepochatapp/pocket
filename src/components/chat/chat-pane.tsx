@@ -1,16 +1,28 @@
 import { FlashList, type FlashListRef } from '@shopify/flash-list'
 import * as Haptics from 'expo-haptics'
-import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  Activity,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
 import {
   StyleSheet,
   Text,
   View,
   type LayoutChangeEvent,
+  type ViewInstance,
+  type ViewProps,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native'
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
+  cancelAnimation,
   FadeIn,
   FadeOut,
   interpolate,
@@ -35,6 +47,7 @@ import { useChromeActions } from '@/components/chrome/chrome-actions'
 import {
   SWIPE_HINT_SIZE,
   SWIPE_REPLY_DISTANCE,
+  createSwipeRowStore,
   useMessageSwipe,
   type SwipeReplyHandler,
 } from '@/components/chrome/message-swipe'
@@ -42,9 +55,10 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import {
   ChatRowView,
+  RowRaiseContext,
   JUMP_HIGHLIGHT_MS,
   type ChatPressHandlers,
-  type RowSwipeStyles,
+  type RowSwipe,
 } from '@/components/chat/chat-message-row'
 import { EmotePicker } from '@/components/chat/emote-picker'
 import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/message-actions-menu'
@@ -103,9 +117,22 @@ function rowType(row: ChatRow) {
 
 type Selection = { id: string | null; active: boolean }
 
+function ChatCell({
+  index: _index,
+  style,
+  children,
+  ...props
+}: ViewProps & { index: number; ref?: Ref<ViewInstance> }) {
+  const [raised, setRaised] = useState(false)
+  return (
+    <View {...props} style={raised ? [style, styles.raisedCell] : style}>
+      <RowRaiseContext.Provider value={setRaised}>{children}</RowRaiseContext.Provider>
+    </View>
+  )
+}
+
 type ListSwipe = {
-  rowId: string | null
-  styles: RowSwipeStyles
+  row: RowSwipe
   onTouchRow: (row: ChatRow) => void
 }
 
@@ -333,7 +360,6 @@ function ChatMessages({
   const jumpRowId = jumpHighlight?.rowId ?? null
   const selectedId = selection.id
   const selectionActive = selection.active
-  const swipeRowId = swipe?.rowId ?? null
   const extraData = useMemo(
     () => ({ jumpRowId, selectedId, selectionActive, swipe }),
     [jumpRowId, selectedId, selectionActive, swipe],
@@ -349,15 +375,13 @@ function ChatMessages({
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
         onTouchRow={swipe?.onTouchRow}
-        swipeable={swipe !== null}
-        swipe={swipe && item.id === swipeRowId ? swipe.styles : undefined}
+        swipe={swipe?.row}
         jumpHighlighted={item.id === jumpRowId}
         selected={item.id === selectedId ? selectionActive : undefined}
       />
     ),
     [
       swipe,
-      swipeRowId,
       colors,
       onLongPress,
       onAutomodPress,
@@ -379,6 +403,7 @@ function ChatMessages({
         keyExtractor={rowKey}
         getItemType={rowType}
         renderItem={renderItem}
+        CellRendererComponent={ChatCell}
         extraData={extraData}
         onScroll={handleScroll}
         onScrollBeginDrag={clearJump}
@@ -571,7 +596,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const swipeReply = messageSwipe !== null && config.chat.swipeLeftAction === 'reply'
   const touchedRow = useRef<ChatMessageRow | null>(null)
   const swipingRow = useRef<ChatMessageRow | null>(null)
-  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
+  const [swipeRows] = useState(createSwipeRowStore)
   const swipeArmed = useSharedValue(0)
   useAnimatedReaction(
     () => -swipeOffset.get() >= SWIPE_REPLY_DISTANCE,
@@ -618,8 +643,12 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       const eligible = canSend && row.kind === 'chat' && !row.deleted
       touchedRow.current = eligible ? row : null
       swipeEligible.set(eligible)
+      if (!eligible || swipeRows.get() === row.id) return
+      cancelAnimation(swipeOffset)
+      swipeOffset.set(0)
+      swipeRows.set(row.id)
     },
-    [canSend, swipeEligible],
+    [canSend, swipeEligible, swipeOffset, swipeRows],
   )
   const clearTouchedRow = useCallback(() => {
     touchedRow.current = null
@@ -629,12 +658,14 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     () =>
       swipeReply
         ? {
-            rowId: swipeRowId,
-            styles: {
-              row: swipeRowStyle,
-              hint: swipeHintStyle,
-              icon: swipeIconStyle,
-              armedIcon: swipeArmedIconStyle,
+            row: {
+              styles: {
+                row: swipeRowStyle,
+                hint: swipeHintStyle,
+                icon: swipeIconStyle,
+                armedIcon: swipeArmedIconStyle,
+              },
+              rows: swipeRows,
             },
             onTouchRow: handleTouchRow,
           }
@@ -645,7 +676,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       swipeHintStyle,
       swipeIconStyle,
       swipeReply,
-      swipeRowId,
+      swipeRows,
       swipeRowStyle,
     ],
   )
@@ -682,11 +713,8 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     if (!messageSwipe || !swipeReply) return
     const handler: SwipeReplyHandler = {
       begin: () => {
-        const row = canSend ? touchedRow.current : null
-        swipingRow.current = row
-        if (!row) return false
-        setSwipeRowId(row.id)
-        return true
+        swipingRow.current = canSend ? touchedRow.current : null
+        return swipingRow.current !== null
       },
       end: (commit) => {
         const row = swipingRow.current
@@ -812,6 +840,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
 }
 
 const styles = StyleSheet.create({
+  raisedCell: {
+    zIndex: 1,
+  },
   root: {
     flex: 1,
   },

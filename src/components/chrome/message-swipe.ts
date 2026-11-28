@@ -27,6 +27,31 @@ export function createSwipeReplyTarget(): SwipeReplyTarget {
   }
 }
 
+export type SwipeRowStore = {
+  get: () => string | null
+  set: (id: string | null) => void
+  subscribe: (listener: () => void) => () => void
+}
+
+export function createSwipeRowStore(): SwipeRowStore {
+  let current: string | null = null
+  const listeners = new Set<() => void>()
+  return {
+    get: () => current,
+    set: (id) => {
+      if (id === current) return
+      current = id
+      for (const listener of listeners) listener()
+    },
+    subscribe: (listener) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    },
+  }
+}
+
 export type MessageSwipe = {
   offset: SharedValue<number>
   eligible: SharedValue<boolean>
