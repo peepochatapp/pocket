@@ -231,10 +231,11 @@ export function AppChrome({ children }: PropsWithChildren) {
   }, [])
 
   const beginReply = useCallback(() => {
+    if (swipeKind.get() !== SWIPE_REPLY) return
     if (!replyTarget.begin() || replyTracking.get()) return
     replyRebase.set(true)
     replyTracking.set(true)
-  }, [replyRebase, replyTarget, replyTracking])
+  }, [replyRebase, replyTarget, replyTracking, swipeKind])
   const endReply = replyTarget.end
   const messageSwipe = useMemo<MessageSwipe>(
     () => ({ offset: replyOffset, eligible: replyEligible, setHandler: replyTarget.setHandler }),

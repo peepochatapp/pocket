@@ -104,8 +104,9 @@ function rowType(row: ChatRow) {
 type Selection = { id: string | null; active: boolean }
 
 type ListSwipe = {
+  rowId: string | null
   styles: RowSwipeStyles
-  onTouchRow: (row: ChatRow) => boolean
+  onTouchRow: (row: ChatRow) => void
 }
 
 function ChatMessages({
@@ -332,20 +333,10 @@ function ChatMessages({
   const jumpRowId = jumpHighlight?.rowId ?? null
   const selectedId = selection.id
   const selectionActive = selection.active
-  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
-  const swipeTouch = swipe?.onTouchRow
-  const handleTouchRow = useMemo(
-    () =>
-      swipeTouch
-        ? (row: ChatRow) => {
-            if (swipeTouch(row)) setSwipeRowId(row.id)
-          }
-        : undefined,
-    [swipeTouch],
-  )
+  const swipeRowId = swipe?.rowId ?? null
   const extraData = useMemo(
-    () => ({ jumpRowId, selectedId, selectionActive, swipe, swipeRowId }),
-    [jumpRowId, selectedId, selectionActive, swipe, swipeRowId],
+    () => ({ jumpRowId, selectedId, selectionActive, swipe }),
+    [jumpRowId, selectedId, selectionActive, swipe],
   )
   const renderItem = useCallback(
     ({ item }: { item: ChatRow }) => (
@@ -357,7 +348,7 @@ function ChatMessages({
         onUserPress={onUserPress}
         onEmotePress={onEmotePress}
         onReplyPress={onReplyPress}
-        onTouchRow={handleTouchRow}
+        onTouchRow={swipe?.onTouchRow}
         swipeable={swipe !== null}
         swipe={swipe && item.id === swipeRowId ? swipe.styles : undefined}
         jumpHighlighted={item.id === jumpRowId}
@@ -367,7 +358,6 @@ function ChatMessages({
     [
       swipe,
       swipeRowId,
-      handleTouchRow,
       colors,
       onLongPress,
       onAutomodPress,
@@ -581,6 +571,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const swipeReply = messageSwipe !== null && config.chat.swipeLeftAction === 'reply'
   const touchedRow = useRef<ChatMessageRow | null>(null)
   const swipingRow = useRef<ChatMessageRow | null>(null)
+  const [swipeRowId, setSwipeRowId] = useState<string | null>(null)
   const swipeArmed = useSharedValue(0)
   useAnimatedReaction(
     () => -swipeOffset.get() >= SWIPE_REPLY_DISTANCE,
@@ -627,7 +618,6 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       const eligible = canSend && row.kind === 'chat' && !row.deleted
       touchedRow.current = eligible ? row : null
       swipeEligible.set(eligible)
-      return eligible
     },
     [canSend, swipeEligible],
   )
@@ -639,6 +629,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     () =>
       swipeReply
         ? {
+            rowId: swipeRowId,
             styles: {
               row: swipeRowStyle,
               hint: swipeHintStyle,
@@ -654,6 +645,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
       swipeHintStyle,
       swipeIconStyle,
       swipeReply,
+      swipeRowId,
       swipeRowStyle,
     ],
   )
@@ -690,8 +682,11 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     if (!messageSwipe || !swipeReply) return
     const handler: SwipeReplyHandler = {
       begin: () => {
-        swipingRow.current = canSend ? touchedRow.current : null
-        return swipingRow.current !== null
+        const row = canSend ? touchedRow.current : null
+        swipingRow.current = row
+        if (!row) return false
+        setSwipeRowId(row.id)
+        return true
       },
       end: (commit) => {
         const row = swipingRow.current

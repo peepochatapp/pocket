@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { CONNECTED_GAP, connectedCorners } from '@/components/ui/connected-shape'
 import { Icon, type IconName } from '@/components/ui/icon'
@@ -31,10 +31,15 @@ export function SheetMenu({
             onPress={item.onPress ?? (() => onSelect?.(item.key))}
             accessibilityRole="button"
             android_ripple={{ color: colors.backgroundSelected }}
-            style={[
+            style={({ pressed }) => [
               styles.item,
               connectedCorners(index, items.length),
-              { backgroundColor: colors.backgroundElement },
+              {
+                backgroundColor:
+                  pressed && Platform.OS !== 'android'
+                    ? colors.backgroundSelected
+                    : colors.backgroundElement,
+              },
             ]}
           >
             <Icon name={item.icon} size={20} color={color} />

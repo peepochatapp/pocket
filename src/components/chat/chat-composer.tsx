@@ -609,7 +609,7 @@ function SendButton({
         ]}
       >
         {busy ? (
-          <LoadingIndicator color={colors.primaryForeground} size={26} />
+          <LoadingIndicator color={colors.primaryForeground} size={26} accessible={false} />
         ) : (
           <Icon name="send" size={20} color={colors.primaryForeground} />
         )}

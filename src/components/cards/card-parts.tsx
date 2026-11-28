@@ -87,7 +87,7 @@ export function CardButton({
       ]}
     >
       {pending ? (
-        <LoadingIndicator color={tint} size={22} />
+        <LoadingIndicator color={tint} size={22} accessible={false} />
       ) : (
         <Icon name={icon} size={22} color={tint} />
       )}
