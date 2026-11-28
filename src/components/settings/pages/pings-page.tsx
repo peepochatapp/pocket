@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Pressable, StyleSheet, Switch, Text, TextInput, View } from 'react-native'
+import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import {
   SettingsGroup,
@@ -9,10 +9,13 @@ import {
   SettingsSwitchRow,
   settingsStyles,
 } from '@/components/settings/settings-primitives'
+import { Button } from '@/components/ui/button'
 import { Icon } from '@/components/ui/icon'
+import { Switch } from '@/components/ui/switch'
 import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 import { createPingRuleId, type PingRule } from '@/lib/peepochat/config'
 
 function isValidPattern(pattern: string) {
@@ -52,8 +55,6 @@ function PingRuleRow({
         <Switch
           value={rule.enabled}
           onValueChange={(enabled) => onChange({ enabled })}
-          trackColor={{ false: colors.backgroundSelected, true: colors.primary }}
-          thumbColor={rule.enabled ? colors.primaryForeground : colors.textSecondary}
           accessibilityLabel={`Ping on ${rule.pattern}`}
         />
         <TextInput
@@ -66,21 +67,24 @@ function PingRuleRow({
           style={[styles.pattern, { color: colors.text }, !rule.enabled && styles.muted]}
         />
         <Pressable
-          onPress={() => onChange({ notify: !rule.notify })}
+          onPress={() => {
+            toggleHaptic(!rule.notify)
+            onChange({ notify: !rule.notify })
+          }}
           hitSlop={6}
           accessibilityRole="switch"
           accessibilityState={{ checked: rule.notify }}
           accessibilityLabel={`Notify when ${rule.pattern} matches`}
           style={({ pressed }) => [
             settingsStyles.iconButton,
-            rule.notify && { backgroundColor: colors.backgroundSelected },
+            rule.notify && { backgroundColor: colors.primaryContainer },
             pressed && { opacity: PressedOpacity.icon },
           ]}
         >
           <Icon
             name={rule.notify ? 'bellBadge' : 'bell'}
             size={18}
-            color={rule.notify ? colors.text : colors.textSecondary}
+            color={rule.notify ? colors.onPrimaryContainer : colors.textSecondary}
           />
         </Pressable>
         <Pressable
@@ -172,28 +176,10 @@ export function PingsPage() {
               returnKeyType="done"
               style={[
                 settingsStyles.input,
-                {
-                  color: colors.text,
-                  borderColor: colors.inputBorder,
-                  backgroundColor: colors.chatBackground,
-                },
+                { color: colors.text, backgroundColor: colors.chatBackground },
               ]}
             />
-            <Pressable
-              onPress={addRule}
-              disabled={!newPattern.trim()}
-              accessibilityRole="button"
-              style={({ pressed }) => [
-                settingsStyles.smallButton,
-                { backgroundColor: colors.primary },
-                pressed && { opacity: PressedOpacity.filled },
-                !newPattern.trim() && styles.muted,
-              ]}
-            >
-              <Text style={[settingsStyles.smallButtonText, { color: colors.primaryForeground }]}>
-                Add
-              </Text>
-            </Pressable>
+            <Button label="Add" size="small" onPress={addRule} disabled={!newPattern.trim()} />
           </View>
           {highlights.pings.length === 0 ? (
             <SettingsNote>No custom pings yet.</SettingsNote>

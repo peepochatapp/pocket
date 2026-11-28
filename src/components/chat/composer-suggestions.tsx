@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useRef } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 
 import { emoteSource, useChatDisplay } from '@/components/chat/chat-display'
-import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Radius, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import {
   usageLine,
   type ChatCommand,
@@ -231,9 +231,12 @@ const SuggestionChip = memo(function SuggestionChip({
       style={({ pressed }) => [
         styles.chip,
         {
-          backgroundColor:
-            highlighted || pressed ? colors.backgroundSelected : colors.backgroundElement,
-          borderColor: highlighted ? colors.chatLink : colors.chromeButtonBorder,
+          backgroundColor: highlighted
+            ? colors.primaryContainer
+            : pressed
+              ? colors.backgroundSelected
+              : colors.backgroundElement,
+          borderColor: highlighted ? colors.primaryContainer : colors.chromeButtonBorder,
         },
       ]}
     >
@@ -345,7 +348,7 @@ const styles = StyleSheet.create({
     height: 36,
     maxWidth: 240,
     paddingHorizontal: Spacing.two + 2,
-    borderRadius: 18,
+    borderRadius: Shape.small,
     borderWidth: 1,
     boxShadow: '0 2px 8px rgba(0,0,0,0.3)',
   },

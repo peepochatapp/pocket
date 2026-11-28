@@ -1,17 +1,11 @@
 import type { ReactNode } from 'react'
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native'
+import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon, type IconName } from '@/components/ui/icon'
+import { MorphPressable } from '@/components/ui/morph-pressable'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Radius, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export function InfoTile({
@@ -76,12 +70,13 @@ export function CardButton({
   const colors = useTheme()
   const tint = destructive ? colors.destructive : colors.text
   return (
-    <Pressable
+    <MorphPressable
       onPress={onPress}
       disabled={disabled || pending}
       accessibilityRole="button"
       accessibilityState={{ disabled: disabled || pending, busy: pending }}
-      android_ripple={{ color: colors.backgroundSelected }}
+      radius={Shape.large}
+      pressedRadius={Shape.small}
       style={({ pressed }) => [
         styles.button,
         {
@@ -92,7 +87,7 @@ export function CardButton({
       ]}
     >
       {pending ? (
-        <ActivityIndicator size="small" color={tint} />
+        <LoadingIndicator color={tint} size={22} accessible={false} />
       ) : (
         <Icon name={icon} size={22} color={tint} />
       )}
@@ -100,7 +95,7 @@ export function CardButton({
         {label}
       </Text>
       {trailing ? <Icon name={trailing} size={22} color={colors.textSecondary} /> : null}
-    </Pressable>
+    </MorphPressable>
   )
 }
 
@@ -115,11 +110,13 @@ export function CircleButton({
 }) {
   const colors = useTheme()
   return (
-    <Pressable
+    <MorphPressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
       hitSlop={4}
+      radius={24}
+      pressedRadius={Shape.medium}
       style={({ pressed }) => [
         styles.circle,
         {
@@ -129,7 +126,7 @@ export function CircleButton({
       ]}
     >
       <Icon name={icon} size={22} color={colors.text} />
-    </Pressable>
+    </MorphPressable>
   )
 }
 
@@ -188,7 +185,7 @@ export const CARD_PADDING = Spacing.four - 4
 
 const styles = StyleSheet.create({
   tile: {
-    borderRadius: Radius.lg,
+    borderRadius: Shape.large,
     paddingHorizontal: Spacing.three - 2,
     paddingVertical: Spacing.three - 4,
     gap: 4,
@@ -217,7 +214,6 @@ const styles = StyleSheet.create({
     gap: Spacing.three - 4,
     minHeight: 56,
     paddingHorizontal: Spacing.three,
-    borderRadius: Radius.lg,
     overflow: 'hidden',
   },
   buttonLabel: {
@@ -228,7 +224,6 @@ const styles = StyleSheet.create({
   circle: {
     width: 48,
     height: 48,
-    borderRadius: 24,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',

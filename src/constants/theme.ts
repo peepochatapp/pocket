@@ -11,6 +11,13 @@ export const Colors = {
     divider: '#EDE1ED',
     primary: '#8200DB',
     primaryForeground: '#FAF5FF',
+    primaryContainer: '#F0DBFF',
+    onPrimaryContainer: '#3B0764',
+    secondaryContainer: '#EEDDEF',
+    onSecondaryContainer: '#2A1A2D',
+    inverseSurface: '#352D36',
+    inverseOnSurface: '#F9EEF9',
+    inversePrimary: '#DDB8FF',
     sidebar: '#FCF4FC',
     sidebarText: '#0C090C',
     chromeButton: '#F7E7F7',
@@ -50,6 +57,13 @@ export const Colors = {
     divider: '#2A252C',
     primary: '#6E11B0',
     primaryForeground: '#FAF5FF',
+    primaryContainer: '#56207F',
+    onPrimaryContainer: '#F2DEFF',
+    secondaryContainer: '#3F3342',
+    onSecondaryContainer: '#EFDEF1',
+    inverseSurface: '#EDE1ED',
+    inverseOnSurface: '#2A232B',
+    inversePrimary: '#8200DB',
     sidebar: '#1D161E',
     sidebarText: '#FAFAFA',
     chromeButton: '#272028',
@@ -102,6 +116,32 @@ export const Radius = {
   lg: 14,
   xl: 22,
 } as const
+
+export const Shape = {
+  extraSmall: 4,
+  small: 8,
+  medium: 12,
+  large: 16,
+  largeIncreased: 20,
+  extraLarge: 28,
+  extraLargeIncreased: 32,
+  full: 999,
+} as const
+
+function spring(dampingRatio: number, stiffness: number) {
+  return { stiffness, damping: dampingRatio * 2 * Math.sqrt(stiffness), mass: 1 }
+}
+
+export const Motion = {
+  fastSpatial: spring(0.6, 800),
+  spatial: spring(0.8, 380),
+  slowSpatial: spring(0.8, 200),
+  fastEffects: spring(1, 3800),
+  effects: spring(1, 1600),
+  slowEffects: spring(1, 800),
+} as const
+
+export const ShineBorderWidth = 2
 
 export const PressedOpacity = {
   filled: 0.85,

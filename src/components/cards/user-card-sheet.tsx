@@ -3,24 +3,13 @@ import * as Haptics from 'expo-haptics'
 import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
-import {
-  Alert,
-  Linking,
-  ScrollView,
-  StyleSheet,
-  Text,
-  useWindowDimensions,
-  View,
-  type LayoutChangeEvent,
-  type ViewInstance,
-} from 'react-native'
+import { Alert, Linking, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
 import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import {
   CARD_PADDING,
@@ -32,10 +21,8 @@ import {
 import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
 import { type IconName } from '@/components/ui/icon'
 import {
-  POPOVER_MENU_WIDTH,
-  PopoverMenu,
-  PopoverMenuDivider,
-  PopoverMenuRow,
+  AnchoredPopoverMenu,
+  type AnchoredMenuItem,
   type MenuAnchor,
 } from '@/components/ui/popover-menu'
 import { SheetMenu } from '@/components/ui/sheet-menu'
@@ -279,7 +266,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     icon: IconName,
     action: () => void,
     destructive = false,
-  ): MenuItem => ({
+  ): AnchoredMenuItem => ({
     key,
     label,
     icon,
@@ -290,7 +277,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
     },
   })
 
-  const menuGroups: MenuItem[][] = [
+  const menuGroups: AnchoredMenuItem[][] = [
     onMention
       ? [
           item('mention', `Mention @${displayName}`, 'mention', () => {
@@ -477,7 +464,7 @@ export function UserCardSheet({ target, channelLogin, onClose, onMention }: Prop
 
       {/* Rendered inside the sheet so it stacks on top of it (iOS can't show sibling modals). */}
       {menuAnchor ? (
-        <UserCardMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} />
+        <AnchoredPopoverMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} />
       ) : null}
     </Sheet>
   )
@@ -678,70 +665,6 @@ function InfoPair({ first, second }: { first: ReactNode; second: ReactNode }) {
         {second}
       </Animated.View>
     </View>
-  )
-}
-
-type MenuItem = {
-  key: string
-  label: string
-  icon: IconName
-  destructive: boolean
-  onPress: () => void
-}
-
-const MENU_GAP = 6
-const MENU_EDGE = Spacing.two
-
-function UserCardMenu({
-  anchor,
-  groups,
-  onClose,
-}: {
-  anchor: MenuAnchor
-  groups: MenuItem[][]
-  onClose: () => void
-}) {
-  const insets = useSafeAreaInsets()
-  const window = useWindowDimensions()
-  const [menuHeight, setMenuHeight] = useState(0)
-
-  const below = anchor.y + anchor.height + MENU_GAP
-  const above = anchor.y - MENU_GAP - menuHeight
-  const fitsBelow = below + menuHeight <= window.height - insets.bottom - MENU_EDGE
-  const top = fitsBelow ? below : Math.max(insets.top + MENU_EDGE, above)
-  const left = Math.max(
-    MENU_EDGE,
-    Math.min(
-      window.width - MENU_EDGE - POPOVER_MENU_WIDTH,
-      anchor.x + anchor.width - POPOVER_MENU_WIDTH,
-    ),
-  )
-
-  const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
-  const visibleGroups = groups.filter((group) => group.length > 0)
-
-  return (
-    <PopoverMenu
-      position={{ top, left }}
-      measured={menuHeight > 0}
-      onLayout={handleLayout}
-      onClose={onClose}
-    >
-      {visibleGroups.map((group, index) => (
-        <View key={group[0]!.key}>
-          {index > 0 ? <PopoverMenuDivider /> : null}
-          {group.map((entry) => (
-            <PopoverMenuRow
-              key={entry.key}
-              icon={entry.icon}
-              label={entry.label}
-              destructive={entry.destructive}
-              onPress={entry.onPress}
-            />
-          ))}
-        </View>
-      ))}
-    </PopoverMenu>
   )
 }
 

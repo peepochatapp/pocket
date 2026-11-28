@@ -1,13 +1,5 @@
 import { useMemo, useState } from 'react'
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native'
+import { FlatList, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { formatViewers } from '@/components/chrome/top-bar'
@@ -17,10 +9,12 @@ import {
   TrayNote,
   type StepDirection,
 } from '@/components/onboarding/onboarding-parts'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, Radius, Spacing } from '@/constants/theme'
 import { useFollowedChannels, type FollowedChannelRow } from '@/hooks/twitch/use-followed-channels'
 import { useTheme } from '@/hooks/use-theme'
+import { toggleHaptic } from '@/lib/ui/haptics'
 import type { TwitchAccount, TwitchChannel } from '@/lib/peepochat/config'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
@@ -231,7 +225,7 @@ export function ChannelsStep({
             accessibilityLabel="Search channels"
           />
           {looking || (followed.loading && followed.rows.length === 0) ? (
-            <ActivityIndicator size="small" color={colors.textSecondary} />
+            <LoadingIndicator color={colors.chatLink} size={24} />
           ) : null}
         </View>
         {error ? (
@@ -272,7 +266,10 @@ export function ChannelsStep({
           const checked = selected.has(channel.login)
           return (
             <Pressable
-              onPress={() => toggle(toChannel(channel))}
+              onPress={() => {
+                toggleHaptic(!checked)
+                toggle(toChannel(channel))
+              }}
               accessibilityRole="checkbox"
               accessibilityState={{ checked }}
               accessibilityLabel={channel.displayName}

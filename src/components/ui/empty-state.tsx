@@ -1,7 +1,9 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
+import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native'
 
+import { Button } from '@/components/ui/button'
+import { ExpressiveShape } from '@/components/ui/expressive-shape'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Fonts, PressedOpacity, Radius, Spacing } from '@/constants/theme'
+import { Fonts, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export function EmptyState({
@@ -20,34 +22,20 @@ export function EmptyState({
   const colors = useTheme()
   return (
     <View style={[styles.root, style]} pointerEvents={action ? 'box-none' : 'none'}>
-      <View
-        style={[
-          styles.icon,
-          { backgroundColor: colors.backgroundElement, borderColor: colors.border },
-        ]}
-      >
-        <Icon name={icon} size={20} color={colors.textSecondary} />
-      </View>
+      <ExpressiveShape shape="cookie9" size={72} color={colors.primaryContainer}>
+        <Icon name={icon} size={28} color={colors.onPrimaryContainer} />
+      </ExpressiveShape>
       <View style={styles.text}>
         {title ? <Text style={[styles.title, { color: colors.text }]}>{title}</Text> : null}
         <Text style={[styles.message, { color: colors.textSecondary }]}>{message}</Text>
       </View>
       {action ? (
-        <Pressable
+        <Button
+          label={action.label}
+          icon={action.icon}
           onPress={action.onPress}
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.action,
-            { backgroundColor: colors.primary, opacity: pressed ? PressedOpacity.filled : 1 },
-          ]}
-        >
-          {action.icon ? (
-            <Icon name={action.icon} size={18} color={colors.primaryForeground} />
-          ) : null}
-          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>
-            {action.label}
-          </Text>
-        </Pressable>
+          style={styles.action}
+        />
       ) : null}
     </View>
   )
@@ -58,26 +46,18 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.three - 4,
+    gap: Spacing.three,
     padding: Spacing.four,
-  },
-  icon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    borderWidth: StyleSheet.hairlineWidth,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   text: {
     alignItems: 'center',
-    gap: 2,
+    gap: Spacing.one,
     maxWidth: 280,
   },
   title: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontFamily: Fonts.medium,
+    fontSize: 18,
+    lineHeight: 24,
+    fontFamily: Fonts.semiBold,
     textAlign: 'center',
   },
   message: {
@@ -87,16 +67,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   action: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.two,
-    height: 44,
     marginTop: Spacing.one,
-    paddingHorizontal: Spacing.three + 2,
-    borderRadius: Radius.md,
-  },
-  actionLabel: {
-    fontSize: 15,
-    fontFamily: Fonts.semiBold,
   },
 })

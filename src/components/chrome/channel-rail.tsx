@@ -1,7 +1,6 @@
 import * as Haptics from 'expo-haptics'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import {
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -40,7 +39,8 @@ import {
   SIDEBAR_RAIL_WIDTH,
 } from '@/components/chrome/constants'
 import { Icon } from '@/components/ui/icon'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import { Fonts, PressedOpacity, Radius, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
@@ -483,20 +483,22 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
         </View>
       </ScrollView>
 
-      <Pressable
+      <MorphPressable
         accessibilityRole="button"
         accessibilityLabel="Add channel"
         onPress={onAddChannel}
+        radius={Shape.large}
+        pressedRadius={Shape.small}
         style={({ pressed }) => [
           styles.addButton,
           {
-            backgroundColor: pressed ? colors.backgroundSelected : colors.chromeButton,
-            borderColor: colors.chromeButtonBorder,
+            backgroundColor: colors.primaryContainer,
+            opacity: pressed ? PressedOpacity.filled : 1,
           },
         ]}
       >
-        <Icon name="add" size={24} color={colors.text} />
-      </Pressable>
+        <Icon name="add" size={24} color={colors.onPrimaryContainer} />
+      </MorphPressable>
     </Animated.View>
   )
 }
@@ -576,8 +578,6 @@ const styles = StyleSheet.create({
   addButton: {
     width: CHANNEL_ICON_SIZE,
     height: CHANNEL_ICON_SIZE,
-    borderRadius: CHANNEL_ICON_SIZE / 2,
-    borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
     marginTop: Spacing.two,

@@ -1,23 +1,35 @@
+import { Image } from 'expo-image'
 import * as WebBrowser from 'expo-web-browser'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Linking, ScrollView, StyleSheet, Text, View, type ViewInstance } from 'react-native'
+import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated'
 
-import { InfoTile } from '@/components/cards/card-parts'
+import { CARD_PADDING, CardButton, CircleButton } from '@/components/cards/card-parts'
 import { ChannelAvatar } from '@/components/chrome/channel-avatar'
 import { ChattersSheet } from '@/components/chrome/chatters-sheet'
 import { formatViewers } from '@/components/chrome/top-bar'
 import { Icon, type IconName } from '@/components/ui/icon'
-import { Sheet, SheetScrollable } from '@/components/ui/sheet'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { MorphPressable } from '@/components/ui/morph-pressable'
+import {
+  AnchoredPopoverMenu,
+  type AnchoredMenuItem,
+  type MenuAnchor,
+} from '@/components/ui/popover-menu'
+import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
+import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useLiveChecked, useLiveStream } from '@/hooks/chat/use-chat'
+import { useSheetWidth } from '@/hooks/use-adaptive-layout'
 import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
+import { chatlogsChannelUrl, twitchChannelUrl, twitchReportUrl } from '@/lib/chat/moderation'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
 
-const CHATLOGS_URL = 'https://logs.rcw.lol'
+const AVATAR_SIZE = 56
+const TILE_GAP = Spacing.three - 6
+const THUMBNAIL_REFRESH_MS = 5 * 60 * 1000
 
 export function formatUptime(startedAt: string, now: number) {
   const started = Date.parse(startedAt)
@@ -37,6 +49,15 @@ function useNow() {
   return now
 }
 
+function formatViewerCount(count: number) {
+  return `${formatViewers(count)} ${count === 1 ? 'viewer' : 'viewers'}`
+}
+
+function thumbnailUrl(login: string, now: number) {
+  const refresh = Math.floor(now / THUMBNAIL_REFRESH_MS)
+  return `https://static-cdn.jtvnw.net/previews-ttv/live_user_${encodeURIComponent(login.toLowerCase())}-640x360.jpg?t=${refresh}`
+}
+
 type Props = {
   channel: TwitchChannel | null
   onClose: () => void
@@ -44,17 +65,22 @@ type Props = {
 }
 
 export function ChannelSheet({ channel, onClose, onSearch }: Props) {
-  const colors = useTheme()
-  const { config } = usePeepochat()
+  const { account, config } = usePeepochat()
   const removeChannel = useRemoveChannel()
+  const sheetWidth = useSheetWidth()
   const [shown, setShown] = useState(channel)
+  const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const liveStream = useLiveStream(shown?.login)
+  const liveChecked = useLiveChecked(shown?.login)
   const live = config.highlights.liveIndicatorsEnabled ? liveStream : null
   const [chattersLogin, setChattersLogin] = useState<string | null>(null)
   // Some follow-ups open another modal, which iOS can't present while this one animates out.
   const afterDismiss = useRef<(() => void) | null>(null)
 
-  if (channel && channel !== shown) setShown(channel)
+  if (channel && channel !== shown) {
+    setShown(channel)
+    setMenuAnchor(null)
+  }
 
   const handleDismissed = useCallback(() => {
     const next = afterDismiss.current
@@ -65,6 +91,8 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   if (!shown) return null
   const { login } = shown
   const name = shown.displayName || login
+  const isOwnChannel = account?.login.toLowerCase() === login.toLowerCase()
+  const thumbnailHeight = Math.round(((sheetWidth - CARD_PADDING * 2) * 9) / 16)
 
   const closeThen = (action: () => void) => {
     afterDismiss.current = action
@@ -80,16 +108,10 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
     void chatStore.reloadEmotes(login)
   }
 
-  const openTwitch = () => {
+  const openUrl = (url: string, inApp = false) => {
     onClose()
-    void Linking.openURL(`https://www.twitch.tv/${login}`).catch(() => {})
-  }
-
-  const openChatlogs = () => {
-    onClose()
-    void WebBrowser.openBrowserAsync(`${CHATLOGS_URL}/?channel=${encodeURIComponent(login)}`).catch(
-      () => {},
-    )
+    if (inApp) void WebBrowser.openBrowserAsync(url).catch(() => {})
+    else void Linking.openURL(url).catch(() => {})
   }
 
   const confirmRemove = () =>
@@ -100,6 +122,34 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
       ])
     })
 
+  const closeMenu = () => setMenuAnchor(null)
+  const item = (
+    key: string,
+    label: string,
+    icon: IconName,
+    action: () => void,
+    destructive = false,
+  ): AnchoredMenuItem => ({
+    key,
+    label,
+    icon,
+    destructive,
+    onPress: () => {
+      closeMenu()
+      action()
+    },
+  })
+
+  const menuGroups: AnchoredMenuItem[][] = [
+    [
+      item('twitch', 'Open channel on Twitch', 'open', () => openUrl(twitchChannelUrl(login))),
+      item('logs', 'View chatlogs', 'logs', () => openUrl(chatlogsChannelUrl(login), true)),
+    ],
+    isOwnChannel
+      ? []
+      : [item('report', 'Report channel', 'report', () => openUrl(twitchReportUrl(login)), true)],
+  ]
+
   return (
     <>
       <Sheet
@@ -107,6 +157,8 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
         onClose={onClose}
         onDismissed={handleDismissed}
         maxHeight="90%"
+        expandable={live !== null}
+        expandBy={thumbnailHeight}
         footer={
           <View style={styles.actions}>
             <View style={styles.tiles}>
@@ -119,47 +171,35 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
                 onPress={reloadEmotes}
               />
             </View>
-            <Row icon="open" label="Open channel in Twitch" onPress={openTwitch} />
-            <Row icon="open" label="Open chatlogs for this channel" onPress={openChatlogs} />
-            <View style={styles.dangerGap} />
-            <Row icon="delete" label="Remove channel" destructive onPress={confirmRemove} />
+            <CardButton label="Remove channel" icon="delete" destructive onPress={confirmRemove} />
           </View>
         }
       >
         <SheetScrollable>
-          <ScrollView style={styles.scroll} bounces={false}>
-            <View style={[styles.header, !live && styles.headerAlone]}>
-              <View>
-                <ChannelAvatar
-                  login={login}
-                  uri={shown.profileImageUrl}
-                  size={60}
-                  live={live !== null}
-                  reserveRing
-                />
-                {live ? (
-                  <View
-                    style={[
-                      styles.liveBadge,
-                      { backgroundColor: colors.live, borderColor: colors.background },
-                    ]}
-                  >
-                    <Text style={styles.liveBadgeText}>LIVE</Text>
-                  </View>
-                ) : null}
-              </View>
-              <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
-                {name}
-              </Text>
-            </View>
-
+          <ScrollView style={styles.scroll} contentContainerStyle={styles.main} bounces={false}>
+            <ChannelHeader
+              login={login}
+              name={name}
+              avatarUrl={shown.profileImageUrl}
+              live={live}
+              showOffline={config.highlights.liveIndicatorsEnabled && liveChecked}
+              onMore={setMenuAnchor}
+            />
             {live ? (
-              <View style={styles.body}>
-                <StreamInfo stream={live} />
-              </View>
+              <StreamPreview
+                login={login}
+                stream={live}
+                thumbnailHeight={thumbnailHeight}
+                onPress={() => openUrl(twitchChannelUrl(login))}
+              />
             ) : null}
           </ScrollView>
         </SheetScrollable>
+
+        {/* Rendered inside the sheet so it stacks on top of it (iOS can't show sibling modals). */}
+        {menuAnchor ? (
+          <AnchoredPopoverMenu anchor={menuAnchor} groups={menuGroups} onClose={closeMenu} />
+        ) : null}
       </Sheet>
 
       <ChattersSheet login={chattersLogin} onClose={() => setChattersLogin(null)} />
@@ -167,20 +207,164 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   )
 }
 
-function StreamInfo({ stream }: { stream: TwitchLiveStream }) {
-  const now = useNow()
-  const viewers = `${formatViewers(stream.viewerCount)} ${stream.viewerCount === 1 ? 'viewer' : 'viewers'}`
+function ChannelHeader({
+  login,
+  name,
+  avatarUrl,
+  live,
+  showOffline,
+  onMore,
+}: {
+  login: string
+  name: string
+  avatarUrl: string | undefined
+  live: TwitchLiveStream | null
+  showOffline: boolean
+  onMore: (anchor: MenuAnchor) => void
+}) {
+  const colors = useTheme()
+  const moreRef = useRef<ViewInstance>(null)
   return (
-    <View style={styles.info}>
-      <InfoTile
-        label={stream.gameName || 'Stream title'}
-        value={stream.title.trim() || 'Untitled stream'}
+    <View style={styles.header}>
+      <ChannelAvatar
+        login={login}
+        uri={avatarUrl}
+        size={AVATAR_SIZE}
+        live={live !== null}
+        reserveRing
       />
-      <View style={styles.tiles}>
-        <InfoTile label="Viewers" value={viewers} style={styles.half} />
-        <InfoTile label="Uptime" value={formatUptime(stream.startedAt, now)} style={styles.half} />
+      <View style={styles.identity}>
+        <View
+          style={styles.titleRow}
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel={live ? `${name}, live` : name}
+        >
+          <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+            {name}
+          </Text>
+          {live ? (
+            <View style={[styles.livePill, { backgroundColor: colors.live }]}>
+              <Text style={styles.livePillText}>LIVE</Text>
+            </View>
+          ) : null}
+        </View>
+        {live ? (
+          <LiveStats stream={live} />
+        ) : showOffline ? (
+          <Text style={[styles.stats, { color: colors.textSecondary }]} numberOfLines={1}>
+            Offline
+          </Text>
+        ) : null}
+      </View>
+      <View ref={moreRef} collapsable={false}>
+        <CircleButton
+          icon="more"
+          label="More options"
+          onPress={() =>
+            moreRef.current?.measureInWindow((x, y, width, height) =>
+              onMore({ x, y, width, height }),
+            )
+          }
+        />
       </View>
     </View>
+  )
+}
+
+function LiveStats({ stream }: { stream: TwitchLiveStream }) {
+  const colors = useTheme()
+  const now = useNow()
+  return (
+    <Text style={[styles.stats, { color: colors.textSecondary }]} numberOfLines={1}>
+      {formatViewerCount(stream.viewerCount)} · {formatUptime(stream.startedAt, now)}
+    </Text>
+  )
+}
+
+/**
+ * The thumbnail is always laid out at full size and only its window grows
+ * with the sheet, so expanding never resizes the image itself.
+ */
+function StreamPreview({
+  login,
+  stream,
+  thumbnailHeight,
+  onPress,
+}: {
+  login: string
+  stream: TwitchLiveStream
+  thumbnailHeight: number
+  onPress: () => void
+}) {
+  const colors = useTheme()
+  const now = useNow()
+  const progress = useSheetExpansion()
+
+  const windowStyle = useAnimatedStyle(() => ({
+    height: progress.get() * thumbnailHeight,
+  }))
+
+  const imageStyle = useAnimatedStyle(() => {
+    const p = progress.get()
+    return {
+      opacity: interpolate(p, [0, 0.6], [0, 1], Extrapolation.CLAMP),
+      transform: [
+        { translateY: -((1 - p) * thumbnailHeight) / 2 },
+        { scale: interpolate(p, [0, 1], [1.08, 1], Extrapolation.CLAMP) },
+      ],
+    }
+  })
+
+  const title = stream.title.trim() || 'Untitled stream'
+
+  return (
+    <MorphPressable
+      onPress={onPress}
+      accessibilityRole="link"
+      accessibilityLabel={
+        stream.gameName ? `Watch stream: ${title}, ${stream.gameName}` : `Watch stream: ${title}`
+      }
+      accessibilityHint="Opens the stream on Twitch"
+      radius={Shape.large}
+      pressedRadius={Shape.medium}
+      style={({ pressed }) => [
+        styles.preview,
+        { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
+      ]}
+    >
+      <Animated.View
+        style={[styles.thumbnailWindow, windowStyle]}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Animated.View
+          style={[
+            styles.thumbnail,
+            { height: thumbnailHeight, backgroundColor: colors.backgroundSelected },
+            imageStyle,
+          ]}
+        >
+          <Image
+            source={thumbnailUrl(login, now)}
+            style={StyleSheet.absoluteFill}
+            contentFit="cover"
+            cachePolicy="memory"
+            transition={200}
+          />
+        </Animated.View>
+      </Animated.View>
+      <View style={styles.previewText}>
+        <Text style={[styles.previewTitle, { color: colors.text }]} numberOfLines={2}>
+          {title}
+        </Text>
+        {stream.gameName ? (
+          <Text style={[styles.previewSummary, { color: colors.textSecondary }]} numberOfLines={1}>
+            {stream.gameName}
+          </Text>
+        ) : null}
+      </View>
+    </MorphPressable>
   )
 }
 
@@ -197,11 +381,12 @@ function Tile({
 }) {
   const colors = useTheme()
   return (
-    <Pressable
+    <MorphPressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
-      android_ripple={{ color: colors.backgroundSelected }}
+      radius={Shape.large}
+      pressedRadius={Shape.small}
       style={({ pressed }) => [
         styles.tile,
         { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
@@ -211,97 +396,95 @@ function Tile({
       <Text style={[styles.tileLabel, { color: colors.text }]} numberOfLines={1}>
         {label}
       </Text>
-    </Pressable>
-  )
-}
-
-function Row({
-  icon,
-  label,
-  destructive = false,
-  onPress,
-}: {
-  icon: IconName
-  label: string
-  destructive?: boolean
-  onPress: () => void
-}) {
-  const colors = useTheme()
-  const color = destructive ? colors.destructive : colors.text
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      android_ripple={{ color: colors.backgroundSelected }}
-      style={({ pressed }) => [
-        styles.row,
-        { backgroundColor: pressed ? colors.backgroundSelected : colors.backgroundElement },
-      ]}
-    >
-      <Icon name={icon} size={22} color={color} />
-      <Text style={[styles.rowLabel, { color }]} numberOfLines={1}>
-        {label}
-      </Text>
-    </Pressable>
+    </MorphPressable>
   )
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flexShrink: 1,
+    flexGrow: 1,
+  },
+  main: {
+    flexGrow: 1,
+    paddingHorizontal: CARD_PADDING,
+    gap: Spacing.three - 4,
+  },
   header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.three - 4,
+  },
+  identity: {
+    flex: 1,
+    gap: 1,
+  },
+  titleRow: {
+    flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.two,
-    paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two,
-    paddingBottom: Spacing.three,
-  },
-  headerAlone: {
-    paddingBottom: 0,
   },
   name: {
-    fontSize: 16,
+    flexShrink: 1,
+    fontSize: 20,
+    lineHeight: 26,
     fontFamily: Fonts.bold,
   },
-  liveBadge: {
-    position: 'absolute',
-    bottom: -6,
-    alignSelf: 'center',
+  stats: {
+    fontSize: 14,
+    lineHeight: 19,
+    fontFamily: Fonts.medium,
+  },
+  livePill: {
     paddingHorizontal: 5,
     paddingVertical: 1,
-    borderRadius: 5,
-    borderWidth: 2,
+    borderRadius: 4,
   },
-  liveBadgeText: {
+  livePillText: {
     color: '#FFFFFF',
     fontSize: 10,
     lineHeight: 13,
     letterSpacing: 0.4,
     fontFamily: Fonts.bold,
   },
-  info: {
-    gap: Spacing.three - 6,
+  preview: {
+    borderRadius: Shape.large,
+    overflow: 'hidden',
   },
-  half: {
-    flex: 1,
+  thumbnailWindow: {
+    overflow: 'hidden',
   },
-  scroll: {
-    flexShrink: 1,
+  thumbnail: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
   },
-  body: {
-    paddingHorizontal: Spacing.three,
+  previewText: {
+    paddingHorizontal: Spacing.three - 2,
+    paddingVertical: Spacing.three - 4,
+    gap: 2,
+  },
+  previewTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontFamily: Fonts.medium,
+  },
+  previewSummary: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontFamily: Fonts.regular,
   },
   actions: {
-    gap: Spacing.three - 6,
-    marginHorizontal: Spacing.three - (Spacing.four - 4),
+    gap: TILE_GAP,
   },
   tiles: {
     flexDirection: 'row',
-    gap: Spacing.three - 6,
+    gap: TILE_GAP,
   },
   tile: {
     flex: 1,
     height: 86,
-    borderRadius: Radius.md,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
@@ -311,22 +494,5 @@ const styles = StyleSheet.create({
   tileLabel: {
     fontSize: 15,
     fontFamily: Fonts.medium,
-  },
-  row: {
-    height: 48,
-    borderRadius: Radius.md,
-    overflow: 'hidden',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three - 4,
-    paddingHorizontal: Spacing.three,
-  },
-  rowLabel: {
-    flexShrink: 1,
-    fontSize: 15,
-    fontFamily: Fonts.medium,
-  },
-  dangerGap: {
-    height: Spacing.two,
   },
 })

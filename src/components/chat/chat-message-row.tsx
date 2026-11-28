@@ -2,11 +2,14 @@ import { Image } from 'expo-image'
 import {
   createContext,
   memo,
+  useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from 'react'
 import {
@@ -36,7 +39,12 @@ import {
   type ChatDisplay,
 } from '@/components/chat/chat-display'
 import { EmoteImage } from '@/components/chat/emote-image'
-import { SWIPE_REPLY_DISTANCE } from '@/components/chrome/message-swipe'
+import {
+  SWIPE_HINT_SIZE,
+  SWIPE_REPLY_DISTANCE,
+  SWIPE_REPLY_MAX,
+  type SwipeRowStore,
+} from '@/components/chrome/message-swipe'
 import { Icon, type IconName } from '@/components/ui/icon'
 import type { MenuAnchor } from '@/components/ui/popover-menu'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
@@ -88,6 +96,10 @@ function rowChrome(
     borderBottomWidth: display.separators ? StyleSheet.hairlineWidth : 0,
     borderBottomColor: colors.divider,
   }
+}
+
+function pingHighlighted(row: ChatMessageRow, display: ChatDisplay) {
+  return row.mentionsSelf && display.highlightPings
 }
 
 function openLink(url: string) {
@@ -640,13 +652,12 @@ function MessageRow({
       style={[
         styles.row,
         rowChrome(row, display, colors, striped),
-        row.mentionsSelf &&
-          display.highlightPings && {
-            backgroundColor: colors.chatMentionHighlight,
-            borderLeftColor: colors.primary,
-            borderLeftWidth: 3,
-            paddingLeft: ROW_PADDING - 3,
-          },
+        pingHighlighted(row, display) && {
+          backgroundColor: colors.chatMentionHighlight,
+          borderLeftColor: colors.primary,
+          borderLeftWidth: 3,
+          paddingLeft: ROW_PADDING - 3,
+        },
         row.historical && styles.historical,
         row.deleted && !hidden && styles.deleted,
       ]}
@@ -1144,6 +1155,19 @@ function NoticeRow(props: Omit<NoticeProps, 'display'>) {
 export type RowSwipeStyles = {
   row: AnimatedStyle<ViewStyle>
   hint: AnimatedStyle<ViewStyle>
+  icon: AnimatedStyle<ViewStyle>
+  armedIcon: AnimatedStyle<ViewStyle>
+}
+
+export type RowSwipe = {
+  styles: RowSwipeStyles
+  rows: SwipeRowStore
+}
+
+export const RowRaiseContext = createContext<((raised: boolean) => void) | null>(null)
+
+function subscribeNever() {
+  return () => {}
 }
 
 export const ChatRowView = memo(function ChatRowView({
@@ -1155,18 +1179,26 @@ export const ChatRowView = memo(function ChatRowView({
   onEmotePress,
   onReplyPress,
   onTouchRow,
-  swipeable = false,
   swipe,
   jumpHighlighted = false,
   selected,
 }: RowProps & {
   onTouchRow?: (row: ChatRow) => void
-  swipeable?: boolean
-  swipe?: RowSwipeStyles
+  swipe?: RowSwipe
   jumpHighlighted?: boolean
   selected?: boolean
 }) {
   const rowRef = useRef<ViewInstance>(null)
+  const swipeRows = swipe?.rows
+  const rowId = row.id
+  const isSwipeRow = useCallback(() => swipeRows?.get() === rowId, [swipeRows, rowId])
+  const swiping = useSyncExternalStore(swipeRows?.subscribe ?? subscribeNever, isSwipeRow)
+  const raise = useContext(RowRaiseContext)
+  useLayoutEffect(() => {
+    if (!raise || !swiping) return
+    raise(true)
+    return () => raise(false)
+  }, [raise, swiping])
   const touchX = useRef<number | undefined>(undefined)
   const handleLongPress = useMemo(
     () =>
@@ -1206,8 +1238,15 @@ export const ChatRowView = memo(function ChatRowView({
           : undefined
       }
     >
-      {swipeable ? <Animated.View style={swipe?.row}>{body}</Animated.View> : body}
-      {swipe ? <SwipeReplyHint style={swipe.hint} colors={colors} /> : null}
+      {swipe ? (
+        <Animated.View style={swiping ? swipe.styles.row : undefined}>
+          {body}
+          {swiping && row.kind === 'chat' ? <SwipeTail row={row} colors={colors} /> : null}
+        </Animated.View>
+      ) : (
+        body
+      )}
+      {swipe && swiping ? <SwipeReplyHint styles={swipe.styles} colors={colors} /> : null}
       {selected !== undefined ? <SelectionTint active={selected} colors={colors} /> : null}
       {jumpHighlighted ? <JumpFlash colors={colors} /> : null}
     </View>
@@ -1261,23 +1300,40 @@ export function ChatRowBody({
   }
 }
 
+function SwipeTail({ row, colors }: { row: ChatMessageRow; colors: ThemeColors }) {
+  const display = useChatDisplay()
+  const chrome = rowChrome(row, display, colors)
+  const pinged = pingHighlighted(row, display)
+  if (!chrome && !pinged) return null
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        styles.swipeTail,
+        chrome,
+        pinged && { backgroundColor: colors.chatMentionHighlight },
+        row.historical && styles.historical,
+      ]}
+    />
+  )
+}
+
 function SwipeReplyHint({
-  style,
+  styles: swipe,
   colors,
 }: {
-  style: AnimatedStyle<ViewStyle>
+  styles: RowSwipeStyles
   colors: ThemeColors
 }) {
   return (
     <View pointerEvents="none" style={styles.swipeHint}>
-      <Animated.View
-        style={[
-          styles.swipeHintIcon,
-          { backgroundColor: colors.backgroundElement, borderColor: colors.chromeButtonBorder },
-          style,
-        ]}
-      >
-        <Icon name="reply" size={16} color={colors.text} />
+      <Animated.View style={[styles.swipeHintIcon, swipe.hint]}>
+        <Animated.View style={[styles.swipeHintGlyph, swipe.icon]}>
+          <Icon name="reply" size={20} color={colors.onSecondaryContainer} />
+        </Animated.View>
+        <Animated.View style={[styles.swipeHintGlyph, swipe.armedIcon]}>
+          <Icon name="reply" size={20} color={colors.onPrimaryContainer} />
+        </Animated.View>
       </Animated.View>
     </View>
   )
@@ -1398,6 +1454,13 @@ const styles = StyleSheet.create({
   selectionTint: {
     ...StyleSheet.absoluteFill,
   },
+  swipeTail: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    left: '100%',
+    width: SWIPE_REPLY_MAX,
+  },
   swipeHint: {
     position: 'absolute',
     top: 0,
@@ -1408,10 +1471,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   swipeHintIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    borderWidth: 1,
+    width: SWIPE_HINT_SIZE,
+    height: SWIPE_HINT_SIZE,
+  },
+  swipeHintGlyph: {
+    ...StyleSheet.absoluteFill,
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,10 +1,10 @@
 import { Image } from 'expo-image'
-import { Children, Fragment, isValidElement, useState, type ReactNode } from 'react'
+import { Children, isValidElement, useState, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
   type StyleProp,
@@ -13,18 +13,20 @@ import {
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
-import { Slider } from '@/components/ui/slider'
+import { ConnectedButtonGroup, type ButtonGroupOption } from '@/components/ui/button-group'
+import { CONNECTED_GAP, connectedCorners } from '@/components/ui/connected-shape'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
-import { SlidingIndicator } from '@/components/ui/sliding-indicator'
-import { Fonts, Radius, Spacing } from '@/constants/theme'
+import { Slider } from '@/components/ui/slider'
+import { Switch } from '@/components/ui/switch'
+import { Fonts, Radius, Shape, Spacing } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
+import { selectionHaptic, toggleHaptic } from '@/lib/ui/haptics'
 
 export const PAGE_PADDING = Spacing.three
 export const PAGE_MAX_WIDTH = 720
 const ROW_PADDING_X = 18
 const ROW_MIN_HEIGHT = 56
-const SEGMENT_INSET = 4
 
 export function SettingsPage({ children }: { children: ReactNode }) {
   const insets = useSafeAreaInsets()
@@ -57,7 +59,12 @@ export function SettingsSection({
         <View style={styles.sectionHeader}>
           {title ? (
             <View style={styles.titleLine}>
-              <Text style={[styles.sectionTitle, { color: colors.text }]}>{title}</Text>
+              <Text
+                style={[styles.sectionTitle, { color: colors.chatLink }]}
+                accessibilityRole="header"
+              >
+                {title}
+              </Text>
               {soon ? <SoonBadge /> : null}
             </View>
           ) : null}
@@ -77,14 +84,17 @@ export function SettingsGroup({ children }: { children: ReactNode }) {
   const colors = useTheme()
   const rows = Children.toArray(children).filter(isValidElement)
   return (
-    <View style={[styles.group, { backgroundColor: colors.card, borderColor: colors.cardBorder }]}>
+    <View style={styles.group}>
       {rows.map((row, index) => (
-        <Fragment key={row.key ?? index}>
-          {index > 0 ? (
-            <View style={[styles.divider, { backgroundColor: colors.cardBorder }]} />
-          ) : null}
+        <View
+          key={row.key ?? index}
+          style={[
+            connectedCorners(index, rows.length),
+            { backgroundColor: colors.backgroundElement },
+          ]}
+        >
           {row}
-        </Fragment>
+        </View>
       ))}
     </View>
   )
@@ -151,12 +161,28 @@ export function SettingsNavRow({
       android_ripple={{ color: colors.backgroundSelected }}
       style={({ pressed }) => [
         styles.navRow,
-        selected && { backgroundColor: colors.backgroundSelected },
-        pressed && !selected && { backgroundColor: colors.backgroundElement },
+        selected
+          ? { backgroundColor: colors.primaryContainer }
+          : pressed && Platform.OS !== 'android' && { backgroundColor: colors.backgroundSelected },
       ]}
     >
-      <Icon name={icon} size={22} color={selected ? colors.chatLink : colors.text} />
-      <Text style={[styles.navLabel, { color: colors.text }]}>{label}</Text>
+      <View
+        style={[
+          styles.navIcon,
+          { backgroundColor: selected ? colors.primary : colors.secondaryContainer },
+        ]}
+      >
+        <Icon
+          name={icon}
+          size={20}
+          color={selected ? colors.primaryForeground : colors.onSecondaryContainer}
+        />
+      </View>
+      <Text
+        style={[styles.navLabel, { color: selected ? colors.onPrimaryContainer : colors.text }]}
+      >
+        {label}
+      </Text>
     </Pressable>
   )
 }
@@ -178,7 +204,10 @@ export function SettingsSwitchRow({
   const colors = useTheme()
   return (
     <Pressable
-      onPress={() => onValueChange(!value)}
+      onPress={() => {
+        toggleHaptic(!value)
+        onValueChange(!value)
+      }}
       disabled={disabled}
       accessibilityRole="switch"
       accessibilityState={{ checked: value, disabled }}
@@ -188,14 +217,7 @@ export function SettingsSwitchRow({
     >
       <RowIcon icon={icon} image={image} color={colors.textSecondary} />
       <RowLabel {...label} />
-      <Switch
-        value={value}
-        onValueChange={onValueChange}
-        disabled={disabled}
-        trackColor={{ false: colors.backgroundSelected, true: colors.primary }}
-        thumbColor={value ? colors.primaryForeground : colors.textSecondary}
-        importantForAccessibility="no"
-      />
+      <Switch value={value} disabled={disabled} />
     </Pressable>
   )
 }
@@ -250,7 +272,6 @@ export function SettingsSelectRow<T extends string>({
             </Text>
           ) : null}
         </View>
-        <Icon name="chevronRight" size={18} color={colors.textSecondary} />
       </Pressable>
 
       <Sheet visible={open} onClose={() => setOpen(false)}>
@@ -261,25 +282,40 @@ export function SettingsSelectRow<T extends string>({
             contentContainerStyle={styles.sheetList}
             bounces={false}
           >
-            {options.map((option) => {
+            {options.map((option, index) => {
               const selected = option.value === value
               return (
                 <Pressable
                   key={option.value}
                   onPress={() => {
                     setOpen(false)
-                    if (!selected) onChange(option.value)
+                    if (selected) return
+                    selectionHaptic()
+                    onChange(option.value)
                   }}
                   accessibilityRole="radio"
-                  accessibilityState={{ selected }}
+                  accessibilityState={{ checked: selected }}
                   android_ripple={{ color: colors.backgroundSelected }}
                   style={({ pressed }) => [
                     styles.option,
-                    pressed && { backgroundColor: colors.backgroundElement },
+                    connectedCorners(index, options.length),
+                    {
+                      backgroundColor: selected
+                        ? colors.primaryContainer
+                        : pressed && Platform.OS !== 'android'
+                          ? colors.backgroundSelected
+                          : colors.backgroundElement,
+                    },
                   ]}
                 >
                   <View style={styles.rowText}>
-                    <Text style={[styles.rowTitle, option.labelStyle, { color: colors.text }]}>
+                    <Text
+                      style={[
+                        styles.rowTitle,
+                        option.labelStyle,
+                        { color: selected ? colors.onPrimaryContainer : colors.text },
+                      ]}
+                    >
                       {option.label}
                     </Text>
                     {option.description ? (
@@ -288,7 +324,9 @@ export function SettingsSelectRow<T extends string>({
                       </Text>
                     ) : null}
                   </View>
-                  {selected ? <Icon name="check" size={20} color={colors.text} /> : null}
+                  {selected ? (
+                    <Icon name="check" size={20} color={colors.onPrimaryContainer} />
+                  ) : null}
                 </Pressable>
               )
             })}
@@ -299,61 +337,15 @@ export function SettingsSelectRow<T extends string>({
   )
 }
 
-export type SegmentOption<T extends string> = { value: T; label: string; icon?: IconName }
+export type SegmentOption<T extends string> = ButtonGroupOption<T>
 
-export function SettingsSegmented<T extends string>({
-  value,
-  options,
-  onChange,
-  disabled = false,
-}: {
+export function SettingsSegmented<T extends string>(props: {
   value: T
   options: readonly SegmentOption<T>[]
   onChange: (value: T) => void
   disabled?: boolean
 }) {
-  const colors = useTheme()
-  return (
-    <View
-      accessibilityRole="radiogroup"
-      style={[
-        styles.segmented,
-        { backgroundColor: colors.card, borderColor: colors.cardBorder },
-        disabled && styles.disabled,
-      ]}
-    >
-      <SlidingIndicator
-        count={options.length}
-        index={options.findIndex((option) => option.value === value)}
-        padding={SEGMENT_INSET}
-        gap={SEGMENT_INSET}
-        radius={Radius.md}
-        color={colors.primary}
-      />
-      {options.map((option) => {
-        const selected = option.value === value
-        const color = selected ? colors.primaryForeground : colors.textSecondary
-        return (
-          <Pressable
-            key={option.value}
-            disabled={disabled}
-            onPress={() => {
-              if (!selected) onChange(option.value)
-            }}
-            accessibilityRole="radio"
-            accessibilityState={{ selected, disabled }}
-            accessibilityLabel={option.label}
-            style={styles.segment}
-          >
-            {option.icon ? <Icon name={option.icon} size={20} color={color} /> : null}
-            <Text style={[styles.segmentLabel, { color }]} numberOfLines={1}>
-              {option.label}
-            </Text>
-          </Pressable>
-        )
-      })}
-    </View>
-  )
+  return <ConnectedButtonGroup {...props} />
 }
 
 export function SettingsSliderRow({
@@ -378,7 +370,9 @@ export function SettingsSliderRow({
     <View style={styles.sliderRow}>
       <View style={styles.titleLine}>
         <RowLabel {...label} />
-        <Text style={[styles.sliderValue, { color: colors.text }]}>{format(live ?? value)}</Text>
+        <Text style={[styles.sliderValue, { color: colors.chatLink }]}>
+          {format(live ?? value)}
+        </Text>
       </View>
       <Slider
         value={value}
@@ -403,6 +397,7 @@ export function SettingsButtonRow({
   onPress,
   destructive = false,
   disabled = false,
+  busy = false,
   trailing,
 }: {
   icon?: IconName
@@ -411,6 +406,7 @@ export function SettingsButtonRow({
   onPress: () => void
   destructive?: boolean
   disabled?: boolean
+  busy?: boolean
   trailing?: ReactNode
 }) {
   const colors = useTheme()
@@ -420,6 +416,7 @@ export function SettingsButtonRow({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
       android_ripple={{ color: colors.backgroundSelected }}
       style={[styles.row, disabled && styles.disabled]}
     >
@@ -446,10 +443,9 @@ export const settingsStyles = StyleSheet.create({
   input: {
     flex: 1,
     minWidth: 0,
-    height: 42,
-    borderRadius: Radius.md,
-    borderWidth: 1,
-    paddingHorizontal: Spacing.three - 4,
+    height: 44,
+    borderRadius: Shape.medium,
+    paddingHorizontal: Spacing.three,
     fontSize: 15,
     fontFamily: Fonts.regular,
   },
@@ -459,17 +455,6 @@ export const settingsStyles = StyleSheet.create({
     gap: Spacing.two,
     paddingHorizontal: ROW_PADDING_X - 4,
     paddingVertical: Spacing.three - 4,
-  },
-  smallButton: {
-    height: 42,
-    paddingHorizontal: Spacing.three,
-    borderRadius: Radius.md,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  smallButtonText: {
-    fontSize: 15,
-    fontFamily: Fonts.semiBold,
   },
   iconButton: {
     width: 36,
@@ -501,10 +486,11 @@ const styles = StyleSheet.create({
   },
   sectionHeader: {
     gap: 2,
-    paddingHorizontal: Spacing.one,
+    paddingHorizontal: Spacing.three,
   },
   sectionTitle: {
-    fontSize: 15,
+    fontSize: 14,
+    letterSpacing: 0.1,
     fontFamily: Fonts.semiBold,
   },
   sectionDescription: {
@@ -513,19 +499,22 @@ const styles = StyleSheet.create({
     fontFamily: Fonts.regular,
   },
   group: {
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    overflow: 'hidden',
-  },
-  divider: {
-    height: StyleSheet.hairlineWidth,
+    gap: CONNECTED_GAP,
   },
   navRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Spacing.three + 2,
+    gap: Spacing.three,
     minHeight: 66,
-    paddingHorizontal: ROW_PADDING_X,
+    paddingLeft: Spacing.three - 2,
+    paddingRight: ROW_PADDING_X,
+  },
+  navIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Shape.medium,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   navLabel: {
     flex: 1,
@@ -590,37 +579,16 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   sheetList: {
-    paddingHorizontal: Spacing.two,
+    paddingHorizontal: Spacing.three,
+    gap: CONNECTED_GAP,
   },
   option: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.three,
-    minHeight: 52,
-    paddingHorizontal: Spacing.three,
+    minHeight: 56,
+    paddingHorizontal: ROW_PADDING_X,
     paddingVertical: Spacing.two,
-    borderRadius: Radius.md,
-  },
-  segmented: {
-    flexDirection: 'row',
-    padding: SEGMENT_INSET,
-    gap: SEGMENT_INSET,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-  },
-  segment: {
-    flex: 1,
-    minHeight: 48,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 2,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: Spacing.one,
-    borderRadius: Radius.md,
-  },
-  segmentLabel: {
-    fontSize: 14,
-    fontFamily: Fonts.medium,
   },
   sliderRow: {
     paddingHorizontal: ROW_PADDING_X,

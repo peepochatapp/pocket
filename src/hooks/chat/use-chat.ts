@@ -128,3 +128,11 @@ export function useLiveStream(login: string | null | undefined): TwitchLiveStrea
   )
   return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }
+
+export function useLiveChecked(login: string | null | undefined): boolean {
+  const getSnapshot = useCallback(
+    () => (login ? chatStore.getMeta().liveChecked[login] === true : false),
+    [login],
+  )
+  return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
+}

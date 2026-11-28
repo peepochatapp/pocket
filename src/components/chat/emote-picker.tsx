@@ -11,7 +11,6 @@ import {
   useSyncExternalStore,
 } from 'react'
 import {
-  ActivityIndicator,
   FlatList,
   Pressable,
   ScrollView,
@@ -34,6 +33,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { emoteSource, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
+import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { Icon } from '@/components/ui/icon'
 import { Sheet, SheetScrollable } from '@/components/ui/sheet'
 import { Fonts, Radius, Spacing, type ThemeColors } from '@/constants/theme'
@@ -766,7 +766,7 @@ function PageEmpty({
   return (
     <View style={styles.empty}>
       {loading ? (
-        <ActivityIndicator color={colors.textSecondary} />
+        <LoadingIndicator color={colors.chatLink} size={40} />
       ) : (
         <Text style={[styles.emptyText, { color: colors.textSecondary }]}>{message}</Text>
       )}

@@ -48,7 +48,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN } from 'react-native-worklets'
 
 import { SnackbarSlot } from '@/components/ui/snackbar'
-import { Radius, Spacing } from '@/constants/theme'
+import { Shape, Spacing } from '@/constants/theme'
 import { SHEET_MAX_WIDTH, useWideLayout } from '@/hooks/use-adaptive-layout'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
@@ -60,6 +60,7 @@ type Props = {
   maxHeight?: `${number}%`
   fill?: boolean
   expandable?: boolean
+  expandBy?: number
   onOpened?: () => void
   onDismissed?: () => void
   background?: ReactNode
@@ -137,6 +138,7 @@ function SheetPanel({
   maxHeight = '70%',
   fill = false,
   expandable = fill,
+  expandBy,
   onOpened,
   onDismissed,
   background,
@@ -284,8 +286,9 @@ function SheetPanel({
     if (!expandable) return 0
     const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGapValue.get())
     const base = fill ? rest : Math.min(rest, restHeight.get() || rest)
-    return Math.max(0, available - base)
-  }, [expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
+    const room = Math.max(0, available - base)
+    return expandBy === undefined ? room : Math.min(room, Math.max(0, expandBy))
+  }, [expandBy, expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
 
   useEffect(() => {
     topGapValue.set(topGap)
@@ -565,7 +568,7 @@ function SheetPanel({
                   style={[styles.base, { backgroundColor: baseColor }, baseStyle]}
                 />
               ) : null}
-              <View style={[styles.grabber, { backgroundColor: colors.backgroundSelected }]} />
+              <View style={[styles.grabber, { backgroundColor: colors.textSecondary }]} />
               <SheetScrollContext.Provider value={scrollBinding}>
                 {children}
               </SheetScrollContext.Provider>
@@ -686,8 +689,8 @@ const styles = StyleSheet.create({
   },
   panel: {
     transformOrigin: 'bottom',
-    borderTopLeftRadius: Radius.xl,
-    borderTopRightRadius: Radius.xl,
+    borderTopLeftRadius: Shape.extraLarge,
+    borderTopRightRadius: Shape.extraLarge,
     borderWidth: StyleSheet.hairlineWidth,
     borderBottomWidth: 0,
     paddingTop: Spacing.two,
@@ -719,9 +722,10 @@ const styles = StyleSheet.create({
   },
   grabber: {
     alignSelf: 'center',
-    width: 36,
+    width: 32,
     height: 4,
     borderRadius: 2,
-    marginBottom: Spacing.two,
+    marginBottom: Spacing.two + 2,
+    opacity: 0.4,
   },
 })
