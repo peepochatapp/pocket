@@ -1,6 +1,7 @@
 import { Image } from 'expo-image'
 import { Children, isValidElement, useState, type ReactNode } from 'react'
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -158,7 +159,12 @@ export function SettingsNavRow({
       accessibilityRole="button"
       accessibilityState={selected === undefined ? undefined : { selected }}
       android_ripple={{ color: colors.backgroundSelected }}
-      style={[styles.navRow, selected && { backgroundColor: colors.primaryContainer }]}
+      style={({ pressed }) => [
+        styles.navRow,
+        selected
+          ? { backgroundColor: colors.primaryContainer }
+          : pressed && Platform.OS !== 'android' && { backgroundColor: colors.backgroundSelected },
+      ]}
     >
       <View
         style={[
@@ -290,13 +296,15 @@ export function SettingsSelectRow<T extends string>({
                   accessibilityRole="radio"
                   accessibilityState={{ checked: selected }}
                   android_ripple={{ color: colors.backgroundSelected }}
-                  style={[
+                  style={({ pressed }) => [
                     styles.option,
                     connectedCorners(index, options.length),
                     {
                       backgroundColor: selected
                         ? colors.primaryContainer
-                        : colors.backgroundElement,
+                        : pressed && Platform.OS !== 'android'
+                          ? colors.backgroundSelected
+                          : colors.backgroundElement,
                     },
                   ]}
                 >
@@ -389,6 +397,7 @@ export function SettingsButtonRow({
   onPress,
   destructive = false,
   disabled = false,
+  busy = false,
   trailing,
 }: {
   icon?: IconName
@@ -397,6 +406,7 @@ export function SettingsButtonRow({
   onPress: () => void
   destructive?: boolean
   disabled?: boolean
+  busy?: boolean
   trailing?: ReactNode
 }) {
   const colors = useTheme()
@@ -406,6 +416,7 @@ export function SettingsButtonRow({
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
+      accessibilityState={{ disabled, busy }}
       android_ripple={{ color: colors.backgroundSelected }}
       style={[styles.row, disabled && styles.disabled]}
     >

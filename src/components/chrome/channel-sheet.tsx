@@ -18,7 +18,7 @@ import {
 import { Sheet, SheetScrollable, useSheetExpansion } from '@/components/ui/sheet'
 import { Fonts, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useLiveChecked, useLiveStream } from '@/hooks/chat/use-chat'
 import { useSheetWidth } from '@/hooks/use-adaptive-layout'
 import { useRemoveChannel } from '@/hooks/use-remove-channel'
 import { useTheme } from '@/hooks/use-theme'
@@ -71,6 +71,7 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
   const [shown, setShown] = useState(channel)
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null)
   const liveStream = useLiveStream(shown?.login)
+  const liveChecked = useLiveChecked(shown?.login)
   const live = config.highlights.liveIndicatorsEnabled ? liveStream : null
   const [chattersLogin, setChattersLogin] = useState<string | null>(null)
   // Some follow-ups open another modal, which iOS can't present while this one animates out.
@@ -181,7 +182,7 @@ export function ChannelSheet({ channel, onClose, onSearch }: Props) {
               name={name}
               avatarUrl={shown.profileImageUrl}
               live={live}
-              showOffline={config.highlights.liveIndicatorsEnabled}
+              showOffline={config.highlights.liveIndicatorsEnabled && liveChecked}
               onMore={setMenuAnchor}
             />
             {live ? (
@@ -321,7 +322,9 @@ function StreamPreview({
     <MorphPressable
       onPress={onPress}
       accessibilityRole="link"
-      accessibilityLabel={`Watch stream: ${title}`}
+      accessibilityLabel={
+        stream.gameName ? `Watch stream: ${title}, ${stream.gameName}` : `Watch stream: ${title}`
+      }
       accessibilityHint="Opens the stream on Twitch"
       radius={Shape.large}
       pressedRadius={Shape.medium}

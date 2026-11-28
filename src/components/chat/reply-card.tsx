@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react'
-import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native'
 
 import { useChatDisplay } from '@/components/chat/chat-display'
 import { Icon } from '@/components/ui/icon'
@@ -42,7 +42,10 @@ export function ReplyCard({ channelLogin, reply, onOpenThread, onCancel }: Props
         accessibilityRole={hasThread ? 'button' : undefined}
         accessibilityLabel={`Replying to ${reply.displayName}${hasThread ? '. View thread' : ''}`}
         android_ripple={{ color: colors.backgroundSelected }}
-        style={styles.target}
+        style={({ pressed }) => [
+          styles.target,
+          pressed && Platform.OS !== 'android' && { backgroundColor: colors.backgroundSelected },
+        ]}
       >
         <View style={[styles.badge, { backgroundColor: colors.primaryContainer }]}>
           <Icon name="reply" size={18} color={colors.onPrimaryContainer} />

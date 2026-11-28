@@ -164,7 +164,7 @@ export function DataPage() {
       ],
     )
 
-  const spinner = <LoadingIndicator color={colors.chatLink} size={24} />
+  const spinner = <LoadingIndicator color={colors.chatLink} size={24} accessible={false} />
 
   return (
     <SettingsPage>
@@ -192,6 +192,7 @@ export function DataPage() {
               label="Save backup to device"
               onPress={saveToDevice}
               disabled={busy !== null}
+              busy={busy === 'save'}
               trailing={busy === 'save' ? spinner : null}
             />
           ) : null}
@@ -200,6 +201,7 @@ export function DataPage() {
             label="Share backup"
             onPress={share}
             disabled={busy !== null}
+            busy={busy === 'share'}
             trailing={busy === 'share' ? spinner : null}
           />
           <SettingsButtonRow
@@ -207,6 +209,7 @@ export function DataPage() {
             label="Restore backup"
             onPress={restore}
             disabled={busy !== null}
+            busy={busy === 'restore'}
             trailing={busy === 'restore' ? spinner : null}
           />
         </SettingsGroup>

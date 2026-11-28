@@ -176,6 +176,7 @@ export type ChatMeta = {
   hasConnected: boolean
   activity: Record<string, ChannelActivity>
   live: Record<string, TwitchLiveStream>
+  liveChecked: Record<string, true>
   roles: Record<string, SelfChannelRole>
   modes: Record<string, ChatModes>
   authError: string | null
@@ -476,7 +477,6 @@ class ChatStore {
 
   private lastLivePollAt = 0
   private livePolling = false
-  private liveKnown = new Set<string>()
 
   private cached: Map<string, ChannelCache> | null = null
   private cacheLoad: Promise<void> | null = null
@@ -493,6 +493,7 @@ class ChatStore {
     hasConnected: false,
     activity: {},
     live: {},
+    liveChecked: {},
     roles: {},
     modes: {},
     authError: null,
@@ -664,7 +665,7 @@ class ChatStore {
     if (this.userEmotesFor !== (account?.id ?? null)) this.resetUserEmotes(account?.id ?? null)
 
     if (previousLogin !== (account?.login ?? null)) {
-      this.liveKnown.clear()
+      if (Object.keys(this.meta.liveChecked).length > 0) this.updateMeta({ liveChecked: {} })
       this.restartLivePolling()
       for (const room of this.rooms.values()) this.rehydrate(room)
     }
@@ -688,7 +689,6 @@ class ChatStore {
       if (room?.blockTimer) clearTimeout(room.blockTimer)
       if (room) this.unsubscribeSevenTv(room)
       this.rooms.delete(login)
-      this.liveKnown.delete(login)
       deleteChannelCache(login)
       if (room) {
         notifyListeners(this.roomListeners, login)
@@ -699,14 +699,16 @@ class ChatStore {
       if (
         this.meta.activity[login] ||
         this.meta.live[login] ||
+        this.meta.liveChecked[login] ||
         this.meta.roles[login] ||
         this.meta.modes[login]
       ) {
         const { [login]: _activity, ...activity } = this.meta.activity
         const { [login]: _live, ...live } = this.meta.live
+        const { [login]: _checked, ...liveChecked } = this.meta.liveChecked
         const { [login]: _role, ...roles } = this.meta.roles
         const { [login]: _modes, ...modes } = this.meta.modes
-        this.updateMeta({ activity, live, roles, modes })
+        this.updateMeta({ activity, live, liveChecked, roles, modes })
       }
     }
 
@@ -2535,7 +2537,7 @@ class ChatStore {
       }
 
       for (const stream of streams) {
-        if (!this.liveKnown.has(stream.login) || this.meta.live[stream.login]) continue
+        if (!this.meta.liveChecked[stream.login] || this.meta.live[stream.login]) continue
         devChatLogger.debug('notify:live', {
           channel: stream.login,
           title: stream.title,
@@ -2543,8 +2545,23 @@ class ChatStore {
         })
         chatEvents.emit('live', { channel: stream.login, stream, inBackground: !this.foreground })
       }
-      for (const login of channels) this.liveKnown.add(login)
-      if (changed) this.updateMeta({ live })
+      const current = new Set(this.channels)
+      const unchecked = channels.filter(
+        (login) => current.has(login) && !this.meta.liveChecked[login],
+      )
+      for (const login of Object.keys(live)) {
+        if (!current.has(login)) {
+          delete live[login]
+          changed = true
+        }
+      }
+      if (unchecked.length > 0) {
+        const liveChecked = { ...this.meta.liveChecked }
+        for (const login of unchecked) liveChecked[login] = true
+        this.updateMeta(changed ? { live, liveChecked } : { liveChecked })
+      } else if (changed) {
+        this.updateMeta({ live })
+      }
     } catch {
     } finally {
       this.livePolling = false

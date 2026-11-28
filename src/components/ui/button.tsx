@@ -120,7 +120,7 @@ export function Button({
       ]}
     >
       {busy ? (
-        <LoadingIndicator color={tone.content} size={metrics.icon + 4} />
+        <LoadingIndicator color={tone.content} size={metrics.icon + 4} accessible={false} />
       ) : icon ? (
         <Icon name={icon} size={metrics.icon} color={tone.content} />
       ) : null}

@@ -11,6 +11,7 @@ import { stepHaptic } from '@/lib/ui/haptics'
 export type { SliderProps }
 
 const MODIFIERS = [fillMaxWidth()]
+const TRANSPARENT = '#00000000'
 
 export function Slider({
   value,
@@ -25,7 +26,7 @@ export function Slider({
   const colors = useTheme()
   const [draft, setDraft] = useState<number | null>(null)
   const [committed, setCommitted] = useState(value)
-  const latest = useRef(value)
+  const latest = useRef<number | null>(null)
 
   if (value !== committed) {
     setCommitted(value)
@@ -41,15 +42,15 @@ export function Slider({
       thumbColor: colors.primary,
       activeTrackColor: colors.primary,
       inactiveTrackColor: colors.secondaryContainer,
-      activeTickColor: colors.primaryForeground,
-      inactiveTickColor: colors.onSecondaryContainer,
+      activeTickColor: marked ? colors.primaryForeground : TRANSPARENT,
+      inactiveTickColor: marked ? colors.onSecondaryContainer : TRANSPARENT,
       disabledThumbColor: colors.primary,
       disabledActiveTrackColor: colors.primary,
       disabledInactiveTrackColor: colors.secondaryContainer,
-      disabledActiveTickColor: colors.primaryForeground,
-      disabledInactiveTickColor: colors.onSecondaryContainer,
+      disabledActiveTickColor: marked ? colors.primaryForeground : TRANSPARENT,
+      disabledInactiveTickColor: marked ? colors.onSecondaryContainer : TRANSPARENT,
     }),
-    [colors],
+    [colors, marked],
   )
 
   const handleChange = (raw: number) => {
@@ -85,12 +86,18 @@ export function Slider({
             value={shown}
             min={min}
             max={max}
-            steps={marked ? Math.max(0, stops - 1) : 0}
+            steps={Math.max(0, stops - 1)}
             enabled={!disabled}
             colors={sliderColors}
             modifiers={MODIFIERS}
             onValueChange={handleChange}
-            onValueChangeFinished={() => onCommit(latest.current)}
+            onValueChangeFinished={() => {
+              const next = latest.current
+              latest.current = null
+              if (next === null) return
+              if (next === value) setDraft(null)
+              else onCommit(next)
+            }}
           />
         </MaterialHost>
       </View>

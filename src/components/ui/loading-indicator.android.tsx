@@ -9,13 +9,14 @@ import type { LoadingIndicatorProps } from './loading-indicator'
 
 export type { LoadingIndicatorProps }
 
-export function LoadingIndicator({ color, size = 24 }: LoadingIndicatorProps) {
+export function LoadingIndicator({ color, size = 24, accessible = true }: LoadingIndicatorProps) {
   const modifiers = useMemo(() => [sizeModifier(size, size)], [size])
   return (
     <View
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="Loading"
+      accessible={accessible}
+      accessibilityRole={accessible ? 'progressbar' : undefined}
+      accessibilityLabel={accessible ? 'Loading' : undefined}
+      importantForAccessibility={accessible ? 'yes' : 'no-hide-descendants'}
       style={{ width: size, height: size }}
     >
       <MaterialHost style={{ width: size, height: size }}>
