@@ -60,6 +60,7 @@ type Props = {
   maxHeight?: `${number}%`
   fill?: boolean
   expandable?: boolean
+  expandBy?: number
   onOpened?: () => void
   onDismissed?: () => void
   background?: ReactNode
@@ -137,6 +138,7 @@ function SheetPanel({
   maxHeight = '70%',
   fill = false,
   expandable = fill,
+  expandBy,
   onOpened,
   onDismissed,
   background,
@@ -284,8 +286,9 @@ function SheetPanel({
     if (!expandable) return 0
     const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGapValue.get())
     const base = fill ? rest : Math.min(rest, restHeight.get() || rest)
-    return Math.max(0, available - base)
-  }, [expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
+    const room = Math.max(0, available - base)
+    return expandBy === undefined ? room : Math.min(room, Math.max(0, expandBy))
+  }, [expandBy, expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
 
   useEffect(() => {
     topGapValue.set(topGap)

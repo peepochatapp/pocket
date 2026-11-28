@@ -1,13 +1,15 @@
-import { type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import {
   Modal,
   Pressable,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type ViewStyle,
 } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Icon, type IconName } from '@/components/ui/icon'
 import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
@@ -157,6 +159,70 @@ export function PopoverMenuCheckRow({
         {label}
       </Text>
     </Pressable>
+  )
+}
+
+export type AnchoredMenuItem = {
+  key: string
+  label: string
+  icon: IconName
+  destructive?: boolean
+  onPress: () => void
+}
+
+const ANCHOR_GAP = 6
+const SCREEN_EDGE = Spacing.two
+
+export function AnchoredPopoverMenu({
+  anchor,
+  groups,
+  onClose,
+}: {
+  anchor: MenuAnchor
+  groups: AnchoredMenuItem[][]
+  onClose: () => void
+}) {
+  const insets = useSafeAreaInsets()
+  const window = useWindowDimensions()
+  const [menuHeight, setMenuHeight] = useState(0)
+
+  const below = anchor.y + anchor.height + ANCHOR_GAP
+  const above = anchor.y - ANCHOR_GAP - menuHeight
+  const fitsBelow = below + menuHeight <= window.height - insets.bottom - SCREEN_EDGE
+  const top = fitsBelow ? below : Math.max(insets.top + SCREEN_EDGE, above)
+  const left = Math.max(
+    SCREEN_EDGE,
+    Math.min(
+      window.width - SCREEN_EDGE - POPOVER_MENU_WIDTH,
+      anchor.x + anchor.width - POPOVER_MENU_WIDTH,
+    ),
+  )
+
+  const handleLayout = (event: LayoutChangeEvent) => setMenuHeight(event.nativeEvent.layout.height)
+  const visibleGroups = groups.filter((group) => group.length > 0)
+
+  return (
+    <PopoverMenu
+      position={{ top, left }}
+      measured={menuHeight > 0}
+      onLayout={handleLayout}
+      onClose={onClose}
+    >
+      {visibleGroups.map((group, index) => (
+        <View key={group[0]!.key}>
+          {index > 0 ? <PopoverMenuDivider /> : null}
+          {group.map((entry) => (
+            <PopoverMenuRow
+              key={entry.key}
+              icon={entry.icon}
+              label={entry.label}
+              destructive={entry.destructive}
+              onPress={entry.onPress}
+            />
+          ))}
+        </View>
+      ))}
+    </PopoverMenu>
   )
 }
 
