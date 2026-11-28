@@ -18,6 +18,10 @@ export const TIMEOUT_PRESETS = [
 
 export const CHATLOGS_URL = 'https://logs.rcw.lol'
 
+export function chatlogsChannelUrl(channelLogin: string) {
+  return `${CHATLOGS_URL}/?channel=${encodeURIComponent(channelLogin)}`
+}
+
 export function chatlogsUserUrl(channelLogin: string, userLogin: string) {
   return `${CHATLOGS_URL}/?channel=${encodeURIComponent(channelLogin)}&user=${encodeURIComponent(userLogin)}`
 }
