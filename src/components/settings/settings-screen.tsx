@@ -21,6 +21,7 @@ import { NicknamesPage } from '@/components/settings/pages/nicknames-page'
 import { NotificationsPage } from '@/components/settings/pages/notifications-page'
 import { PerformancePage } from '@/components/settings/pages/performance-page'
 import { PingsPage } from '@/components/settings/pages/pings-page'
+import { PlayerPage } from '@/components/settings/pages/player-page'
 import { ServicesPage } from '@/components/settings/pages/services-page'
 import {
   SettingsNavigationProvider,
@@ -51,6 +52,7 @@ const PAGES: Record<
 > = {
   appearance: { label: 'Appearance', icon: 'palette', component: AppearancePage },
   chat: { label: 'Chat', icon: 'chat', component: ChatPage },
+  player: { label: 'Player', icon: 'watch', component: PlayerPage },
   services: { label: 'Services', icon: 'plug', component: ServicesPage },
   notifications: { label: 'Notifications', icon: 'bell', component: NotificationsPage },
   pings: { label: 'Pings', icon: 'bellBadge', component: PingsPage },
@@ -63,7 +65,7 @@ const PAGES: Record<
 const DEFAULT_PAGE: PageId = 'appearance'
 
 const GROUPS: PageId[][] = [
-  ['appearance', 'chat', 'services'],
+  ['appearance', 'chat', 'player', 'services'],
   ['notifications', 'pings', 'nicknames'],
   ['performance'],
   ['data', 'about'],

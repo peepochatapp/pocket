@@ -252,13 +252,14 @@ export function parseBackup(payload: string): ParsedBackup {
 }
 
 export function applyBackup(current: AppConfig, backup: ParsedBackup): AppConfig {
-  const chat =
-    backup.summary.source === 'peepochat'
-      ? { ...backup.config.chat, swipeLeftAction: current.chat.swipeLeftAction }
-      : backup.config.chat
+  const fromPeepochat = backup.summary.source === 'peepochat'
+  const chat = fromPeepochat
+    ? { ...backup.config.chat, swipeLeftAction: current.chat.swipeLeftAction }
+    : backup.config.chat
   return normalizeConfig({
     ...backup.config,
     chat,
+    player: fromPeepochat ? current.player : backup.config.player,
     twitch: { ...backup.config.twitch, account: current.twitch.account },
     appearance: backup.hasAppearance ? backup.config.appearance : current.appearance,
     performance: current.performance,

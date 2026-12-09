@@ -12,6 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 
 import { Icon, type IconName } from '@/components/ui/icon'
+import { ModalContent } from '@/components/ui/modal-content'
 import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { useTheme } from '@/hooks/use-theme'
@@ -52,26 +53,28 @@ export function PopoverMenu({
       navigationBarTranslucent
       onRequestClose={onClose}
     >
-      <Pressable
-        style={StyleSheet.absoluteFill}
-        onPress={onClose}
-        accessibilityLabel="Close menu"
-      />
-      <View
-        onLayout={onLayout}
-        accessibilityRole="menu"
-        style={[
-          styles.menu,
-          position,
-          {
-            width,
-            backgroundColor: popoverMenuSurface(colors),
-            opacity: measured ? 1 : 0,
-          },
-        ]}
-      >
-        {children}
-      </View>
+      <ModalContent>
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={onClose}
+          accessibilityLabel="Close menu"
+        />
+        <View
+          onLayout={onLayout}
+          accessibilityRole="menu"
+          style={[
+            styles.menu,
+            position,
+            {
+              width,
+              backgroundColor: popoverMenuSurface(colors),
+              opacity: measured ? 1 : 0,
+            },
+          ]}
+        >
+          {children}
+        </View>
+      </ModalContent>
     </Modal>
   )
 }

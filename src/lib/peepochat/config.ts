@@ -183,6 +183,12 @@ const highlightsSchema = section({
   pings: listOf(pingRuleSchema),
 })
 
+export const PLAYER_BACKGROUND_OPTIONS = ['pip', 'audio', 'pause'] as const
+
+const playerSchema = section({
+  backgroundBehavior: oneOf(PLAYER_BACKGROUND_OPTIONS, 'pip'),
+})
+
 const nicknameEntrySchema = z.object({
   login: z
     .string()
@@ -206,6 +212,7 @@ const appConfigSchema = z.object({
   performance: performanceSchema,
   chat: chatSchema,
   highlights: highlightsSchema,
+  player: playerSchema,
   nicknames: nicknamesSchema,
   peepochatExtras: z.record(z.string(), z.unknown()).catch({}),
 })
@@ -217,6 +224,7 @@ export type AppearanceConfig = z.infer<typeof appearanceSchema>
 export type PerformanceConfig = z.infer<typeof performanceSchema>
 export type ChatConfig = z.infer<typeof chatSchema>
 export type HighlightsConfig = z.infer<typeof highlightsSchema>
+export type PlayerConfig = z.infer<typeof playerSchema>
 export type PingRule = z.infer<typeof pingRuleSchema>
 export type NicknameEntry = z.infer<typeof nicknameEntrySchema>
 export type NicknamesConfig = z.infer<typeof nicknamesSchema>
@@ -231,8 +239,10 @@ export type ChatUpdateSpeed = PerformanceConfig['chatUpdateSpeed']
 export type EmoteQuality = PerformanceConfig['emoteQuality']
 export type SystemToggle = PerformanceConfig['reduceMotion']
 export type SevenTvPause = PerformanceConfig['pauseSevenTvInBackground']
+export type PlayerBackgroundBehavior = PlayerConfig['backgroundBehavior']
 
-export type SettingsSection = 'appearance' | 'performance' | 'chat' | 'highlights' | 'nicknames'
+export type SettingsSection =
+  'appearance' | 'performance' | 'chat' | 'highlights' | 'player' | 'nicknames'
 
 export function isLiveNotificationsEnabledForChannel(config: AppConfig, login: string) {
   const channel = config.twitch.channels.find((entry) => entry.login === login)

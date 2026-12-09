@@ -1,7 +1,16 @@
 import { BlurTargetView, BlurView } from 'expo-blur'
 import { useCallback, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react'
-import { BackHandler, Platform, Pressable, StyleSheet, View, type ViewInstance } from 'react-native'
+import {
+  BackHandler,
+  Platform,
+  Pressable,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native'
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler'
+import { useKeyboardState } from 'react-native-keyboard-controller'
 import Animated, {
   Easing,
   interpolate,
@@ -11,6 +20,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
@@ -18,7 +28,11 @@ import { ChannelContextMenu, type MenuAnchor } from '@/components/chrome/channel
 import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { ChromeActionsProvider, type ChromeActions } from '@/components/chrome/chrome-actions'
-import { CHROME_ANIMATION_MS, SIDEBAR_RAIL_WIDTH } from '@/components/chrome/constants'
+import {
+  CHROME_ANIMATION_MS,
+  SIDEBAR_RAIL_WIDTH,
+  TOP_BAR_HEIGHT,
+} from '@/components/chrome/constants'
 import {
   createSwipeReplyTarget,
   MessageSwipeProvider,
@@ -27,6 +41,7 @@ import {
   type MessageSwipe,
 } from '@/components/chrome/message-swipe'
 import { TopBar } from '@/components/chrome/top-bar'
+import { StreamPlayer, type StreamPlayerMode } from '@/components/player/stream-player'
 import { NotificationCenterScreen } from '@/components/notifications/notification-center-screen'
 import { SearchScreen, type SearchRequest } from '@/components/search/search-screen'
 import { SettingsScreen } from '@/components/settings/settings-screen'
@@ -43,6 +58,8 @@ import {
   useNotificationUnreadCount,
 } from '@/lib/notifications/notification-center'
 import { onOpenChannelRequest } from '@/lib/notifications/open-channel'
+import { closeStream, useWatchedStream, watchStream } from '@/lib/player/player-store'
+import { setWindowFullscreen, usePictureInPicture } from '@/lib/player/stream-window'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 import type { ChatSearchResult } from '@/lib/search/chat-search'
 import { fetchTwitchUsersByLogin } from '@/lib/twitch/twitch-api'
@@ -52,6 +69,12 @@ import { showSnackbar } from '@/lib/ui/snackbar'
 const TIMING = { duration: CHROME_ANIMATION_MS, easing: Easing.out(Easing.cubic) }
 const REPLY_RESISTANCE = 0.35
 const NOTIFICATIONS_OPEN_AT = 0.4
+
+const FULLSCREEN_CHAT_MIN_WIDTH = 280
+const FULLSCREEN_CHAT_MAX_WIDTH = 420
+const FULLSCREEN_CHAT_SHARE = 0.34
+const INLINE_PLAYER_MAX_SHARE = 0.4
+const NO_EDGE_INSETS = { left: 0, right: 0 }
 
 const SWIPE_IDLE = 0
 const SWIPE_SIDEBAR = 1
@@ -167,11 +190,20 @@ export function AppChrome({ children }: PropsWithChildren) {
   const blurTarget = useRef<ViewInstance>(null)
   const panelWidth = useSidePanelWidth()
   const swipeLeftAction = config.chat.swipeLeftAction
+  const window = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  const watchedLogin = useWatchedStream()
+  const pictureInPicture = usePictureInPicture()
+  const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0))
+  const [fullscreen, setFullscreen] = useState(false)
+  const [fullscreenChat, setFullscreenChat] = useState(false)
+  if (!watchedLogin && fullscreen) setFullscreen(false)
 
   const activeChannel = useMemo(
     () => channels.find((channel) => channel.login === activeChannelLogin) ?? null,
     [activeChannelLogin, channels],
   )
+  const watchedChannel = channels.find((channel) => channel.login === watchedLogin) ?? null
   const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
   const menuChannel = channels.find((channel) => channel.login === menu?.login) ?? null
 
@@ -409,6 +441,63 @@ export function AppChrome({ children }: PropsWithChildren) {
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
+  const watchChannel = useCallback(
+    (login: string) => {
+      watchStream(login)
+      openChannel(login)
+    },
+    [openChannel],
+  )
+  const toggleFullscreen = useCallback(() => setFullscreen((current) => !current), [])
+  const toggleFullscreenChat = useCallback(() => setFullscreenChat((current) => !current), [])
+  const windowFullscreen = watchedLogin !== null && fullscreen
+  const openWatchedChat = useCallback(() => {
+    if (!watchedLogin) return
+    openChannel(watchedLogin)
+    if (windowFullscreen) setFullscreenChat(true)
+  }, [openChannel, watchedLogin, windowFullscreen])
+  useEffect(() => {
+    if (!windowFullscreen) return
+    setWindowFullscreen(true)
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      setFullscreen(false)
+      return true
+    })
+    return () => {
+      subscription.remove()
+      setWindowFullscreen(false)
+    }
+  }, [windowFullscreen])
+
+  const playerMode: StreamPlayerMode = pictureInPicture
+    ? 'pip'
+    : windowFullscreen
+      ? 'fullscreen'
+      : 'inline'
+  const chatFits = window.width > window.height
+  const chatBeside = playerMode === 'fullscreen' && fullscreenChat && chatFits
+  const chatWidth = chatBeside
+    ? Math.round(
+        Math.min(
+          FULLSCREEN_CHAT_MAX_WIDTH,
+          Math.max(FULLSCREEN_CHAT_MIN_WIDTH, window.width * FULLSCREEN_CHAT_SHARE),
+        ),
+      )
+    : 0
+  const inlinePlayerHeight = Math.round(
+    Math.min((window.width * 9) / 16, (window.height - keyboardHeight) * INLINE_PLAYER_MAX_SHARE),
+  )
+  const playerFrame =
+    playerMode === 'inline'
+      ? {
+          top: insets.top + TOP_BAR_HEIGHT,
+          left: 0,
+          width: window.width,
+          height: inlinePlayerHeight,
+        }
+      : { top: 0, left: 0, bottom: 0, width: window.width - chatWidth }
+  const playerOnTop = watchedLogin !== null && playerMode !== 'inline' && !chatBeside
+
   const openPing = useCallback(
     (login: string, messageId: string) => {
       if (!channels.some((channel) => channel.login === login)) return
@@ -444,79 +533,124 @@ export function AppChrome({ children }: PropsWithChildren) {
   return (
     <GestureHandlerRootView style={[styles.root, { backgroundColor: colors.sidebar }]}>
       <View
-        style={styles.root}
-        importantForAccessibility={searchOpen ? 'no-hide-descendants' : 'auto'}
+        style={[styles.root, playerOnTop && styles.playerOnTop]}
+        importantForAccessibility={searchOpen && !playerOnTop ? 'no-hide-descendants' : 'auto'}
       >
-        <TopBar
-          channel={activeChannel}
-          live={showLive}
-          progress={progress}
-          sidebarOpen={sidebarOpen}
-          hasPings={hasPings}
-          notificationCount={notificationCount}
-          onToggleSidebar={toggleSidebar}
-          onChannelPress={handleChannelPress}
-          onNotificationsPress={showNotifications}
-          onSearchPress={openGlobalSearch}
-          onSettingsPress={openSettings}
-        />
+        <View
+          style={[
+            styles.root,
+            chatBeside && { marginLeft: window.width - chatWidth, paddingRight: insets.right },
+          ]}
+          importantForAccessibility={playerOnTop ? 'no-hide-descendants' : 'auto'}
+        >
+          <TopBar
+            channel={activeChannel}
+            live={showLive}
+            progress={progress}
+            sidebarOpen={sidebarOpen}
+            hasPings={hasPings}
+            notificationCount={notificationCount}
+            onToggleSidebar={toggleSidebar}
+            onChannelPress={handleChannelPress}
+            onNotificationsPress={showNotifications}
+            onSearchPress={openGlobalSearch}
+            onSettingsPress={openSettings}
+          />
 
-        <View style={styles.body}>
-          <Animated.View style={[styles.rail, railStyle]}>
-            <ChannelRail
-              onSelectChannel={closeSidebar}
-              onAddChannel={openAddChannel}
-              onChannelOptions={handleOptions}
-            />
-          </Animated.View>
+          {watchedLogin !== null && playerMode === 'inline' ? (
+            <View style={{ height: inlinePlayerHeight }} />
+          ) : null}
 
-          <GestureDetector gesture={swipe}>
-            <Animated.View
-              style={[
-                styles.shell,
-                { backgroundColor: colors.chatBackground, borderColor: colors.divider },
-                shellStyle,
-              ]}
-            >
-              <BlurTargetView ref={blurTarget} style={styles.content}>
-                <ChromeActionsProvider value={chromeActions}>
-                  <MessageSwipeProvider value={messageSwipe}>{children}</MessageSwipeProvider>
-                </ChromeActionsProvider>
-              </BlurTargetView>
+          <View style={styles.body}>
+            <Animated.View style={[styles.rail, railStyle]}>
+              <ChannelRail
+                onSelectChannel={closeSidebar}
+                onAddChannel={openAddChannel}
+                onChannelOptions={handleOptions}
+              />
+            </Animated.View>
 
-              {overlayMounted ? (
-                <Animated.View
-                  style={[StyleSheet.absoluteFill, overlayStyle]}
-                  pointerEvents={sidebarOpen ? 'auto' : 'none'}
-                >
-                  {Platform.OS === 'web' ? null : (
-                    <BlurView
-                      blurTarget={blurTarget}
-                      blurMethod="dimezisBlurViewSdk31Plus"
-                      intensity={24}
-                      tint="dark"
+            <GestureDetector gesture={swipe}>
+              <Animated.View
+                style={[
+                  styles.shell,
+                  { backgroundColor: colors.chatBackground, borderColor: colors.divider },
+                  shellStyle,
+                ]}
+              >
+                <BlurTargetView ref={blurTarget} style={styles.content}>
+                  <ChromeActionsProvider value={chromeActions}>
+                    <MessageSwipeProvider value={messageSwipe}>{children}</MessageSwipeProvider>
+                  </ChromeActionsProvider>
+                </BlurTargetView>
+
+                {overlayMounted ? (
+                  <Animated.View
+                    style={[StyleSheet.absoluteFill, overlayStyle]}
+                    pointerEvents={sidebarOpen ? 'auto' : 'none'}
+                  >
+                    {Platform.OS === 'web' ? null : (
+                      <BlurView
+                        blurTarget={blurTarget}
+                        blurMethod="dimezisBlurViewSdk31Plus"
+                        intensity={24}
+                        tint="dark"
+                        style={StyleSheet.absoluteFill}
+                      />
+                    )}
+                    <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Close channel sidebar"
+                      onPress={closeSidebar}
                       style={StyleSheet.absoluteFill}
                     />
-                  )}
-                  <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Close channel sidebar"
-                    onPress={closeSidebar}
-                    style={StyleSheet.absoluteFill}
-                  />
-                </Animated.View>
-              ) : null}
-            </Animated.View>
-          </GestureDetector>
+                  </Animated.View>
+                ) : null}
+              </Animated.View>
+            </GestureDetector>
+          </View>
         </View>
+
+        {watchedLogin !== null ? (
+          <StreamPlayer
+            key={watchedLogin}
+            login={watchedLogin}
+            title={watchedChannel?.displayName || watchedLogin}
+            mode={playerMode}
+            style={[styles.player, playerFrame]}
+            backgroundBehavior={config.player.backgroundBehavior}
+            chatVisible={chatBeside}
+            chatAvailable={chatFits}
+            edgeInsets={
+              playerMode === 'fullscreen'
+                ? { left: insets.left, right: chatBeside ? 0 : insets.right }
+                : NO_EDGE_INSETS
+            }
+            canOpenChat={watchedChannel !== null && watchedLogin !== activeChannelLogin}
+            onClose={closeStream}
+            onToggleFullscreen={toggleFullscreen}
+            onToggleChat={toggleFullscreenChat}
+            onOpenChat={openWatchedChat}
+          />
+        ) : null}
       </View>
 
       <AddChannelModal visible={addOpen} onClose={() => setAddOpen(false)} onAdded={closeSidebar} />
 
-      <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} onSearch={openSearch} />
+      <ChannelSheet
+        channel={sheetChannel}
+        onClose={closeChannelSheet}
+        onSearch={openSearch}
+        onWatch={watchChannel}
+      />
 
-      <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
+      <ChannelContextMenu
+        channel={menuChannel}
+        anchor={menu?.anchor ?? null}
+        onClose={closeMenu}
+        onWatch={watchChannel}
+      />
 
       <NotificationCenterScreen
         visible={notificationsOpen || notificationsDragging}
@@ -542,6 +676,13 @@ export function AppChrome({ children }: PropsWithChildren) {
 const styles = StyleSheet.create({
   root: {
     flex: 1,
+  },
+  playerOnTop: {
+    zIndex: 100,
+  },
+  player: {
+    position: 'absolute',
+    zIndex: 3,
   },
   body: {
     flex: 1,
