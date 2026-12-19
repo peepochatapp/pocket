@@ -1,10 +1,10 @@
 <div align="center">
 
-![Peepochat](assets/images/wordmark.png)
+![Social Banner](.github/assets/social-banner.png)
 
 # Peepochat Pocket
 
-[Peepochat](https://github.com/rcwowo/peepochat), but it fits in your pocket. A Twitch chat client for Android.
+[Peepochat](https://github.com/rcwowo/peepochat), but it fits in your pocket. A stylish and powerful open-source Twitch chat client for Android.
 
 </div>
 
@@ -12,32 +12,41 @@
 
 This is the mobile companion to [Peepochat](https://chat.rcw.lol). It lets you chat in a bunch of Twitch channels at once and hop between them from a Discord-style sidebar, with the same pings, emotes, and moderation tools you're used to from the browser version, rebuilt for touch.
 
-- **Channels in a sidebar** - swipe right on chat to open the channel rail, where unread dots, mention badges, and LIVE tags tell you where to look next.
-- **Pings and notifications** - mentions and go-lives show up in the notification center, and as Android notifications while Pocket stays connected in the background.
-- **All the emotes** - 7TV, BetterTTV, and FrankerFaceZ, along with reply threads, message search, and moderation tools like AutoMod review and chat modes.
-- **Bring your setup with you** - restore a backup from Peepochat or Pocket during setup, so your channels and settings come along. Your Twitch sign-in is never included in a backup.
+- **Channels in a sidebar** - swipe right to open the sidebar. Where unread dots, mention badges, and LIVE tags tell you where to look next.
+- **Pings and notifications** - mentions and streams show up both in the notification center and as push notifications while Peepochat Pocket is connected in the background.
+- **All the emotes, and more** - 7TV, BetterTTV, and FrankerFaceZ, along with reply threads, message searching, and moderation tools like AutoMod review and chat modes.
+- **Bring your setup with you** - create and restore backups directly from in the app, or bring your existing one from [Peepochat](https://chat.rcw.lol) to carry all your settings over.
 
-> [!NOTE]
-> Pocket is Android only for now, and it hasn't been published to any app store yet. You'll need to build it yourself.
+## Where do I get it?
+
+Currently, the app is only available through closed alpha testing. Once it has reached a point where I think it would be good to release it, it will be available on the Play Store.
+
+If you are interested in joining the closed alpha, follow the steps below:
+
+1. [Join the Google Group](https://groups.google.com/g/peepochat).
+2. Once accepted, you should be able to join the playtest via the link in the description of the group.
+3. You should be able to download and access Peepochat Pocket from your device.
+
+**Please** make sure that you forward any feedback or bugs you run into by either creating an [issue here](https://github.com/peepochatapp/pocket/issues/new), or by [contacting me](https://rcw.lol).
 
 ## How do I run this?
 
-This project is built with [Expo](https://expo.dev) + React Native + TypeScript. Make sure you have Node and the Android SDK (or Android Studio) installed, plus a phone with USB debugging turned on or an emulator.
+This project is built with [Expo](https://expo.dev) + React Native + TypeScript. Make sure you have both Node, the Android SDK or Android Studio installed, as well as either a phone with USB debugging turned on or an emulator.
 
-Unlike Peepochat, you don't need to make your own Twitch app. Pocket signs in through Peepochat's, so it works right out of the box.
+Unlike Peepochat itself, you don't need to make your own Twitch app. Peepochat Pocket signs in via a callback in Peepochat, so it should work right out of the box. I highly recommend creating your own instance of Peepochat, though.
 
 ```sh
 # Clone the repo
-git clone https://github.com/rcwowo/peepochat-pocket
+git clone https://github.com/peepochatapp/pocket
 
 # Install dependencies
-cd peepochat-pocket && npm install
+cd pocket && npm install
 
 # Build and run the development app on your phone
 npm run android
 ```
 
-The development app installs as **Pocket Dev** (`lol.rcw.peepochat.dev`), so it sits next to the regular Peepochat Pocket instead of replacing it. Once it's installed, `npm start` is all you need until native code or config changes. Both apps answer `peepochat://` links, so Android may ask which one to open when you sign in.
+During development, the app will install as **Pocket Dev** (`lol.rcw.peepochat.dev`), so it sits next to the regular Peepochat Pocket instead of replacing it. Once it's installed, `npm start` is all you need until native code or config changes. Make sure you select the correct app when signing in if you have them both installed.
 
 To sign in through a different Peepochat instance, like your own dev server, copy `.env.example` to `.env` and set `EXPO_PUBLIC_PEEPOCHAT_URL`. That URL has to be registered as a redirect URL on Peepochat's Twitch app.
 
