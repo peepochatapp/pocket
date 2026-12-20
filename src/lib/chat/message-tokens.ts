@@ -24,7 +24,35 @@ export type TokenizedMessage = {
 const LINK_PATTERN =
   /^(?:https?:\/\/\S+|www\.\S+\.\S+|(?:[\w-]+\.)+(?:com|net|org|tv|gg|io|co|me|dev|app|ly|be|xyz|tw)(?:[/?#]\S*)?)$/i
 const MENTION_PATTERN = /^@([A-Za-z0-9_]{1,25})/
-const TRAILING_PUNCTUATION = /[.,!?:;)'"]+$/
+const LOGIN_WORD_CHAR = /[A-Za-z0-9_]/
+const WORD_SPAN = /\S+/g
+const LINK_WRAPPERS = /^[([{"'<]+|[)\]}"'>.,!?;:]+$/g
+
+function findLoginMentionInWord(
+  word: string,
+  self: string,
+  wordOffset: number,
+): { start: number; end: number } | null {
+  if (LINK_PATTERN.test(word) || LINK_PATTERN.test(word.replace(LINK_WRAPPERS, ''))) return null
+  const lower = word.toLowerCase()
+  let from = 0
+  while (from <= lower.length - self.length) {
+    const index = lower.indexOf(self, from)
+    if (index === -1) return null
+    const end = index + self.length
+    const before = index > 0 ? word.charAt(index - 1) : ''
+    const after = end < word.length ? word.charAt(end) : ''
+    const hasAt = before === '@'
+    const beforeAt = hasAt && index > 1 ? word.charAt(index - 2) : ''
+    const validStart = hasAt ? !LOGIN_WORD_CHAR.test(beforeAt) : !LOGIN_WORD_CHAR.test(before)
+    const validEnd = !LOGIN_WORD_CHAR.test(after)
+    if (validStart && validEnd) {
+      return { start: wordOffset + (hasAt ? index - 1 : index), end: wordOffset + end }
+    }
+    from = index + 1
+  }
+  return null
+}
 
 function linkUrl(word: string) {
   return /^https?:\/\//i.test(word) ? word : `https://${word}`
@@ -93,18 +121,23 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
       const mention = MENTION_PATTERN.exec(word)
       if (mention) {
         const login = mention[1]!.toLowerCase()
-        if (login === self) mentionsSelf = true
+        if (
+          login === self ||
+          (!mentionsSelf && selfInText && self && findLoginMentionInWord(word, self, 0) !== null)
+        ) {
+          mentionsSelf = true
+        }
         tokens.push({ kind: 'mention', text: word, login })
         continue
-      }
-
-      if (selfInText && word.replace(TRAILING_PUNCTUATION, '').toLowerCase() === self) {
-        mentionsSelf = true
       }
 
       if (LINK_PATTERN.test(word)) {
         tokens.push({ kind: 'link', text: word, url: linkUrl(word) })
         continue
+      }
+
+      if (!mentionsSelf && selfInText && self && findLoginMentionInWord(word, self, 0) !== null) {
+        mentionsSelf = true
       }
 
       tokens.push({ kind: 'text', text: word })
@@ -150,17 +183,19 @@ export function tokenizeMessage(text: string, options: TokenizeOptions): Tokeniz
   return { tokens, mentionsSelf }
 }
 
-export function textMentionsLogin(text: string, selfLogin: string | null): boolean {
-  const self = selfLogin?.toLowerCase()
-  if (!self || !text.toLowerCase().includes(self)) return false
-  for (const word of text.split(/\s+/)) {
-    if (!word) continue
-    const mention = MENTION_PATTERN.exec(word)
-    if (mention) {
-      if (mention[1]!.toLowerCase() === self) return true
-      continue
-    }
-    if (word.replace(TRAILING_PUNCTUATION, '').toLowerCase() === self) return true
+export function findLoginMention(
+  text: string,
+  selfLogin: string | null,
+): { start: number; end: number } | null {
+  const self = selfLogin?.trim().toLowerCase()
+  if (!self || !text.toLowerCase().includes(self)) return null
+  for (const match of text.matchAll(WORD_SPAN)) {
+    const found = findLoginMentionInWord(match[0], self, match.index)
+    if (found) return found
   }
-  return false
+  return null
+}
+
+export function textMentionsLogin(text: string, selfLogin: string | null): boolean {
+  return findLoginMention(text, selfLogin) !== null
 }

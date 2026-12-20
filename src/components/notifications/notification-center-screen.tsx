@@ -27,6 +27,7 @@ import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 import { selectionHaptic } from '@/lib/ui/haptics'
 import { USERNAME_MENTION_RULE_ID } from '@/lib/chat/chat-events'
+import { findLoginMention } from '@/lib/chat/message-tokens'
 import {
   formatLiveNotificationText,
   notificationCenter,
@@ -64,22 +65,21 @@ function formatRelativeTime(value: string, now: number) {
   return dateFormatter.format(new Date(time))
 }
 
-function escapeRegExp(value: string) {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-}
-
 function splitPingMatch(
   text: string,
   ruleId: string,
   pattern: string,
 ): [string, string, string] | null {
   if (!pattern) return null
+  if (ruleId === USERNAME_MENTION_RULE_ID) {
+    const match = findLoginMention(text, pattern)
+    return match
+      ? [text.slice(0, match.start), text.slice(match.start, match.end), text.slice(match.end)]
+      : null
+  }
   let regex: RegExp
   try {
-    regex =
-      ruleId === USERNAME_MENTION_RULE_ID
-        ? new RegExp(`@?${escapeRegExp(pattern)}(?![A-Za-z0-9_])`, 'i')
-        : new RegExp(pattern, 'i')
+    regex = new RegExp(pattern, 'i')
   } catch {
     return null
   }
