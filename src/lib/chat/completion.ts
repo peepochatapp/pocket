@@ -107,10 +107,11 @@ export function findEmoteSuggestions(word: string, index: EmoteSearchIndex): Emo
   return matches
 }
 
-type InlineMatch = { entry: IndexedEmote; prefix: boolean }
+type InlineMatch = { entry: IndexedEmote; exact: boolean; prefix: boolean }
 
 function compareInline(left: InlineMatch, right: InlineMatch) {
   return (
+    Number(right.exact) - Number(left.exact) ||
     Number(right.prefix) - Number(left.prefix) ||
     left.entry.emote.code.length - right.entry.emote.code.length ||
     left.entry.rank - right.entry.rank ||
@@ -128,8 +129,8 @@ export function findInlineEmoteSuggestions(
   const best: InlineMatch[] = []
   for (const entry of index.byProvider) {
     const position = entry.lower.indexOf(query)
-    if (position === -1 || entry.emote.code === word) continue
-    const match = { entry, prefix: position === 0 }
+    if (position === -1) continue
+    const match = { entry, exact: entry.emote.code === word, prefix: position === 0 }
     if (best.length === SUGGESTION_LIMIT && compareInline(match, best[best.length - 1]!) >= 0)
       continue
     let slot = best.length
