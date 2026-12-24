@@ -1,5 +1,15 @@
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native'
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
+import { BackHandler, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import Animated, {
   FadeIn,
   FadeOut,
@@ -16,7 +26,7 @@ import {
 } from '@/components/notifications/swipeable-notification-row'
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { SidePanel } from '@/components/ui/side-panel'
+import { SidePanel, useSidePanelSettled } from '@/components/ui/side-panel'
 import { SlidingIndicator } from '@/components/ui/sliding-indicator'
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Icon, type IconName } from '@/components/ui/icon'
@@ -44,6 +54,9 @@ const BUTTON_OUT = FadeOut.duration(120)
 const ROW_LAYOUT = LinearTransition.duration(200)
 const FLOATING_CLEARANCE = 88
 const FLOATING_BUTTON_HEIGHT = 56
+const ESTIMATED_ROW_HEIGHT = 92
+const ROWS_PER_BATCH = 5
+const SETTLED_WINDOW_SIZE = 5
 const TAB_INSET = 3
 const TAB_HEIGHT = 36
 
@@ -523,6 +536,7 @@ export function NotificationCenterScreen({
       <NotificationBody
         center={center}
         tab={activeTab}
+        liveEnabled={liveEnabled}
         selected={selected}
         bottomInset={bottomInset}
         account={account}
@@ -535,9 +549,147 @@ export function NotificationCenterScreen({
   )
 }
 
+type ChannelMeta = ReadonlyMap<string, { label: string; profileImageUrl?: string }>
+
+type ListProps<T> = RowHandlers & {
+  items: T[]
+  active: boolean
+  selected: ReadonlySet<string> | null
+  peekId: string | null
+  channelMeta: ChannelMeta
+  now: number
+  bottomInset: number
+  initialRows: number
+  windowSize: number
+}
+
+function listExtraData({
+  now,
+  channelMeta,
+  selecting,
+  selected,
+  peekId,
+}: Pick<ListProps<never>, 'now' | 'channelMeta' | 'selecting' | 'selected' | 'peekId'>) {
+  return `${now}:${channelMeta.size}:${selecting}:${selected ? [...selected].join(',') : ''}:${peekId}`
+}
+
+function ListPane({ active, children }: { active: boolean; children: ReactNode }) {
+  return (
+    <View
+      collapsable={false}
+      pointerEvents={active ? 'auto' : 'none'}
+      importantForAccessibility={active ? 'auto' : 'no-hide-descendants'}
+      accessibilityElementsHidden={!active}
+      style={[StyleSheet.absoluteFill, !active && styles.hiddenPane]}
+    >
+      {children}
+    </View>
+  )
+}
+
+function PingList({
+  items,
+  active,
+  selected,
+  peekId,
+  channelMeta,
+  avatarsVersion,
+  now,
+  bottomInset,
+  initialRows,
+  windowSize,
+  ...handlers
+}: ListProps<PingNotification> & { avatarsVersion: number }) {
+  const extraData = `${avatarsVersion}:${listExtraData({ now, channelMeta, selecting: handlers.selecting, selected, peekId })}`
+  return (
+    <ListPane active={active}>
+      <Animated.FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        extraData={extraData}
+        itemLayoutAnimation={ROW_LAYOUT}
+        initialNumToRender={initialRows}
+        maxToRenderPerBatch={ROWS_PER_BATCH}
+        windowSize={windowSize}
+        renderItem={({ item }) => (
+          <PingRow
+            {...handlers}
+            notification={item}
+            channelLabel={channelMeta.get(item.channelLogin)?.label ?? item.channelLogin}
+            avatarUri={getUserAvatar(item.userName)}
+            now={now}
+            selected={selected?.has(item.id) ?? false}
+            peek={item.id === peekId}
+          />
+        )}
+        ListEmptyComponent={<EmptyState icon="bell" message="No ping notifications yet." />}
+        contentContainerStyle={
+          items.length === 0
+            ? styles.emptyContainer
+            : { paddingBottom: bottomInset + FLOATING_CLEARANCE }
+        }
+        style={styles.list}
+      />
+    </ListPane>
+  )
+}
+
+function LiveList({
+  items,
+  active,
+  selected,
+  peekId,
+  channelMeta,
+  now,
+  bottomInset,
+  initialRows,
+  windowSize,
+  ...handlers
+}: ListProps<LiveNotification>) {
+  const extraData = listExtraData({
+    now,
+    channelMeta,
+    selecting: handlers.selecting,
+    selected,
+    peekId,
+  })
+  return (
+    <ListPane active={active}>
+      <Animated.FlatList
+        data={items}
+        keyExtractor={(item) => item.id}
+        extraData={extraData}
+        itemLayoutAnimation={ROW_LAYOUT}
+        initialNumToRender={initialRows}
+        maxToRenderPerBatch={ROWS_PER_BATCH}
+        windowSize={windowSize}
+        renderItem={({ item }) => (
+          <LiveRow
+            {...handlers}
+            notification={item}
+            channelLabel={channelMeta.get(item.channelLogin)?.label ?? item.channelLogin}
+            profileImageUrl={channelMeta.get(item.channelLogin)?.profileImageUrl}
+            now={now}
+            selected={selected?.has(item.id) ?? false}
+            peek={item.id === peekId}
+          />
+        )}
+        ListEmptyComponent={<EmptyState icon="live" message="No live notifications yet." />}
+        contentContainerStyle={
+          items.length === 0
+            ? styles.emptyContainer
+            : { paddingBottom: bottomInset + FLOATING_CLEARANCE }
+        }
+        style={styles.list}
+      />
+    </ListPane>
+  )
+}
+
 function NotificationBody({
   center,
-  tab,
+  tab: requestedTab,
+  liveEnabled,
   selected,
   bottomInset,
   account,
@@ -548,15 +700,23 @@ function NotificationBody({
 }: {
   center: ReturnType<typeof useNotificationCenter>
   tab: Tab
+  liveEnabled: boolean
   selected: ReadonlySet<string> | null
   bottomInset: number
   account: ReturnType<typeof usePeepochat>['account']
   channels: ReturnType<typeof usePeepochat>['channels']
-  onSelectionChange: (next: ReadonlySet<string> | null) => void
+  onSelectionChange: Dispatch<SetStateAction<ReadonlySet<string> | null>>
   onNavigate: (login: string) => void
   onOpenPing: (login: string, messageId: string) => void
 }) {
   const now = useNow(30_000)
+  const { height } = useWindowDimensions()
+  const settled = useSidePanelSettled()
+  const deferredTab = useDeferredValue(requestedTab)
+  const tab = liveEnabled ? deferredTab : 'pings'
+  const bothMounted = useDeferredValue(settled)
+  const [expanded, setExpanded] = useState<Record<Tab, boolean>>({ pings: false, live: false })
+  if (settled && !expanded[tab]) setExpanded({ ...expanded, [tab]: true })
   const { pingNotifications, liveNotifications } = center
   const selecting = selected !== null && selected.size > 0
 
@@ -570,7 +730,6 @@ function NotificationBody({
     }
     return map
   }, [channels])
-  const label = (login: string) => channelMeta.get(login)?.label ?? login
 
   const senders = useMemo(() => {
     const logins = new Set<string>()
@@ -584,13 +743,14 @@ function NotificationBody({
     [onSelectionChange],
   )
   const onToggleSelect = useCallback(
-    (id: string) => {
-      const next = new Set(selected ?? [])
-      if (next.has(id)) next.delete(id)
-      else next.add(id)
-      onSelectionChange(next.size > 0 ? next : null)
-    },
-    [onSelectionChange, selected],
+    (id: string) =>
+      onSelectionChange((current) => {
+        const next = new Set(current ?? [])
+        if (next.has(id)) next.delete(id)
+        else next.add(id)
+        return next.size > 0 ? next : null
+      }),
+    [onSelectionChange],
   )
 
   const items: (PingNotification | LiveNotification)[] =
@@ -599,64 +759,43 @@ function NotificationBody({
   const selectedItems = selecting ? items.filter((item) => selected.has(item.id)) : []
   const selectionHasUnread = selectedItems.some((item) => item.readAt === null)
 
-  const peekId = useSwipePeek(items[0]?.id)
+  const peekId = useSwipePeek(settled ? items[0]?.id : undefined)
 
-  const handlers = { selecting, onNavigate, onOpenPing, onToggleSelect, onStartSelect }
-  const extraData = `${now}:${avatarsVersion}:${channelMeta.size}:${selecting}:${selected ? [...selected].join(',') : ''}:${peekId}`
-  const listPadding = { paddingBottom: bottomInset + FLOATING_CLEARANCE }
-
-  const list =
-    tab === 'live' ? (
-      <Animated.FlatList
-        key="live"
-        data={liveNotifications}
-        keyExtractor={(item) => item.id}
-        extraData={extraData}
-        itemLayoutAnimation={ROW_LAYOUT}
-        renderItem={({ item }) => (
-          <LiveRow
-            {...handlers}
-            notification={item}
-            channelLabel={label(item.channelLogin)}
-            profileImageUrl={channelMeta.get(item.channelLogin)?.profileImageUrl}
-            now={now}
-            selected={selected?.has(item.id) ?? false}
-            peek={item.id === peekId}
-          />
-        )}
-        ListEmptyComponent={<EmptyState icon="live" message="No live notifications yet." />}
-        contentContainerStyle={liveNotifications.length === 0 ? styles.emptyContainer : listPadding}
-        style={styles.list}
-      />
-    ) : (
-      <Animated.FlatList
-        key="pings"
-        data={pingNotifications}
-        keyExtractor={(item) => item.id}
-        extraData={extraData}
-        itemLayoutAnimation={ROW_LAYOUT}
-        renderItem={({ item }) => (
-          <PingRow
-            {...handlers}
-            notification={item}
-            channelLabel={label(item.channelLogin)}
-            avatarUri={getUserAvatar(item.userName)}
-            now={now}
-            selected={selected?.has(item.id) ?? false}
-            peek={item.id === peekId}
-          />
-        )}
-        ListEmptyComponent={<EmptyState icon="bell" message="No ping notifications yet." />}
-        contentContainerStyle={pingNotifications.length === 0 ? styles.emptyContainer : listPadding}
-        style={styles.list}
-      />
-    )
+  const listProps = (listTab: Tab) => {
+    const active = listTab === tab
+    return {
+      active,
+      selecting: active && selecting,
+      selected: active ? selected : null,
+      peekId: active ? peekId : null,
+      windowSize: expanded[listTab] ? SETTLED_WINDOW_SIZE : 1,
+      initialRows: Math.ceil(height / ESTIMATED_ROW_HEIGHT),
+      channelMeta,
+      now,
+      bottomInset,
+      onNavigate,
+      onOpenPing,
+      onToggleSelect,
+      onStartSelect,
+    }
+  }
 
   const ids = selectedItems.map((item) => item.id)
 
   return (
     <View style={styles.body}>
-      {list}
+      <View style={styles.list}>
+        {tab === 'pings' || bothMounted ? (
+          <PingList
+            {...listProps('pings')}
+            items={pingNotifications}
+            avatarsVersion={avatarsVersion}
+          />
+        ) : null}
+        {tab === 'live' || (liveEnabled && bothMounted) ? (
+          <LiveList {...listProps('live')} items={liveNotifications} />
+        ) : null}
+      </View>
 
       <SnackbarSlot bottom={bottomInset + Spacing.three + FLOATING_BUTTON_HEIGHT + Spacing.two} />
 
@@ -790,6 +929,9 @@ const styles = StyleSheet.create({
   },
   list: {
     flex: 1,
+  },
+  hiddenPane: {
+    opacity: 0,
   },
   emptyContainer: {
     flexGrow: 1,

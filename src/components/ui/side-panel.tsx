@@ -1,7 +1,16 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Keyboard, Pressable, StyleSheet } from 'react-native'
 import Animated, {
   Easing,
+  useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
   withTiming,
@@ -14,6 +23,12 @@ import { useTheme } from '@/hooks/use-theme'
 
 const OPEN = { duration: 260, easing: Easing.out(Easing.cubic) }
 const CLOSE = { duration: 200, easing: Easing.in(Easing.cubic) }
+
+const SettledContext = createContext(false)
+
+export function useSidePanelSettled() {
+  return useContext(SettledContext)
+}
 
 type Props = {
   visible: boolean
@@ -55,6 +70,7 @@ function SidePanelContent({
   const progress = useSharedValue(animateIn ? 0 : 1)
   const fallbackDrag = useSharedValue(1)
   const shown = drag ?? fallbackDrag
+  const [settled, setSettled] = useState(false)
   const visibleRef = useRef(visible)
   const onDismissedRef = useRef(onDismissed)
 
@@ -81,6 +97,13 @@ function SidePanelContent({
       }),
     )
   }, [animateIn, finishClose, progress, visible])
+
+  useAnimatedReaction(
+    () => progress.get() * shown.get() >= 1,
+    (open, previous) => {
+      if (open && !previous) scheduleOnRN(setSettled, true)
+    },
+  )
 
   const panelStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: (1 - progress.get() * shown.get()) * width }],
@@ -113,7 +136,7 @@ function SidePanelContent({
           panelStyle,
         ]}
       >
-        {children}
+        <SettledContext.Provider value={settled}>{children}</SettledContext.Provider>
       </Animated.View>
     </Animated.View>
   )

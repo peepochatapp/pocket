@@ -1,5 +1,5 @@
 import * as Haptics from 'expo-haptics'
-import { useEffect, useMemo, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { Gesture, GestureDetector } from 'react-native-gesture-handler'
 import Animated, {
@@ -11,6 +11,7 @@ import Animated, {
   withSequence,
   withSpring,
   withTiming,
+  type SharedValue,
 } from 'react-native-reanimated'
 import { scheduleOnRN } from 'react-native-worklets'
 
@@ -29,6 +30,80 @@ function selectionTick() {
 
 function longPressTick() {
   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
+}
+
+function SwipeActions({ unread, offset }: { unread: boolean; offset: SharedValue<number> }) {
+  const colors = useTheme()
+  const readStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(-offset.get(), [0, ACTION_DISTANCE], [0.7, 1], 'clamp') }],
+  }))
+  const deleteStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: interpolate(offset.get(), [0, ACTION_DISTANCE], [0.7, 1], 'clamp') }],
+  }))
+  const readBackground = useAnimatedStyle(() => ({ opacity: offset.get() < 0 ? 1 : 0 }))
+  const deleteBackground = useAnimatedStyle(() => ({ opacity: offset.get() > 0 ? 1 : 0 }))
+
+  return (
+    <>
+      <Animated.View
+        style={[
+          styles.action,
+          styles.readAction,
+          { backgroundColor: colors.primary },
+          readBackground,
+        ]}
+      >
+        <Animated.View style={[styles.actionContent, readStyle]}>
+          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>
+            {unread ? 'Read' : 'Unread'}
+          </Text>
+          <Icon name={unread ? 'markRead' : 'undo'} size={22} color={colors.primaryForeground} />
+        </Animated.View>
+      </Animated.View>
+      <Animated.View
+        style={[
+          styles.action,
+          styles.deleteAction,
+          { backgroundColor: colors.destructive },
+          deleteBackground,
+        ]}
+      >
+        <Animated.View style={[styles.actionContent, deleteStyle]}>
+          <Icon name="delete" size={22} color="#FFFFFF" />
+          <Text style={[styles.actionLabel, { color: '#FFFFFF' }]}>Delete</Text>
+        </Animated.View>
+      </Animated.View>
+    </>
+  )
+}
+
+function SelectionCheck({
+  selected,
+  selectMode,
+}: {
+  selected: boolean
+  selectMode: SharedValue<number>
+}) {
+  const colors = useTheme()
+  const checkStyle = useAnimatedStyle(() => ({
+    opacity: selectMode.get(),
+    transform: [{ scale: interpolate(selectMode.get(), [0, 1], [0.6, 1]) }],
+  }))
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.checkSlot, checkStyle]}>
+      <View
+        style={[
+          styles.checkbox,
+          selected
+            ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
+            : { backgroundColor: colors.backgroundElement, borderColor: colors.inputBorder },
+        ]}
+      >
+        {selected ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
+      </View>
+    </Animated.View>
+  )
 }
 
 export function SwipeableNotificationRow({
@@ -56,6 +131,10 @@ export function SwipeableNotificationRow({
 }) {
   const colors = useTheme()
   const window = useWindowDimensions()
+  const [actionsMounted, setActionsMounted] = useState(peek)
+  const [checkMounted, setCheckMounted] = useState(selecting)
+  if (peek && !actionsMounted) setActionsMounted(true)
+  if (selecting && !checkMounted) setCheckMounted(true)
   const width = useSharedValue(window.width)
   const offset = useSharedValue(0)
   const armed = useSharedValue(0)
@@ -86,6 +165,7 @@ export function SwipeableNotificationRow({
       .enabled(!selecting)
       .activeOffsetX([-14, 14])
       .failOffsetY([-10, 10])
+      .onBegin(() => scheduleOnRN(setActionsMounted, true))
       .onUpdate((event) => {
         const limit = width.get()
         offset.set(Math.max(-limit, Math.min(limit, event.translationX)))
@@ -152,22 +232,8 @@ export function SwipeableNotificationRow({
     opacity: 1 - selectMode.get(),
     transform: [{ scale: interpolate(selectMode.get(), [0, 1], [1, 0.6]) }],
   }))
-  const checkStyle = useAnimatedStyle(() => ({
-    opacity: selectMode.get(),
-    transform: [{ scale: interpolate(selectMode.get(), [0, 1], [0.6, 1]) }],
-  }))
   const rowStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.get() }] }))
   const pressedStyle = useAnimatedStyle(() => ({ opacity: pressed.get() * 0.08 }))
-  const readStyle = useAnimatedStyle(() => ({
-    opacity: offset.get() < 0 ? 1 : 0,
-    transform: [{ scale: interpolate(-offset.get(), [0, ACTION_DISTANCE], [0.7, 1], 'clamp') }],
-  }))
-  const deleteStyle = useAnimatedStyle(() => ({
-    opacity: offset.get() > 0 ? 1 : 0,
-    transform: [{ scale: interpolate(offset.get(), [0, ACTION_DISTANCE], [0.7, 1], 'clamp') }],
-  }))
-  const readBackground = useAnimatedStyle(() => ({ opacity: offset.get() < 0 ? 1 : 0 }))
-  const deleteBackground = useAnimatedStyle(() => ({ opacity: offset.get() > 0 ? 1 : 0 }))
 
   const readLabel = unread ? 'Mark read' : 'Mark unread'
 
@@ -198,34 +264,7 @@ export function SwipeableNotificationRow({
         }
       }}
     >
-      <Animated.View
-        style={[
-          styles.action,
-          styles.readAction,
-          { backgroundColor: colors.primary },
-          readBackground,
-        ]}
-      >
-        <Animated.View style={[styles.actionContent, readStyle]}>
-          <Text style={[styles.actionLabel, { color: colors.primaryForeground }]}>
-            {unread ? 'Read' : 'Unread'}
-          </Text>
-          <Icon name={unread ? 'markRead' : 'undo'} size={22} color={colors.primaryForeground} />
-        </Animated.View>
-      </Animated.View>
-      <Animated.View
-        style={[
-          styles.action,
-          styles.deleteAction,
-          { backgroundColor: colors.destructive },
-          deleteBackground,
-        ]}
-      >
-        <Animated.View style={[styles.actionContent, deleteStyle]}>
-          <Icon name="delete" size={22} color="#FFFFFF" />
-          <Text style={[styles.actionLabel, { color: '#FFFFFF' }]}>Delete</Text>
-        </Animated.View>
-      </Animated.View>
+      {actionsMounted ? <SwipeActions unread={unread} offset={offset} /> : null}
 
       <GestureDetector gesture={gesture}>
         <Animated.View
@@ -243,21 +282,7 @@ export function SwipeableNotificationRow({
             <Animated.View style={[!unread && !selecting && styles.read, avatarStyle]}>
               {avatar}
             </Animated.View>
-            <Animated.View pointerEvents="none" style={[styles.checkSlot, checkStyle]}>
-              <View
-                style={[
-                  styles.checkbox,
-                  selected
-                    ? { backgroundColor: colors.primary, borderColor: colors.chatLink }
-                    : {
-                        backgroundColor: colors.backgroundElement,
-                        borderColor: colors.inputBorder,
-                      },
-                ]}
-              >
-                {selected ? <Icon name="check" size={14} color={colors.primaryForeground} /> : null}
-              </View>
-            </Animated.View>
+            {checkMounted ? <SelectionCheck selected={selected} selectMode={selectMode} /> : null}
           </View>
           <View style={[styles.content, !unread && !selected && styles.read]}>{children}</View>
         </Animated.View>
