@@ -85,7 +85,7 @@ import {
   type ReplyTarget,
 } from '@/lib/chat/reply-threads'
 import type { UserCardTarget } from '@/lib/chat/user-card'
-import type { EmoteEntry } from '@/lib/emotes/emotes'
+import type { EmoteStack } from '@/lib/chat/message-tokens'
 import { onUserSearchRequest } from '@/lib/search/user-search'
 
 const PAUSE_OFFSET = 48
@@ -563,7 +563,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   )
   const [pickerOpen, setPickerOpen] = useState(false)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
-  const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
+  const [emoteCard, setEmoteCard] = useState<EmoteStack | null>(null)
   const [automodId, setAutomodId] = useState<string | null>(null)
   const [thread, setThread] = useState<ReplyTarget | null>(null)
   const [replyChannel, setReplyChannel] = useState(channelLogin)
@@ -821,7 +821,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         onClose={() => setUserCard(null)}
         onMention={canSend ? handleMention : undefined}
       />
-      <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
+      <EmoteCardSheet stack={emoteCard} onClose={() => setEmoteCard(null)} />
       <AutomodSheet
         channelLogin={channelLogin}
         rowId={automodId}
@@ -833,7 +833,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         channelLogin={channelLogin}
         onClose={() => setPickerOpen(false)}
         onPick={(code) => composerRef.current?.insert(code)}
-        onInspect={setEmoteCard}
+        onInspect={(emote) => setEmoteCard({ emote, overlays: null })}
       />
     </Animated.View>
   )

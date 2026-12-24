@@ -30,6 +30,8 @@ import {
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller'
 import Animated, {
   Easing,
+  FadeIn,
+  LayoutAnimationConfig,
   makeMutable,
   measure,
   scrollTo,
@@ -45,7 +47,7 @@ import Animated, {
   type SharedValue,
 } from 'react-native-reanimated'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { scheduleOnRN } from 'react-native-worklets'
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { SnackbarSlot } from '@/components/ui/snackbar'
 import { Shape, Spacing } from '@/constants/theme'
@@ -61,6 +63,8 @@ type Props = {
   fill?: boolean
   expandable?: boolean
   expandBy?: number
+  resizable?: boolean
+  onBack?: () => void
   onOpened?: () => void
   onDismissed?: () => void
   background?: ReactNode
@@ -90,6 +94,14 @@ const SheetExpansionContext = createContext<SharedValue<number> | null>(null)
 export function useSheetExpansion(): SharedValue<number> {
   const fallback = useSharedValue(0)
   return useContext(SheetExpansionContext) ?? fallback
+}
+
+type Resize = { chrome: number; maxContent: number }
+
+const SheetResizeContext = createContext<(update: () => void) => void>((update) => update())
+
+export function useSheetResize() {
+  return useContext(SheetResizeContext)
 }
 
 const STACK_SCALE = 0.06
@@ -139,6 +151,8 @@ function SheetPanel({
   fill = false,
   expandable = fill,
   expandBy,
+  resizable = false,
+  onBack,
   onOpened,
   onDismissed,
   background,
@@ -171,6 +185,13 @@ function SheetPanel({
   const startY = useSharedValue(0)
   const decided = useSharedValue(false)
   const dragPhase = useSharedValue(0)
+
+  const [resize, setResize] = useState<Resize | null>(null)
+  const [contentKey, setContentKey] = useState(0)
+  const pendingUpdate = useRef<(() => void) | null>(null)
+  const resizing = useSharedValue(false)
+  const resizeHeight = useSharedValue(0)
+  const resizeTarget = useSharedValue(0)
 
   const depth = useSharedValue(-1)
 
@@ -264,7 +285,7 @@ function SheetPanel({
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height
       panelHeight.set(height)
-      if (expansion.get() === 0) restHeight.set(height)
+      if (expansion.get() === 0 && !resizing.get()) restHeight.set(height)
       const open = pendingOpen.current
       if (open) {
         pendingOpen.current = null
@@ -272,7 +293,7 @@ function SheetPanel({
         open()
       }
     },
-    [expansion, offset, panelHeight, restHeight],
+    [expansion, offset, panelHeight, resizing, restHeight],
   )
 
   const handleRootLayout = useCallback(
@@ -283,12 +304,78 @@ function SheetPanel({
   const keyboardHeight = keyboard.height
   const maxExpansion = useCallback(() => {
     'worklet'
-    if (!expandable) return 0
+    if (!expandable || resizing.get()) return 0
     const { rest, available } = sheetBounds(rootHeight.get(), restFraction, topGapValue.get())
     const base = fill ? rest : Math.min(rest, restHeight.get() || rest)
     const room = Math.max(0, available - base)
     return expandBy === undefined ? room : Math.min(room, Math.max(0, expandBy))
-  }, [expandBy, expandable, fill, restFraction, restHeight, rootHeight, topGapValue])
+  }, [expandBy, expandable, fill, resizing, restFraction, restHeight, rootHeight, topGapValue])
+
+  const commitResize = useCallback((next: Resize) => {
+    const update = pendingUpdate.current
+    if (!update) return
+    pendingUpdate.current = null
+    setResize(next)
+    setContentKey((key) => key + 1)
+    update()
+  }, [])
+
+  const requestResize = useCallback(
+    (update: () => void) => {
+      if (!resizable || fill) {
+        update()
+        return
+      }
+      pendingUpdate.current = update
+      // The current height is locked on the UI thread before the new content
+      // mounts, so the panel never jumps to its new size for a frame.
+      scheduleOnUI(() => {
+        'worklet'
+        const height = panelHeight.get()
+        const { rest } = sheetBounds(rootHeight.get(), restFraction, topGapValue.get())
+        const chrome = PANEL_TOP + sheetPadding(-keyboardHeight.get(), bottomPad)
+        resizeHeight.set(height)
+        resizeTarget.set(height)
+        resizing.set(true)
+        expansion.set(0)
+        scheduleOnRN(commitResize, { chrome, maxContent: Math.max(0, rest - chrome) })
+      })
+    },
+    [
+      bottomPad,
+      commitResize,
+      expansion,
+      fill,
+      keyboardHeight,
+      panelHeight,
+      resizable,
+      resizeHeight,
+      resizeTarget,
+      resizing,
+      restFraction,
+      rootHeight,
+      topGapValue,
+    ],
+  )
+
+  const finishResize = useCallback(() => setResize(null), [])
+
+  const handleContentLayout = (event: LayoutChangeEvent) => {
+    if (!resize) return
+    const target = event.nativeEvent.layout.height + resize.chrome
+    resizeTarget.set(target)
+    resizeHeight.set(
+      withTiming(target, { duration: OPEN_MS, easing: Easing.out(Easing.cubic) }, (finished) => {
+        if (finished) scheduleOnRN(finishResize)
+      }),
+    )
+  }
+
+  useEffect(() => {
+    if (resize || !resizing.get()) return
+    restHeight.set(resizeTarget.get())
+    resizing.set(false)
+  }, [resize, resizeTarget, resizing, restHeight])
 
   useEffect(() => {
     topGapValue.set(topGap)
@@ -509,14 +596,53 @@ function SheetPanel({
     }
     const transform = [{ translateY: offset.get() + lift }, { scale }]
     if (fill) return { height: cap, maxHeight: cap, paddingBottom, transform }
+    if (resizing.get()) {
+      return {
+        height: resizeHeight.get(),
+        minHeight: 0,
+        maxHeight: available,
+        paddingBottom,
+        transform,
+      }
+    }
     const grown = expansion.get()
-    const minHeight = grown > 0 ? Math.min(available, restHeight.get() + grown) : undefined
-    return { minHeight, maxHeight: cap, paddingBottom, transform }
+    const minHeight = grown > 0 ? Math.min(available, restHeight.get() + grown) : 0
+    return { height: 'auto' as const, minHeight, maxHeight: cap, paddingBottom, transform }
   })
+
+  const footerStyle = useAnimatedStyle(() => ({
+    transform: [
+      {
+        translateY: resizing.get() ? Math.max(0, resizeHeight.get() - resizeTarget.get()) : 0,
+      },
+    ],
+  }))
 
   const baseStyle = useAnimatedStyle(() => ({
     height: sheetPadding(-keyboardHeight.get(), bottomPad),
   }))
+
+  const content = (
+    <>
+      <SheetScrollContext.Provider value={scrollBinding}>{children}</SheetScrollContext.Provider>
+      {footer ? (
+        <Animated.View
+          style={[
+            styles.footer,
+            {
+              backgroundColor: colors.tray,
+              borderTopColor: colors.inputBorder,
+              marginBottom: -bottomPad,
+              paddingBottom: bottomPad + Spacing.two,
+            },
+            footerStyle,
+          ]}
+        >
+          {footer}
+        </Animated.View>
+      ) : null}
+    </>
+  )
 
   return (
     <Modal
@@ -525,7 +651,7 @@ function SheetPanel({
       animationType="none"
       statusBarTranslucent
       navigationBarTranslucent
-      onRequestClose={onClose}
+      onRequestClose={onBack ? () => requestResize(onBack) : onClose}
     >
       <GestureHandlerRootView style={styles.root} onLayout={handleRootLayout}>
         <Animated.View
@@ -569,24 +695,24 @@ function SheetPanel({
                 />
               ) : null}
               <View style={[styles.grabber, { backgroundColor: colors.textSecondary }]} />
-              <SheetScrollContext.Provider value={scrollBinding}>
-                {children}
-              </SheetScrollContext.Provider>
-              {footer ? (
-                <View
-                  style={[
-                    styles.footer,
-                    {
-                      backgroundColor: colors.tray,
-                      borderTopColor: colors.inputBorder,
-                      marginBottom: -bottomPad,
-                      paddingBottom: bottomPad + Spacing.two,
-                    },
-                  ]}
-                >
-                  {footer}
-                </View>
-              ) : null}
+              {resizable ? (
+                <SheetResizeContext.Provider value={requestResize}>
+                  <Animated.View
+                    key={contentKey}
+                    entering={contentKey > 0 ? FadeIn.duration(OPEN_MS) : undefined}
+                    onLayout={handleContentLayout}
+                    style={
+                      resize
+                        ? { flexGrow: 0, flexShrink: 0, maxHeight: resize.maxContent }
+                        : styles.content
+                    }
+                  >
+                    <LayoutAnimationConfig skipExiting>{content}</LayoutAnimationConfig>
+                  </Animated.View>
+                </SheetResizeContext.Provider>
+              ) : (
+                content
+              )}
             </SheetExpansionContext.Provider>
           </Animated.View>
         </GestureDetector>
@@ -595,6 +721,10 @@ function SheetPanel({
     </Modal>
   )
 }
+
+const GRABBER_HEIGHT = 4
+const GRABBER_GAP = Spacing.two + 2
+const PANEL_TOP = Spacing.two + StyleSheet.hairlineWidth + GRABBER_HEIGHT + GRABBER_GAP
 
 function sheetPadding(keyboard: number, bottomPad: number) {
   'worklet'
@@ -713,6 +843,10 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
   },
+  content: {
+    flexGrow: 1,
+    flexShrink: 1,
+  },
   footer: {
     marginTop: Spacing.three,
     borderTopWidth: StyleSheet.hairlineWidth,
@@ -723,9 +857,9 @@ const styles = StyleSheet.create({
   grabber: {
     alignSelf: 'center',
     width: 32,
-    height: 4,
+    height: GRABBER_HEIGHT,
     borderRadius: 2,
-    marginBottom: Spacing.two + 2,
+    marginBottom: GRABBER_GAP,
     opacity: 0.4,
   },
 })

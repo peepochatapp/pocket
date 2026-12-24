@@ -2,11 +2,12 @@ import { twitchEmoteUrl, type EmoteCatalog, type EmoteEntry } from '@/lib/emotes
 import { matchCheermote, type CheermoteCatalog } from '@/lib/twitch/cheermotes'
 import type { TwitchChatGif, TwitchEmote } from '@/lib/twitch/twitch-chat'
 
-export type EmoteToken = {
-  kind: 'emote'
+export type EmoteStack = {
   emote: EmoteEntry
   overlays: EmoteEntry[] | null
 }
+
+export type EmoteToken = EmoteStack & { kind: 'emote' }
 
 export type MessageToken =
   | { kind: 'text'; text: string }

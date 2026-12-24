@@ -55,14 +55,13 @@ import type {
   ChatRow,
   SourceChannel,
 } from '@/lib/chat/chat-store'
-import type { MessageToken } from '@/lib/chat/message-tokens'
+import type { EmoteStack, MessageToken } from '@/lib/chat/message-tokens'
 import {
   userTargetFromLogin,
   userTargetFromMessage,
   type UserCardTarget,
 } from '@/lib/chat/user-card'
 import { usernameColor } from '@/lib/chat/username-color'
-import type { EmoteEntry } from '@/lib/emotes/emotes'
 import { OUTFIT_FONTS, type ChatFonts } from '@/lib/fonts/chat-font'
 import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 import type { GifMessageAppearance } from '@/lib/peepochat/config'
@@ -71,7 +70,7 @@ import type { TwitchNoticeActor, TwitchSystemMessage } from '@/lib/twitch/twitch
 
 export type ChatPressHandlers = {
   onUserPress?: (target: UserCardTarget) => void
-  onEmotePress?: (emote: EmoteEntry) => void
+  onEmotePress?: (stack: EmoteStack) => void
   onReplyPress?: (row: ChatMessageRow) => void
 }
 
@@ -241,7 +240,7 @@ export function renderInline(
             key={index}
             emote={token.emote}
             overlays={token.overlays}
-            onPress={onEmotePress ? () => onEmotePress(token.emote) : undefined}
+            onPress={onEmotePress ? () => onEmotePress(token) : undefined}
             onLongPress={onLongPress}
           />,
         )

@@ -24,7 +24,7 @@ import {
   type UserCardTarget,
 } from '@/lib/chat/user-card'
 import { usernameColor } from '@/lib/chat/username-color'
-import type { EmoteEntry } from '@/lib/emotes/emotes'
+import type { EmoteStack } from '@/lib/chat/message-tokens'
 import { BLOCKED_USER_NAME } from '@/lib/twitch/blocked-users'
 
 type Props = {
@@ -47,7 +47,7 @@ export function ReplyThreadSheet({
   const colors = useTheme()
   const [shown, setShown] = useState(seed)
   const [userCard, setUserCard] = useState<UserCardTarget | null>(null)
-  const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
+  const [emoteCard, setEmoteCard] = useState<EmoteStack | null>(null)
 
   if (seed && seed !== shown) {
     setShown(seed)
@@ -75,7 +75,7 @@ export function ReplyThreadSheet({
         onClose={() => setUserCard(null)}
         onMention={onMention}
       />
-      <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
+      <EmoteCardSheet stack={emoteCard} onClose={() => setEmoteCard(null)} />
     </Sheet>
   )
 }
@@ -85,7 +85,7 @@ type Handlers = {
   selectedId: string | null
   onSelect?: (target: ReplyTarget) => void
   onUserPress: (target: UserCardTarget) => void
-  onEmotePress: (emote: EmoteEntry) => void
+  onEmotePress: (stack: EmoteStack) => void
 }
 
 function ThreadBody({

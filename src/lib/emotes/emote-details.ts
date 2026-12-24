@@ -21,6 +21,10 @@ export type EmoteDetails = {
   kind: string | null
 }
 
+export function emoteKey(emote: EmoteEntry) {
+  return `${emote.provider}:${emote.id}`
+}
+
 export function emotePageUrl(emote: EmoteEntry): string | null {
   const id = encodeURIComponent(emote.id)
   switch (emote.provider) {
@@ -128,7 +132,7 @@ const cache = new Map<string, Promise<EmoteDetails>>()
 
 export function loadEmoteDetails(emote: EmoteEntry): Promise<EmoteDetails> {
   if (emote.provider === 'bttv') return Promise.resolve(bttvDetails(emote))
-  const key = `${emote.provider}:${emote.id}`
+  const key = emoteKey(emote)
   let pending = cache.get(key)
   if (!pending) {
     const loader =

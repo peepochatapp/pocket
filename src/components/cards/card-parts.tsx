@@ -130,6 +130,24 @@ export function CircleButton({
   )
 }
 
+export function BackButton({ onPress }: { onPress: () => void }) {
+  const colors = useTheme()
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      hitSlop={8}
+      style={({ pressed }) => [
+        styles.back,
+        pressed && { backgroundColor: colors.backgroundElement },
+      ]}
+    >
+      <Icon name="back" size={22} color={colors.text} />
+    </Pressable>
+  )
+}
+
 export function PageHeader({
   title,
   onBack,
@@ -142,18 +160,7 @@ export function PageHeader({
   const colors = useTheme()
   return (
     <View style={styles.pageHeader}>
-      <Pressable
-        onPress={onBack}
-        accessibilityRole="button"
-        accessibilityLabel="Back"
-        hitSlop={8}
-        style={({ pressed }) => [
-          styles.back,
-          pressed && { backgroundColor: colors.backgroundElement },
-        ]}
-      >
-        <Icon name="back" size={22} color={colors.text} />
-      </Pressable>
+      <BackButton onPress={onBack} />
       <Text style={[styles.pageTitle, { color: colors.text }]} numberOfLines={1}>
         {title}
       </Text>

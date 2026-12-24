@@ -62,7 +62,7 @@ import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore, type ChatRow, type SourceChannel } from '@/lib/chat/chat-store'
 import type { UserCardTarget } from '@/lib/chat/user-card'
-import type { EmoteEntry } from '@/lib/emotes/emotes'
+import type { EmoteStack } from '@/lib/chat/message-tokens'
 import {
   collectRecentSearchUsers,
   describeChatSearchFilter,
@@ -169,7 +169,7 @@ export function SearchScreen({
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [chipMenu, setChipMenu] = useState<{ index: number; anchor: MenuAnchor } | null>(null)
   const [userCard, setUserCard] = useState<{ target: UserCardTarget; channel: string } | null>(null)
-  const [emoteCard, setEmoteCard] = useState<EmoteEntry | null>(null)
+  const [emoteCard, setEmoteCard] = useState<EmoteStack | null>(null)
   const inputRef = useRef<TextInputInstance>(null)
 
   const knownChannels = useMemo<ChatSearchChannel[]>(
@@ -618,7 +618,7 @@ export function SearchScreen({
         channelLogin={userCard?.channel ?? ''}
         onClose={() => setUserCard(null)}
       />
-      <EmoteCardSheet emote={emoteCard} onClose={() => setEmoteCard(null)} />
+      <EmoteCardSheet stack={emoteCard} onClose={() => setEmoteCard(null)} />
     </AdaptiveDialog>
   )
 }
@@ -1053,7 +1053,7 @@ const SearchResultRow = memo(function SearchResultRow({
   colors: ThemeColors
   onPress: (result: ChatSearchResult) => void
   onUserPress: (target: UserCardTarget, channel: string) => void
-  onEmotePress: (emote: EmoteEntry) => void
+  onEmotePress: (stack: EmoteStack) => void
 }) {
   const userPress = useCallback(
     (target: UserCardTarget) => onUserPress(target, result.channel),
