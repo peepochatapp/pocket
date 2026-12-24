@@ -3,7 +3,7 @@ import { StyleSheet, Text, type StyleProp, type ViewStyle } from 'react-native'
 import { Icon, type IconName } from '@/components/ui/icon'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
 import { MorphPressable } from '@/components/ui/morph-pressable'
-import { Fonts, Shape, ShineBorderWidth, Spacing, type ThemeColors } from '@/constants/theme'
+import { Fonts, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { useTheme } from '@/hooks/use-theme'
 
 export type ButtonVariant = 'filled' | 'tonal' | 'neutral' | 'text'
@@ -37,8 +37,8 @@ function palette(colors: ThemeColors, variant: ButtonVariant, destructive: boole
   switch (variant) {
     case 'filled':
       return {
-        background: colors.shineBase,
-        pressed: colors.shineBase,
+        background: colors.primary,
+        pressed: colors.primary,
         content: colors.primaryForeground,
       }
     case 'tonal':
@@ -91,7 +91,7 @@ export function Button({
   const metrics = SIZES[size]
   const tone = palette(colors, variant, destructive)
   const inactive = busy || disabled
-  const shine = variant === 'filled' && !destructive
+  const emphasized = variant === 'filled' && !destructive
   return (
     <MorphPressable
       onPress={onPress}
@@ -110,11 +110,6 @@ export function Button({
           backgroundColor: pressed ? tone.pressed : tone.background,
           opacity: disabled ? 0.45 : 1,
         },
-        shine && {
-          borderColor: colors.shine,
-          borderWidth: ShineBorderWidth,
-          experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-        },
         pressed && (variant === 'filled' || variant === 'tonal') && styles.pressedFill,
         style,
       ]}
@@ -128,7 +123,7 @@ export function Button({
         style={[
           styles.label,
           { color: tone.content, fontSize: metrics.font },
-          shine && styles.shineLabel,
+          emphasized && styles.emphasizedLabel,
         ]}
         numberOfLines={1}
       >
@@ -153,7 +148,7 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontFamily: Fonts.semiBold,
   },
-  shineLabel: {
+  emphasizedLabel: {
     fontFamily: Fonts.bold,
   },
 })

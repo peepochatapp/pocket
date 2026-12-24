@@ -32,7 +32,7 @@ import {
 import { Collapse } from '@/components/ui/collapse'
 import { Icon } from '@/components/ui/icon'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
-import { Fonts, Motion, PressedOpacity, Shape, ShineBorderWidth, Spacing } from '@/constants/theme'
+import { Fonts, Motion, PressedOpacity, Shape, Spacing } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatRole } from '@/hooks/chat/use-chat'
@@ -600,9 +600,7 @@ function SendButton({
         style={[
           styles.send,
           {
-            borderColor: colors.shine,
-            experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
-            backgroundColor: colors.shineBase,
+            backgroundColor: colors.primary,
             opacity: !ready ? 0.55 : pressed ? PressedOpacity.filled : 1,
           },
           animatedStyle,
@@ -662,7 +660,6 @@ const styles = StyleSheet.create({
   send: {
     width: CONTROL_HEIGHT,
     height: CONTROL_HEIGHT,
-    borderWidth: ShineBorderWidth,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

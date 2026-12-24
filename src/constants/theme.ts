@@ -37,7 +37,6 @@ export const Colors = {
     chatFirstMessage: '#00A865',
     chatAutomod: '#EB0400',
     shineBase: '#6E11B0',
-    shine: '#8E44C3',
     destructive: '#E7000B',
     live: '#EB0400',
     ping: '#F23F43',
@@ -83,7 +82,6 @@ export const Colors = {
     chatFirstMessage: '#00DB84',
     chatAutomod: '#FF6B6B',
     shineBase: '#6E11B0',
-    shine: '#8E44C3',
     destructive: '#FF6467',
     live: '#EB0400',
     ping: '#F23F43',
@@ -140,8 +138,6 @@ export const Motion = {
   effects: spring(1, 1600),
   slowEffects: spring(1, 800),
 } as const
-
-export const ShineBorderWidth = 2
 
 export const PressedOpacity = {
   filled: 0.85,

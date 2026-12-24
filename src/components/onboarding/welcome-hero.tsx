@@ -20,7 +20,7 @@ import {
   TOP_BAR_HEIGHT,
 } from '@/components/chrome/constants'
 import { Icon } from '@/components/ui/icon'
-import { ChatMetrics, Fonts, Radius, ShineBorderWidth, Spacing } from '@/constants/theme'
+import { ChatMetrics, Fonts, Radius, Spacing } from '@/constants/theme'
 import { usePerformance } from '@/context/performance-context'
 import { readableUsernameColor } from '@/lib/chat/username-color'
 import { useResolvedScheme, useTheme } from '@/hooks/use-theme'
@@ -463,9 +463,7 @@ function ShowcaseComposer() {
         style={[
           styles.composerSend,
           {
-            backgroundColor: colors.shineBase,
-            borderColor: colors.shine,
-            experimental_backgroundImage: `linear-gradient(to bottom, ${colors.shineBase}, ${colors.shine}, ${colors.shineBase})`,
+            backgroundColor: colors.primary,
             opacity: 0.55,
           },
         ]}
@@ -697,7 +695,6 @@ const styles = StyleSheet.create({
     width: COMPOSER_HEIGHT,
     height: COMPOSER_HEIGHT,
     borderRadius: COMPOSER_HEIGHT / 2,
-    borderWidth: ShineBorderWidth,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
