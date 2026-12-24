@@ -214,3 +214,13 @@ export function formatTimestamp(iso: string, format: MessageTimestampFormat): st
     ? `${twelve}:${minutes}`
     : `${twelve}:${minutes} ${hours < 12 ? 'AM' : 'PM'}`
 }
+
+const sentDateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' })
+
+export function formatSentAt(iso: string, format: MessageTimestampFormat): string | null {
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return null
+  const twelveHour = format === '12-hour' || format === '12-hour-meridiem'
+  const time = formatTimestamp(iso, twelveHour ? '12-hour-meridiem' : '24-hour')
+  return `Sent at ${time} on ${sentDateFormat.format(date)}`
+}

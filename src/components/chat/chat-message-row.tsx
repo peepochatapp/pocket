@@ -46,7 +46,7 @@ import {
   type SwipeRowStore,
 } from '@/components/chrome/message-swipe'
 import { Icon, type IconName } from '@/components/ui/icon'
-import type { MenuAnchor } from '@/components/ui/popover-menu'
+import type { MenuAnchor, TouchPoint } from '@/components/ui/popover-menu'
 import { ChatMetrics, Spacing, type ThemeColors } from '@/constants/theme'
 import type {
   ChatAutomodRow,
@@ -79,7 +79,9 @@ type RowProps = ChatPressHandlers & {
   row: ChatRow
   colors: ThemeColors
   striped?: boolean
-  onLongPress?: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
+  dimHistorical?: boolean
+  timestampSlot?: ReactNode
+  onLongPress?: (row: ChatMessageRow, anchor?: MenuAnchor, touch?: TouchPoint) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }
 
@@ -268,12 +270,7 @@ export function Timestamp({
   const display = useChatDisplay()
   if (!value && !channel) return null
   const text = value ? (
-    <Text
-      style={[
-        styles.timestamp,
-        { fontSize: Math.max(9, fontSize - 3), color: colors.chatTimestamp },
-      ]}
-    >
+    <Text style={timestampStyle(fontSize, colors)}>
       {value}
       {' '}
     </Text>
@@ -285,6 +282,14 @@ export function Timestamp({
       {text}
     </>
   )
+}
+
+export function timestampStyle(fontSize: number, colors: ThemeColors): TextStyle {
+  return {
+    ...styles.timestamp,
+    fontSize: Math.max(9, fontSize - 3),
+    color: colors.chatTimestamp,
+  }
 }
 
 function inlineSquare(size: number, fontSize: number, gap: number) {
@@ -531,6 +536,8 @@ function MessageRow({
   row,
   colors,
   striped,
+  dimHistorical = true,
+  timestampSlot,
   onLongPress,
   onUserPress,
   onEmotePress,
@@ -577,7 +584,9 @@ function MessageRow({
         onLongPress={longPress}
         suppressHighlighting
       >
-        <Timestamp value={timestamp} fontSize={display.fontSize} colors={colors} />
+        {timestampSlot ?? (
+          <Timestamp value={timestamp} fontSize={display.fontSize} colors={colors} />
+        )}
         {badgeList(row, display, colors)}
         <Text
           style={[display.fonts.semiBold, { color: nameColor }]}
@@ -658,7 +667,7 @@ function MessageRow({
           borderLeftWidth: 3,
           paddingLeft: ROW_PADDING - 3,
         },
-        row.historical && styles.historical,
+        dimHistorical && row.historical && styles.historical,
         row.deleted && !hidden && styles.deleted,
       ]}
     >
@@ -1199,16 +1208,16 @@ export const ChatRowView = memo(function ChatRowView({
     raise(true)
     return () => raise(false)
   }, [raise, swiping])
-  const touchX = useRef<number | undefined>(undefined)
+  const touch = useRef<TouchPoint | undefined>(undefined)
   const handleLongPress = useMemo(
     () =>
       onLongPress
         ? (pressed: ChatMessageRow) => {
             const view = rowRef.current
-            const pressX = touchX.current
-            if (!view) return onLongPress(pressed, undefined, pressX)
+            const pressedAt = touch.current
+            if (!view) return onLongPress(pressed, undefined, pressedAt)
             view.measureInWindow((x, y, width, height) =>
-              onLongPress(pressed, { x, y, width, height }, pressX),
+              onLongPress(pressed, { x, y, width, height }, pressedAt),
             )
           }
         : undefined,
@@ -1232,7 +1241,7 @@ export const ChatRowView = memo(function ChatRowView({
       onTouchStart={
         onLongPress || onTouchRow
           ? (event) => {
-              touchX.current = event.nativeEvent.pageX
+              touch.current = { x: event.nativeEvent.pageX, y: event.nativeEvent.pageY }
               onTouchRow?.(row)
             }
           : undefined
@@ -1257,6 +1266,8 @@ export function ChatRowBody({
   row,
   colors,
   striped,
+  dimHistorical = true,
+  timestampSlot,
   onLongPress,
   onAutomodPress,
   onUserPress,
@@ -1270,6 +1281,8 @@ export function ChatRowBody({
           row={row}
           colors={colors}
           striped={striped}
+          dimHistorical={dimHistorical}
+          timestampSlot={timestampSlot}
           onLongPress={onLongPress}
           onUserPress={onUserPress}
           onEmotePress={onEmotePress}
@@ -1384,6 +1397,7 @@ function SelectionTint({ active, colors }: { active: boolean; colors: ThemeColor
 }
 
 const ROW_PADDING = Spacing.three - 4
+export const HISTORICAL_OPACITY = 0.5
 
 const styles = StyleSheet.create({
   row: {
@@ -1445,7 +1459,7 @@ const styles = StyleSheet.create({
     fontSize: 11,
   },
   historical: {
-    opacity: 0.5,
+    opacity: HISTORICAL_OPACITY,
   },
   jumpFlash: {
     ...StyleSheet.absoluteFill,

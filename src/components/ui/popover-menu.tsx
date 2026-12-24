@@ -18,6 +18,7 @@ import { useTheme } from '@/hooks/use-theme'
 import { toggleHaptic } from '@/lib/ui/haptics'
 
 export type MenuAnchor = { x: number; y: number; width: number; height: number }
+export type TouchPoint = { x: number; y: number }
 
 export const POPOVER_MENU_WIDTH = 216
 export const POPOVER_MENU_RADIUS = Shape.large
@@ -81,14 +82,12 @@ export function PopoverMenuRow({
   label,
   destructive = false,
   disabled = false,
-  submenu = false,
   onPress,
 }: {
   icon: IconName
   label: string
   destructive?: boolean
   disabled?: boolean
-  submenu?: boolean
   onPress: () => void
 }) {
   const colors = useTheme()
@@ -106,10 +105,9 @@ export function PopoverMenuRow({
       ]}
     >
       <Icon name={icon} size={20} color={color} />
-      <Text style={[styles.label, submenu && styles.grow, { color }]} numberOfLines={1}>
+      <Text style={[styles.label, { color }]} numberOfLines={1}>
         {label}
       </Text>
-      {submenu ? <Icon name="chevronRight" size={18} color={colors.textSecondary} /> : null}
     </Pressable>
   )
 }
@@ -255,9 +253,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     fontSize: 14,
     fontFamily: Fonts.medium,
-  },
-  grow: {
-    flexGrow: 1,
   },
   box: {
     width: 18,

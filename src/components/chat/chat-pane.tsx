@@ -65,7 +65,7 @@ import { MessageActionsMenu, type MessageMenuTarget } from '@/components/chat/me
 import { ReplyThreadSheet } from '@/components/chat/reply-thread-sheet'
 import { Icon } from '@/components/ui/icon'
 import { MorphPressable } from '@/components/ui/morph-pressable'
-import type { MenuAnchor } from '@/components/ui/popover-menu'
+import type { MenuAnchor, TouchPoint } from '@/components/ui/popover-menu'
 import { Fonts, Motion, PressedOpacity, Shape, Spacing, type ThemeColors } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
@@ -151,7 +151,7 @@ function ChatMessages({
   colors: ThemeColors
   selection: Selection
   swipe: ListSwipe | null
-  onLongPress: (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => void
+  onLongPress: (row: ChatMessageRow, anchor?: MenuAnchor, touch?: TouchPoint) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
   const allRows = useChatRows(channelLogin)
@@ -684,9 +684,9 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   const handleAutomodPress = useCallback((row: ChatAutomodRow) => setAutomodId(row.id), [])
 
   const handleLongPress = useCallback(
-    (row: ChatMessageRow, anchor?: MenuAnchor, touchX?: number) => {
+    (row: ChatMessageRow, anchor?: MenuAnchor, touch?: TouchPoint) => {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-      setSelected({ row, anchor: anchor ?? null, touchX: touchX ?? null })
+      setSelected({ row, anchor: anchor ?? null, touch: touch ?? null })
       setSelectedId(row.id)
     },
     [],
