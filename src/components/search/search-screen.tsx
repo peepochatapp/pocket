@@ -125,12 +125,19 @@ export type SearchRequest = {
   user?: string | null
 }
 
-function useSearchRows(scope: string[], allLogins: string[], visible: boolean) {
+function useSearchRows(scope: string[], active: boolean, visible: boolean) {
   const [snapshot, setSnapshot] = useState<ReadonlyMap<string, readonly ChatRow[]> | null>(null)
   const [snapshotFor, setSnapshotFor] = useState(false)
   if (visible !== snapshotFor) {
     setSnapshotFor(visible)
-    if (visible) setSnapshot(new Map(allLogins.map((login) => [login, chatStore.getRows(login)])))
+    if (visible) setSnapshot(new Map())
+  } else if (visible && active && snapshot) {
+    const missing = scope.filter((login) => !snapshot.has(login))
+    if (missing.length > 0) {
+      const next = new Map(snapshot)
+      for (const login of missing) next.set(login, chatStore.getRows(login))
+      setSnapshot(next)
+    }
   }
   const release = useCallback(() => setSnapshot(null), [])
 
@@ -218,14 +225,16 @@ export function SearchScreen({
     () => resolveSearchChannelLogins(parsed, knownChannels),
     [knownChannels, parsed],
   )
-  const allLogins = useMemo(() => knownChannels.map((channel) => channel.login), [knownChannels])
-  const { rows: channelRows, release: releaseRows } = useSearchRows(scopeLogins, allLogins, visible)
-
   const token = useMemo(
     () => getChatSearchTokenAtCursor(remainder, Math.min(cursor, remainder.length)),
     [cursor, remainder],
   )
   const wantsUsers = filterSheetOpen || getChatSearchTokenFilterKey(token) === 'from'
+  const { rows: channelRows, release: releaseRows } = useSearchRows(
+    scopeLogins,
+    hasQuery || wantsUsers,
+    visible,
+  )
   const users = useMemo(
     () => (wantsUsers ? collectRecentSearchUsers(channelRows, display.blocked) : []),
     [channelRows, display.blocked, wantsUsers],

@@ -5,6 +5,7 @@ import {
   useCallback,
   useDeferredValue,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -221,7 +222,7 @@ export function EmotePicker({
           {searching ? (
             <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.tray }]}>
               <SearchResults
-                key={needle}
+                needle={needle}
                 results={results}
                 colors={colors}
                 onPick={onPick}
@@ -609,7 +610,7 @@ const EmotePage = memo(function EmotePage({
           keyboardDismissMode="on-drag"
           initialNumToRender={14}
           maxToRenderPerBatch={10}
-          windowSize={9}
+          windowSize={5}
           removeClippedSubviews
           contentContainerStyle={styles.listContent}
         />
@@ -802,18 +803,24 @@ function useGridItem(
 }
 
 function SearchResults({
+  needle,
   results,
   colors,
   onPick,
   onInspect,
 }: {
+  needle: string
   results: EmoteEntry[]
   colors: ThemeColors
   onPick: (code: string) => void
   onInspect?: (emote: EmoteEntry) => void
 }) {
   const display = useChatDisplay()
+  const listRef = useRef<FlatList<Item>>(null)
   const [width, setWidth] = useState(0)
+  useLayoutEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false })
+  }, [needle])
   const gridWidth = width - GRID_PAD * 2
   const columns = Math.max(5, Math.floor(gridWidth / MIN_CELL))
   const unit = gridWidth / columns
@@ -834,6 +841,7 @@ function SearchResults({
       ) : (
         <SheetScrollable>
           <FlatList
+            ref={listRef}
             style={styles.list}
             data={layout.items}
             keyExtractor={(item) => item.key}
@@ -847,7 +855,7 @@ function SearchResults({
             keyboardDismissMode="on-drag"
             initialNumToRender={12}
             maxToRenderPerBatch={10}
-            windowSize={9}
+            windowSize={5}
             removeClippedSubviews
             contentContainerStyle={[styles.listContent, styles.resultsContent]}
           />

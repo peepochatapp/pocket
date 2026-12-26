@@ -1,5 +1,6 @@
 package lol.rcw.peepochat.backgroundconnection
 
+import android.app.Application
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -39,6 +40,7 @@ class BackgroundConnectionModule : Module() {
     get() = appContext.reactContext ?: throw IllegalStateException("React context is gone")
 
   private var dataSaverReceiver: BroadcastReceiver? = null
+  private val animationPauser = AnimationPauser()
 
   override fun definition() = ModuleDefinition {
     Name("BackgroundConnection")
@@ -54,10 +56,12 @@ class BackgroundConnectionModule : Module() {
     OnCreate {
       instance = WeakReference(this@BackgroundConnectionModule)
       registerDataSaverReceiver()
+      application?.registerActivityLifecycleCallbacks(animationPauser)
     }
 
     OnDestroy {
       unregisterDataSaverReceiver()
+      application?.unregisterActivityLifecycleCallbacks(animationPauser)
       if (instance?.get() === this@BackgroundConnectionModule) instance = null
     }
 
@@ -121,6 +125,9 @@ class BackgroundConnectionModule : Module() {
       context.startActivity(intent)
     }
   }
+
+  private val application: Application?
+    get() = appContext.reactContext?.applicationContext as? Application
 
   private fun isDataSaverEnabled(): Boolean {
     val manager = appContext.reactContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager

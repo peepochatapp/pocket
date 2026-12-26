@@ -55,6 +55,8 @@ export type EmoteSearchIndex = {
   byProvider: readonly IndexedEmote[]
 }
 
+export const EMPTY_EMOTE_INDEX: EmoteSearchIndex = { byProvider: [] }
+
 const NO_CATALOG: EmoteCatalog = new Map()
 const indexes = new WeakMap<readonly EmoteEntry[], WeakMap<EmoteCatalog, EmoteSearchIndex>>()
 

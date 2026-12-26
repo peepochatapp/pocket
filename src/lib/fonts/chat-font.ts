@@ -35,7 +35,7 @@ const WEIGHTS: Record<FontWeightName, TextStyle['fontWeight']> = {
   extraBold: '800',
 }
 
-function resolveName(name: string, installed: readonly string[]): ChatFontChoice | null {
+function resolveName(name: string): ChatFontChoice | null {
   const lower = name
     .trim()
     .replace(/^["']|["']$/g, '')
@@ -44,18 +44,15 @@ function resolveName(name: string, installed: readonly string[]): ChatFontChoice
   if (!lower) return null
   if (SYSTEM_NAMES.has(lower)) return { kind: 'system' }
   const wanted = GENERIC_NAMES[lower] ?? lower
-  const family = installed.find((entry) => entry.toLowerCase() === wanted)
+  const family = getSystemFontFamilies().find((entry) => entry.toLowerCase() === wanted)
   return family ? { kind: 'installed', family } : null
 }
 
-export function resolveChatFont(
-  value: string,
-  installed = getSystemFontFamilies(),
-): ChatFontChoice | null {
+export function resolveChatFont(value: string): ChatFontChoice | null {
   const trimmed = value.trim()
   if (!trimmed || trimmed === 'default') return OUTFIT
   for (const name of trimmed.split(',')) {
-    const choice = resolveName(name, installed)
+    const choice = resolveName(name)
     if (choice) return choice
   }
   return null

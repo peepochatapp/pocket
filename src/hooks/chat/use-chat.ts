@@ -25,6 +25,9 @@ export function useChatSession() {
   const { chatUpdateSpeed, pauseSevenTvInBackground } = usePerformance()
   const maxRows = chat.maxLiveMessagesPerChannel
   const signedIn = Boolean(account?.accessToken)
+  const liveNotifications = channels.some(
+    (channel) => channel.liveNotifications ?? highlights.livePushNotificationsEnabled,
+  )
 
   const options = useMemo<ChatStoreOptions>(
     () => ({
@@ -42,6 +45,7 @@ export function useChatSession() {
       pingRules: highlights.pings,
       showSuspiciousActivity: chat.showSuspiciousActivity,
       hideBlockedUsers: chat.hideBlockedUsers,
+      pollLiveInBackground: liveNotifications,
       flushIntervalMs: CHAT_UPDATE_INTERVAL_MS[chatUpdateSpeed],
       sevenTvBackgroundPauseMs: sevenTvPauseMs(pauseSevenTvInBackground),
     }),
@@ -58,6 +62,7 @@ export function useChatSession() {
       highlights.pings,
       chat.showSuspiciousActivity,
       chat.hideBlockedUsers,
+      liveNotifications,
       chatUpdateSpeed,
       pauseSevenTvInBackground,
     ],

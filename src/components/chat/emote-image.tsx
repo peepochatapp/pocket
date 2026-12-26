@@ -24,15 +24,9 @@ export const EmoteImage = memo(function EmoteImage({
 }: Props) {
   const display = useChatDisplay()
   const size = sizeOverride ?? display.emoteSize
-  const [measured, setMeasured] = useState(() => ({
-    url: emote.url,
-    aspect: getEmoteAspect(emote.url, emote.aspect),
-  }))
-  let aspect = measured.aspect
-  if (measured.url !== emote.url) {
-    aspect = getEmoteAspect(emote.url, emote.aspect)
-    setMeasured({ url: emote.url, aspect })
-  }
+  const [measured, setMeasured] = useState<{ url: string; aspect: number } | null>(null)
+  const aspect =
+    measured?.url === emote.url ? measured.aspect : getEmoteAspect(emote.url, emote.aspect)
   const width = Math.round(size * Math.min(aspect, MAX_ASPECT))
   const { slot, top } = inlineFit(size, display.fontSize)
   const frame = { position: 'absolute', left: 0, top, width, height: size } as const

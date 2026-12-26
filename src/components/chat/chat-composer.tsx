@@ -42,6 +42,7 @@ import { findCommandCompletion, type ChatCommand } from '@/lib/chat/commands/def
 import { canModerateChannel, runChatCommand } from '@/lib/chat/commands/run'
 import {
   applyNicknameMentions,
+  EMPTY_EMOTE_INDEX,
   emoteSearchIndex,
   findChatterSuggestions,
   findEmoteSuggestions,
@@ -236,12 +237,18 @@ export function ChatComposer({
   const catalog = useSyncExternalStore(subscribeCatalog, () =>
     chatStore.getEmoteCatalog(channelLogin),
   )
-  const emotes = useMemo(() => emoteSearchIndex(userEmotes, catalog), [userEmotes, catalog])
   const inlineEmotesEnabled = config.chat.inlineEmoteSuggestions
   const { blocked } = useChatDisplay()
-  const emoteCompletionAllowed = word !== null && !draft.startsWith('/')
+  const wordText = word?.word ?? null
+  const emoteCompletionAllowed = wordText !== null && !draft.startsWith('/')
 
-  const colonActive = emoteCompletionAllowed && word.word.startsWith(':')
+  const colonActive = emoteCompletionAllowed && wordText.startsWith(':')
+  const searchesEmotes =
+    colonActive || (emoteCompletionAllowed && inlineEmotesEnabled && !wordText.startsWith('@'))
+  const emotes = useMemo(
+    () => (searchesEmotes ? emoteSearchIndex(userEmotes, catalog) : EMPTY_EMOTE_INDEX),
+    [searchesEmotes, userEmotes, catalog],
+  )
   const needsUserEmotes = accountId !== null && loadedEmotes === null
   useEffect(() => {
     if (needsUserEmotes) void chatStore.loadUserEmotes()
@@ -251,23 +258,23 @@ export function ChatComposer({
   }, [accountId, catalog, channelLogin, colonActive])
 
   const colonEmotes = useMemo(
-    () => (emoteCompletionAllowed && word ? findEmoteSuggestions(word.word, emotes) : []),
-    [emoteCompletionAllowed, emotes, word],
+    () => (emoteCompletionAllowed ? findEmoteSuggestions(wordText, emotes) : []),
+    [emoteCompletionAllowed, emotes, wordText],
   )
 
   const chips = useMemo((): ChipItem[] => {
-    if (!word) return []
-    if (word.word.startsWith('@')) {
+    if (wordText === null) return []
+    if (wordText.startsWith('@')) {
       const all = chatStore.getChatters(channelLogin)
       const chatters = blocked ? all.filter((chatter) => !blocked(null, chatter.login)) : all
-      return findChatterSuggestions(word.word, chatters, nicknameByLogin).map((chatter) => ({
+      return findChatterSuggestions(wordText, chatters, nicknameByLogin).map((chatter) => ({
         kind: 'chatter',
         key: chatter.login,
         chatter,
       }))
     }
     if (!inlineEmotesEnabled || !emoteCompletionAllowed) return []
-    return findInlineEmoteSuggestions(word.word, emotes).map(emoteChip)
+    return findInlineEmoteSuggestions(wordText, emotes).map(emoteChip)
   }, [
     blocked,
     channelLogin,
@@ -275,7 +282,7 @@ export function ChatComposer({
     emotes,
     inlineEmotesEnabled,
     nicknameByLogin,
-    word,
+    wordText,
   ])
   const chipsPickOnSend = chips[0]?.kind === 'chatter'
 

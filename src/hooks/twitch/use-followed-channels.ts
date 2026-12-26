@@ -31,12 +31,14 @@ type Cache = { accountId: string; rows: FollowedChannelRow[]; fetchedAt: number 
 let cache: Cache | null = null
 const avatars = new Map<string, string>()
 
+const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base' })
+
 function compareRows(left: FollowedChannelRow, right: FollowedChannelRow) {
   if (Boolean(left.live) !== Boolean(right.live)) return left.live ? -1 : 1
   if (left.live && right.live && left.live.viewerCount !== right.live.viewerCount) {
     return right.live.viewerCount - left.live.viewerCount
   }
-  return left.displayName.localeCompare(right.displayName, undefined, { sensitivity: 'base' })
+  return nameCollator.compare(left.displayName, right.displayName)
 }
 
 async function loadAvatars(logins: string[], account: TwitchAccount) {

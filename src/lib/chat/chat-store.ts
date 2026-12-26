@@ -243,6 +243,7 @@ export type ChatStoreOptions = {
   pingRules: PingRule[]
   showSuspiciousActivity: boolean
   hideBlockedUsers: boolean
+  pollLiveInBackground: boolean
   flushIntervalMs: number
   sevenTvBackgroundPauseMs: number | null
 }
@@ -258,6 +259,7 @@ const DEFAULT_OPTIONS: ChatStoreOptions = {
   pingRules: [],
   showSuspiciousActivity: true,
   hideBlockedUsers: true,
+  pollLiveInBackground: true,
   flushIntervalMs: 100,
   sevenTvBackgroundPauseMs: null,
 }
@@ -481,6 +483,7 @@ class ChatStore {
   private cached: Map<string, ChannelCache> | null = null
   private cacheLoad: Promise<void> | null = null
   private lastSaveAt = Date.now()
+  private saveQueue: string[] = []
   private readerHasConnected = false
 
   private rateLimiter = new ChatRateLimiter()
@@ -825,10 +828,21 @@ class ChatStore {
     this.eventSub.pump(now)
     this.flushAll()
     this.expireQueuedSends(now)
-    if (this.account && this.channels.length > 0 && now - this.lastLivePollAt >= LIVE_POLL_MS) {
+    if (
+      this.account &&
+      this.channels.length > 0 &&
+      (this.foreground || this.options.pollLiveInBackground) &&
+      now - this.lastLivePollAt >= LIVE_POLL_MS
+    ) {
       void this.pollLive()
     }
-    if (now - this.lastSaveAt >= (this.foreground ? FOREGROUND_SAVE_MS : BACKGROUND_SAVE_MS)) {
+    if (this.foreground) {
+      if (now - this.lastSaveAt >= FOREGROUND_SAVE_MS) {
+        this.lastSaveAt = now
+        this.saveQueue = [...this.channels]
+      }
+      this.saveNextQueued(now)
+    } else if (now - this.lastSaveAt >= BACKGROUND_SAVE_MS) {
       this.saveCache(false)
     }
     if (!this.foreground) this.maybePauseSevenTv(now)
@@ -1622,28 +1636,37 @@ class ChatStore {
     const now = Date.now()
     if (!force && now - this.lastSaveAt < 1000) return
     this.lastSaveAt = now
-    for (const login of this.channels) {
-      const room = this.rooms.get(login)
-      if (!room) continue
-      this.flushRoom(room)
-      if (!room.cacheDirty) continue
-      room.cacheDirty = false
-      // Only chat messages. System notices (chat mode summaries, mod actions,
-      // command feedback) have per-run ids, so the next run would show them
-      // again next to the fresh ones Twitch sends on join.
-      const items: CachedItem[] = []
-      for (let index = room.rows.length - 1; index >= 0; index -= 1) {
-        const row = room.rows[index]!
-        if (row.kind !== 'chat') continue
-        items.push({
-          kind: 'chat',
-          message: row.message,
-          historical: row.historical,
-          deleted: row.deleted,
-        })
-      }
-      saveChannelCache({ login, roomId: room.roomId, savedAt: now, items })
+    this.saveQueue = []
+    for (const login of this.channels) this.saveRoom(login, now)
+  }
+
+  private saveNextQueued(now: number) {
+    let login = this.saveQueue.shift()
+    while (login !== undefined && !this.saveRoom(login, now)) login = this.saveQueue.shift()
+  }
+
+  private saveRoom(login: string, now: number): boolean {
+    const room = this.rooms.get(login)
+    if (!room) return false
+    this.flushRoom(room)
+    if (!room.cacheDirty) return false
+    room.cacheDirty = false
+    // Only chat messages. System notices (chat mode summaries, mod actions,
+    // command feedback) have per-run ids, so the next run would show them
+    // again next to the fresh ones Twitch sends on join.
+    const items: CachedItem[] = []
+    for (let index = room.rows.length - 1; index >= 0; index -= 1) {
+      const row = room.rows[index]!
+      if (row.kind !== 'chat') continue
+      items.push({
+        kind: 'chat',
+        message: row.message,
+        historical: row.historical,
+        deleted: row.deleted,
+      })
     }
+    saveChannelCache({ login, roomId: room.roomId, savedAt: now, items })
+    return true
   }
 
   private buildChatRow(
@@ -1837,7 +1860,8 @@ class ChatStore {
     if (rows) {
       room.rows = rows
       room.cacheDirty = true
-      this.notifyRoom(room)
+      room.dirty = true
+      this.scheduleFlush()
     }
   }
 

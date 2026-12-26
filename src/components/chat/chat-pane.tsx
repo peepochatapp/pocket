@@ -117,6 +117,8 @@ function rowType(row: ChatRow) {
 
 type Selection = { id: string | null; active: boolean }
 
+const NO_SELECTION: Selection = { id: null, active: false }
+
 function ChatCell({
   index: _index,
   style,
@@ -771,7 +773,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
             <ChatMessages
               channelLogin={login}
               colors={colors}
-              selection={selection}
+              selection={login === channelLogin ? selection : NO_SELECTION}
               swipe={listSwipe}
               onLongPress={handleLongPress}
               onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
