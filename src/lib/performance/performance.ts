@@ -10,6 +10,7 @@ export type SystemPerformanceState = {
   reduceMotion: boolean
   powerSave: boolean
   dataSaver: boolean
+  slowDevice: boolean
 }
 
 export type EffectivePerformance = {
@@ -29,6 +30,11 @@ export const CHAT_UPDATE_INTERVAL_MS: Record<ChatUpdateSpeed, number> = {
 }
 
 const BATTERY_SAVER_SEVENTV_PAUSE: SevenTvPause = '1'
+const SLOW_DEVICE_BELOW_KHZ = 2_300_000
+
+export function isSlowCpu(maxFrequencyKhz: number | null) {
+  return maxFrequencyKhz !== null && maxFrequencyKhz < SLOW_DEVICE_BELOW_KHZ
+}
 
 export function sevenTvPauseMs(value: SevenTvPause): number | null {
   return value === 'never' ? null : Number(value) * 60_000

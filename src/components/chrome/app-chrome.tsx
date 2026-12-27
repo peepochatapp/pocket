@@ -36,6 +36,7 @@ import { SearchScreen, type SearchRequest } from '@/components/search/search-scr
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { Motion } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
+import { usePerformance } from '@/context/performance-context'
 import { useSidePanelWidth } from '@/hooks/use-adaptive-layout'
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
 import { useSplitView } from '@/hooks/use-split-view'
@@ -139,6 +140,8 @@ export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
   const { channels, splits, setActiveChannel, config } = usePeepochat()
   const { canSplit, visibleLogins } = useSplitView()
+  const { reduceMotion, system } = usePerformance()
+  const blurSidebar = Platform.OS !== 'web' && !reduceMotion && !system.slowDevice
   useRefreshChannelProfiles()
   const hasPings = useHasUnreadPings()
   const notificationCount = useNotificationUnreadCount()
@@ -504,7 +507,7 @@ export function AppChrome({ children }: PropsWithChildren) {
                   style={[StyleSheet.absoluteFill, overlayStyle]}
                   pointerEvents={sidebarOpen ? 'auto' : 'none'}
                 >
-                  {Platform.OS === 'web' ? null : (
+                  {blurSidebar ? (
                     <BlurView
                       blurTarget={blurTarget}
                       blurMethod="dimezisBlurViewSdk31Plus"
@@ -512,7 +515,7 @@ export function AppChrome({ children }: PropsWithChildren) {
                       tint="dark"
                       style={StyleSheet.absoluteFill}
                     />
-                  )}
+                  ) : null}
                   <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} />
                   <Pressable
                     accessibilityRole="button"

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { AccessibilityInfo, AppState, Platform } from 'react-native'
 import { useReducedMotion } from 'react-native-reanimated'
 
-import type { SystemPerformanceState } from '@/lib/performance/performance'
+import { isSlowCpu, type SystemPerformanceState } from '@/lib/performance/performance'
 
 import { BackgroundConnection } from '../../modules/background-connection'
 
@@ -24,11 +24,20 @@ function readDataSaver() {
   return BackgroundConnection?.isDataSaverEnabled?.() ?? false
 }
 
+function readSlowDevice() {
+  try {
+    return isSlowCpu(BackgroundConnection?.getMaxCpuFrequencyKhz?.() ?? null)
+  } catch {
+    return false
+  }
+}
+
 export function useSystemPerformance(): SystemPerformanceState {
   const reducedAtStart = useReducedMotion()
   const [reduceMotion, setReduceMotion] = useState(reducedAtStart)
   const [powerSave, setPowerSave] = useState(false)
   const [dataSaver, setDataSaver] = useState(readDataSaver)
+  const [slowDevice] = useState(readSlowDevice)
 
   useEffect(() => {
     let mounted = true
@@ -65,5 +74,5 @@ export function useSystemPerformance(): SystemPerformanceState {
     }
   }, [])
 
-  return { reduceMotion, powerSave, dataSaver }
+  return { reduceMotion, powerSave, dataSaver, slowDevice }
 }
