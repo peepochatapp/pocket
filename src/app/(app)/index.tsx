@@ -50,6 +50,7 @@ export default function ChatScreen() {
               channelLogin={login}
               canSend={Boolean(account?.accessToken)}
               focused={login === activeChannelLogin}
+              split={logins.length > 1}
               onFocus={focus}
             />
           </View>

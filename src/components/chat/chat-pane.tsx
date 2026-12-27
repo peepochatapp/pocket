@@ -103,6 +103,7 @@ type Props = {
   channelLogin: string
   canSend: boolean
   focused: boolean
+  split: boolean
   onFocus: () => void
 }
 
@@ -534,18 +535,16 @@ function useKeyboardPadding() {
   })
 }
 
-export function ChatPane({ channelLogin, canSend, focused, onFocus }: Props) {
+export function ChatPane({ channelLogin, canSend, focused, split, onFocus }: Props) {
   const colors = useTheme()
   const { account, config, channels } = usePeepochat()
   const [recentLogins, setRecentLogins] = useState<string[]>(() =>
     channelLogin ? [channelLogin] : [],
   )
-  if (channelLogin && recentLogins[0] !== channelLogin) {
+  const keptLists = split ? 1 : KEPT_LISTS
+  if (channelLogin && (recentLogins[0] !== channelLogin || recentLogins.length > keptLists)) {
     setRecentLogins(
-      [channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(
-        0,
-        KEPT_LISTS,
-      ),
+      [channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(0, keptLists),
     )
   }
   const keptLogins = useMemo(
