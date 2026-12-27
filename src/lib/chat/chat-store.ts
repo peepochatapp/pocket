@@ -283,6 +283,7 @@ type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVi
 const LIVE_POLL_MS = 60_000
 const PUMP_INTERVAL_MS = 5_000
 const PUMP_THROTTLE_MS = 1_000
+const REHYDRATE_DELAY_MS = 100
 const FOREGROUND_HEARTBEAT_MS = 5_000
 const BACKGROUND_HEARTBEAT_MS = 120_000
 const FOREGROUND_SAVE_MS = 5 * 60_000
@@ -471,6 +472,8 @@ class ChatStore {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private chatterTimer: ReturnType<typeof setTimeout> | null = null
   private chatterDirty = new Set<Room>()
+  private rehydrateTimer: ReturnType<typeof setTimeout> | null = null
+  private staleRooms = new Set<Room>()
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private lastPumpAt = 0
 
@@ -589,6 +592,7 @@ class ChatStore {
     this.setAccount(null)
     this.setChannels([])
     this.queuedSends = []
+    this.cancelRehydrate()
   }
 
   signOut() {
@@ -775,6 +779,7 @@ class ChatStore {
 
     if (!active) {
       if (changed) this.hiddenAt = now
+      this.runRehydrate()
       this.flushAll()
       this.saveCache(true)
       return
@@ -871,14 +876,22 @@ class ChatStore {
     if (room) this.flushRoom(room)
     const unsubscribe = addListener(this.roomListeners, channel, listener)
     if (room?.dirty) this.scheduleFlush(room)
-    return unsubscribe
+    return () => {
+      unsubscribe()
+      const current = this.rooms.get(channel)
+      if (current && !this.isWatched(current)) this.staleRooms.delete(current)
+    }
   }
 
   getRows = (login: string): ChatRow[] => {
     const room = this.rooms.get(normalizeChannelLogin(login))
     if (!room) return EMPTY_ROWS
     if (!this.isWatched(room)) this.flushRoom(room)
-    if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
+    const scheduled = this.staleRooms.has(room) && this.isWatched(room)
+    if (this.foreground && room.unprepared !== 'none' && !scheduled) {
+      this.staleRooms.delete(room)
+      this.prepareRows(room)
+    }
     return room.rows
   }
 
@@ -1772,6 +1785,7 @@ class ChatStore {
   }
 
   private prepareRows(room: Room) {
+    this.flushRoom(room)
     const all = room.unprepared === 'all'
     room.unprepared = 'none'
     this.preparing = room
@@ -2247,16 +2261,36 @@ class ChatStore {
   }
 
   private rehydrate(room: Room) {
-    this.flushRoom(room)
-    if (room.rows.length === 0) return
+    if (room.rows.length === 0 && room.pending.length === 0) return
     room.unprepared = 'all'
     if (!this.foreground) {
       room.notifyPending = true
       return
     }
     if (!this.isWatched(room)) return
-    this.prepareRows(room)
-    this.notifyRoom(room)
+    this.staleRooms.add(room)
+    this.rehydrateTimer ??= setTimeout(() => this.runRehydrate(), REHYDRATE_DELAY_MS)
+  }
+
+  private runRehydrate() {
+    const rooms = Array.from(this.staleRooms)
+    this.cancelRehydrate()
+    for (const room of rooms) {
+      if (this.rooms.get(room.login) !== room) continue
+      if (!this.foreground) {
+        room.notifyPending = true
+        continue
+      }
+      if (!this.isWatched(room)) continue
+      this.prepareRows(room)
+      this.notifyRoom(room)
+    }
+  }
+
+  private cancelRehydrate() {
+    if (this.rehydrateTimer) clearTimeout(this.rehydrateTimer)
+    this.rehydrateTimer = null
+    this.staleRooms.clear()
   }
 
   private badgesForRoom(roomId: string): TwitchBadgeMap | null {
