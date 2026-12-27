@@ -750,7 +750,7 @@ type SheetScrollableProps = {
 export function SheetScrollable({ children, active = true, offsetRef }: SheetScrollableProps) {
   const binding = useContext(SheetScrollContext)
   const bound = binding && active ? binding : null
-  useScrollOffset(bound?.ref ?? null, bound?.scrollY)
+  useScrollOffset(bound?.ref ?? null, binding?.scrollY)
   // Inactive lists still need a detector so switching pages doesn't remount
   // them, and it keeps the sheet from stealing their scroll.
   const sheetPan = binding?.pan
