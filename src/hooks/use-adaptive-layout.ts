@@ -1,4 +1,5 @@
 import { useWindowDimensions } from 'react-native'
+import { useSafeAreaFrame } from 'react-native-safe-area-context'
 
 export const WIDE_LAYOUT_MIN_WIDTH = 600
 export const SHEET_MAX_WIDTH = 560
@@ -25,6 +26,11 @@ export function useFloatingLayout() {
 
 export function useWideLayout() {
   return isWideLayout(useWindowDimensions().width)
+}
+
+/** Goes by the space the app actually has, so it also covers external displays and multi-window. */
+export function useCanSplit() {
+  return isWideLayout(useSafeAreaFrame().width)
 }
 
 export function useSheetWidth() {

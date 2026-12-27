@@ -85,6 +85,8 @@ const ICONS = {
   firstMessage: { ios: 'text.bubble', android: 'add_comment', web: 'add_comment' },
   chatModes: { ios: 'shield.lefthalf.filled', android: 'swords', web: 'swords' },
   filter: { ios: 'line.3.horizontal.decrease', android: 'filter_list', web: 'filter_list' },
+  split: { ios: 'rectangle.split.2x1', android: 'view_column_2', web: 'view_column_2' },
+  ungroup: { ios: 'rectangle.on.rectangle.slash', android: 'ungroup', web: 'ungroup' },
   link: { ios: 'link', android: 'link', web: 'link' },
 } satisfies Record<string, SymbolViewProps['name']>
 

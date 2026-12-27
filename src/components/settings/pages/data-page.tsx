@@ -37,7 +37,7 @@ const INCLUDED = [
   {
     title: 'Peepochat settings',
     description:
-      "Backups work in both Pocket and Peepochat. Settings one app doesn't have are left alone, and Peepochat's splits and player settings carry through Pocket untouched.",
+      "Backups work in both Pocket and Peepochat. Splits with two channels work in both. Settings one app doesn't have are left alone, so larger splits and player settings carry through Pocket untouched.",
   },
 ] as const
 

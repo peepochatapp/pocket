@@ -435,7 +435,7 @@ function sameMemberBadges(a: Map<string, MemberBadge>, b: Map<string, MemberBadg
 class ChatStore {
   private rooms = new Map<string, Room>()
   private channels: string[] = []
-  private activeChannel = ''
+  private activeChannels: readonly string[] = []
   private account: TwitchAccount | null = null
   private maxRows = 200
   private options = DEFAULT_OPTIONS
@@ -738,14 +738,17 @@ class ChatStore {
     this.syncEventSub()
   }
 
-  setActiveChannel(login: string) {
-    const normalized = normalizeChannelLogin(login)
-    this.activeChannel = normalized
-    if (this.foreground) this.markRead(normalized)
+  setActiveChannels(logins: readonly string[]) {
+    this.activeChannels = logins.map(normalizeChannelLogin).filter(Boolean)
+    if (this.foreground) this.markActiveRead()
   }
 
-  get visibleChannel() {
-    return this.foreground ? this.activeChannel : ''
+  isChannelVisible(login: string) {
+    return this.foreground && this.activeChannels.includes(login)
+  }
+
+  private markActiveRead() {
+    for (const login of this.activeChannels) this.markRead(login)
   }
 
   markRead(login: string) {
@@ -789,7 +792,7 @@ class ChatStore {
         for (const listener of this.metaListeners) listener()
       }
     }
-    if (changed && this.activeChannel) this.markRead(this.activeChannel)
+    if (changed) this.markActiveRead()
     this.reconnectIfNecessary()
     if (changed) {
       if (this.sevenTv.resume()) this.catchUpSevenTv()
@@ -847,9 +850,11 @@ class ChatStore {
     }
     if (!this.foreground) this.maybePauseSevenTv(now)
     if (this.foreground) {
-      const active = this.rooms.get(this.activeChannel)
-      if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
-        void this.checkSharedChat(active, 'refresh')
+      for (const login of this.activeChannels) {
+        const active = this.rooms.get(login)
+        if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
+          void this.checkSharedChat(active, 'refresh')
+        }
       }
       if (now - this.memberBadgesAt >= MEMBER_BADGES_REFRESH_MS) this.refreshMemberBadges()
     }
@@ -1550,7 +1555,11 @@ class ChatStore {
       unread = true
       if (row.mentionsSelf) this.emitMention(room.login, row.message, 'gap')
     }
-    if (!unread || room.login === this.activeChannel || this.meta.activity[room.login]?.unread)
+    if (
+      !unread ||
+      this.activeChannels.includes(room.login) ||
+      this.meta.activity[room.login]?.unread
+    )
       return
     this.updateMeta({ activity: { ...this.meta.activity, [room.login]: { unread: true } } })
   }
@@ -1586,7 +1595,6 @@ class ChatStore {
       ping,
       source,
       inBackground: !this.foreground,
-      activeChannel: this.activeChannel,
     }
     devChatLogger.debug('notify:mention', {
       channel,
@@ -1826,7 +1834,12 @@ class ChatStore {
 
     if (!historical && row.mentionsSelf) this.emitMention(login, message, 'live')
 
-    if (!historical && !own && login !== this.activeChannel && !this.isHiddenUser(message)) {
+    if (
+      !historical &&
+      !own &&
+      !this.activeChannels.includes(login) &&
+      !this.isHiddenUser(message)
+    ) {
       if (!this.meta.activity[login]?.unread) {
         this.meta = {
           ...this.meta,

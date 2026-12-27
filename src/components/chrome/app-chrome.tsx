@@ -14,7 +14,11 @@ import Animated, {
 import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { AddChannelModal } from '@/components/chrome/add-channel-modal'
-import { ChannelContextMenu, type MenuAnchor } from '@/components/chrome/channel-context-menu'
+import {
+  ChannelContextMenu,
+  SplitContextMenu,
+  type MenuAnchor,
+} from '@/components/chrome/channel-context-menu'
 import { ChannelRail } from '@/components/chrome/channel-rail'
 import { ChannelSheet } from '@/components/chrome/channel-sheet'
 import { ChromeActionsProvider, type ChromeActions } from '@/components/chrome/chrome-actions'
@@ -32,9 +36,9 @@ import { SearchScreen, type SearchRequest } from '@/components/search/search-scr
 import { SettingsScreen } from '@/components/settings/settings-screen'
 import { Motion } from '@/constants/theme'
 import { usePeepochat } from '@/context/peepochat-context'
-import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useSidePanelWidth } from '@/hooks/use-adaptive-layout'
 import { useKeepScreenOn } from '@/hooks/use-keep-screen-on'
+import { useSplitView } from '@/hooks/use-split-view'
 import { useTheme } from '@/hooks/use-theme'
 import { chatStore } from '@/lib/chat/chat-store'
 import { requestChatMessageJump } from '@/lib/chat/message-jump'
@@ -133,9 +137,8 @@ function useRefreshChannelProfiles() {
 
 export function AppChrome({ children }: PropsWithChildren) {
   const colors = useTheme()
-  const { channels, activeChannelLogin, setActiveChannel, config } = usePeepochat()
-  const activeLive = useLiveStream(activeChannelLogin)
-  const showLive = config.highlights.liveIndicatorsEnabled && activeLive !== null
+  const { channels, splits, setActiveChannel, config } = usePeepochat()
+  const { canSplit, visibleLogins } = useSplitView()
   useRefreshChannelProfiles()
   const hasPings = useHasUnreadPings()
   const notificationCount = useNotificationUnreadCount()
@@ -148,9 +151,10 @@ export function AppChrome({ children }: PropsWithChildren) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchRequest, setSearchRequest] = useState<SearchRequest | null>(null)
-  useKeepScreenOn(activeChannelLogin, !settingsOpen && !searchOpen && !notificationsOpen)
+  useKeepScreenOn(visibleLogins, !settingsOpen && !searchOpen && !notificationsOpen)
   const [sheetLogin, setSheetLogin] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ login: string; anchor: MenuAnchor } | null>(null)
+  const [splitMenu, setSplitMenu] = useState<{ id: string; anchor: MenuAnchor } | null>(null)
   const progress = useSharedValue(0)
   const target = useSharedValue(0)
   const dragging = useSharedValue(false)
@@ -168,12 +172,14 @@ export function AppChrome({ children }: PropsWithChildren) {
   const panelWidth = useSidePanelWidth()
   const swipeLeftAction = config.chat.swipeLeftAction
 
-  const activeChannel = useMemo(
-    () => channels.find((channel) => channel.login === activeChannelLogin) ?? null,
-    [activeChannelLogin, channels],
+  const visibleChannels = useMemo(
+    () => channels.filter((channel) => visibleLogins.includes(channel.login)),
+    [channels, visibleLogins],
   )
   const sheetChannel = channels.find((channel) => channel.login === sheetLogin) ?? null
   const menuChannel = channels.find((channel) => channel.login === menu?.login) ?? null
+  if (splitMenu && !canSplit) setSplitMenu(null)
+  const menuSplit = splits.find((split) => split.id === splitMenu?.id) ?? null
 
   useAnimatedReaction(
     () => target.get() === 1,
@@ -238,7 +244,12 @@ export function AppChrome({ children }: PropsWithChildren) {
   }, [replyRebase, replyTarget, replyTracking, swipeKind])
   const endReply = replyTarget.end
   const messageSwipe = useMemo<MessageSwipe>(
-    () => ({ offset: replyOffset, eligible: replyEligible, setHandler: replyTarget.setHandler }),
+    () => ({
+      offset: replyOffset,
+      eligible: replyEligible,
+      claim: replyTarget.claim,
+      release: replyTarget.release,
+    }),
     [replyEligible, replyOffset, replyTarget],
   )
 
@@ -362,11 +373,14 @@ export function AppChrome({ children }: PropsWithChildren) {
     (login: string, anchor: MenuAnchor) => setMenu({ login, anchor }),
     [],
   )
-  const closeMenu = useCallback(() => setMenu(null), [])
-  const handleChannelPress = useCallback(
-    () => setSheetLogin(activeChannelLogin),
-    [activeChannelLogin],
+  const handleSplitOptions = useCallback(
+    (id: string, anchor: MenuAnchor) => setSplitMenu({ id, anchor }),
+    [],
   )
+  const closeMenu = useCallback(() => {
+    setMenu(null)
+    setSplitMenu(null)
+  }, [])
   const closeChannelSheet = useCallback(() => setSheetLogin(null), [])
 
   const closeSettings = useCallback(() => setSettingsOpen(false), [])
@@ -385,12 +399,12 @@ export function AppChrome({ children }: PropsWithChildren) {
         setSheetLogin(null)
         hideNotifications()
         setSettingsOpen(false)
-        setMenu(null)
+        closeMenu()
         closeSidebar()
         setSearchRequest((current) => ({ id: (current?.id ?? 0) + 1, channel, user: login }))
         setSearchOpen(true)
       }),
-    [closeSidebar, hideNotifications],
+    [closeMenu, closeSidebar, hideNotifications],
   )
   const closeSearch = useCallback(() => setSearchOpen(false), [])
 
@@ -402,10 +416,10 @@ export function AppChrome({ children }: PropsWithChildren) {
       setSettingsOpen(false)
       setSearchOpen(false)
       setSheetLogin(null)
-      setMenu(null)
+      closeMenu()
       closeSidebar()
     },
-    [channels, closeSidebar, hideNotifications, setActiveChannel],
+    [channels, closeMenu, closeSidebar, hideNotifications, setActiveChannel],
   )
   useEffect(() => onOpenChannelRequest(openChannel), [openChannel])
 
@@ -448,14 +462,14 @@ export function AppChrome({ children }: PropsWithChildren) {
         importantForAccessibility={searchOpen ? 'no-hide-descendants' : 'auto'}
       >
         <TopBar
-          channel={activeChannel}
-          live={showLive}
+          channels={visibleChannels}
+          liveIndicators={config.highlights.liveIndicatorsEnabled}
           progress={progress}
           sidebarOpen={sidebarOpen}
           hasPings={hasPings}
           notificationCount={notificationCount}
           onToggleSidebar={toggleSidebar}
-          onChannelPress={handleChannelPress}
+          onChannelPress={setSheetLogin}
           onNotificationsPress={showNotifications}
           onSearchPress={openGlobalSearch}
           onSettingsPress={openSettings}
@@ -467,6 +481,7 @@ export function AppChrome({ children }: PropsWithChildren) {
               onSelectChannel={closeSidebar}
               onAddChannel={openAddChannel}
               onChannelOptions={handleOptions}
+              onSplitOptions={handleSplitOptions}
             />
           </Animated.View>
 
@@ -516,7 +531,14 @@ export function AppChrome({ children }: PropsWithChildren) {
 
       <ChannelSheet channel={sheetChannel} onClose={closeChannelSheet} onSearch={openSearch} />
 
-      <ChannelContextMenu channel={menuChannel} anchor={menu?.anchor ?? null} onClose={closeMenu} />
+      <ChannelContextMenu
+        channel={menuChannel}
+        anchor={menu?.anchor ?? null}
+        onClose={closeMenu}
+        onSplit={closeSidebar}
+      />
+
+      <SplitContextMenu split={menuSplit} anchor={splitMenu?.anchor ?? null} onClose={closeMenu} />
 
       <NotificationCenterScreen
         visible={notificationsOpen || notificationsDragging}

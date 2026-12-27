@@ -31,9 +31,9 @@ const DISMISS_DOWN = 24
 const DISMISS_SIDEWAYS = 80
 const FLICK = 700
 
-export function SnackbarSlot({ bottom }: { bottom: number }) {
+export function SnackbarSlot({ bottom, behind = false }: { bottom: number; behind?: boolean }) {
   const snackbar = useSnackbar()
-  const front = useFrontSnackbarSlot()
+  const front = useFrontSnackbarSlot(behind)
   if (!snackbar || !front) return null
   return (
     <View pointerEvents="box-none" style={[styles.slot, { bottom }]}>

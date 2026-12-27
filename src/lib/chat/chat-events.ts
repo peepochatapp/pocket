@@ -15,7 +15,6 @@ export type ChatMentionEvent = {
   ping: PingMatch
   source: 'live' | 'gap' | 'history'
   inBackground: boolean
-  activeChannel: string
 }
 
 export type ChatLiveEvent = {
