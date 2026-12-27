@@ -226,6 +226,8 @@ type Room = {
   modes: ChatModes | null
   composer: ComposerState
   blockTimer: ReturnType<typeof setTimeout> | null
+  dataRoomId: string | null
+  reconnectGap: { after: number | null } | null
   liveSeq: number
   historySeq: number
 }
@@ -292,6 +294,9 @@ const LIVE_STALE_MS = 30_000
 const HISTORY_LIMIT = 150
 const GAP_FILL_LIMIT = 100
 const GAP_FILL_MIN_INTERVAL_MS = 20_000
+const HISTORY_CONCURRENCY = 3
+const ROOM_DATA_CONCURRENCY = 2
+const LOAD_SLOT_TIMEOUT_MS = 30_000
 const QUEUED_SEND_MS = 30_000
 const MAX_QUEUED_SENDS = 5
 const EMPTY_ROWS: ChatRow[] = []
@@ -311,6 +316,8 @@ function timestampMs(value: string) {
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : Date.now()
 }
+
+type LoadSlot = { room: Room; startedAt: number }
 
 type QueuedSend = {
   channel: string
@@ -435,6 +442,9 @@ function sameMemberBadges(a: Map<string, MemberBadge>, b: Map<string, MemberBadg
 
 class ChatStore {
   private rooms = new Map<string, Room>()
+  private historySlots = new Set<LoadSlot>()
+  private roomDataSlots = new Set<LoadSlot>()
+  private loadsScheduled = false
   private channels: string[] = []
   private activeChannels: readonly string[] = []
   private account: TwitchAccount | null = null
@@ -549,12 +559,9 @@ class ChatStore {
       previous.pingRules !== options.pingRules ||
       previous.hideBlockedUsers !== options.hideBlockedUsers
     if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
-    if (options.recentMessages && !previous.recentMessages) {
-      for (const room of this.rooms.values()) {
-        if (room.historyRequested) continue
-        room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT, false)
-      }
+    if (options.recentMessages && !previous.recentMessages) this.scheduleLoads()
+    if (!options.recentMessages) {
+      for (const room of this.rooms.values()) room.reconnectGap = null
     }
     if (!providersChanged && !pingsChanged && previous.zeroWidth === options.zeroWidth) return
 
@@ -658,7 +665,7 @@ class ChatStore {
           this.globalBadgesFor = null
         })
       for (const room of this.rooms.values()) {
-        if (!room.roomId) continue
+        if (!room.roomId || room.dataRoomId !== room.roomId) continue
         if (!room.badges) this.loadChannelBadges(room)
         if (!room.cheermotes) this.loadCheermotes(room)
         if (room.sharedChat === undefined) void this.checkSharedChat(room, 'join')
@@ -719,13 +726,8 @@ class ChatStore {
       }
     }
 
-    for (const login of next) {
-      const room = this.ensureRoom(login)
-      if (!room.historyRequested && this.options.recentMessages) {
-        room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT, false)
-      }
-    }
+    for (const login of next) this.ensureRoom(login)
+    this.scheduleLoads()
     this.dropUnusedCache()
     if (this.meta.authError) {
       for (const login of added)
@@ -734,6 +736,7 @@ class ChatStore {
 
     if (next.length === 0) {
       this.reader?.close()
+      this.readerHasConnected = false
       this.updateMeta({ connected: false })
     } else {
       this.reader?.setChannels(next)
@@ -744,6 +747,7 @@ class ChatStore {
 
   setActiveChannels(logins: readonly string[]) {
     this.activeChannels = logins.map(normalizeChannelLogin).filter(Boolean)
+    this.drainLoads()
     if (this.foreground) this.markActiveRead()
   }
 
@@ -836,6 +840,7 @@ class ChatStore {
     this.eventSub.pump(now)
     this.flushAll()
     this.expireQueuedSends(now)
+    this.drainLoads(now)
     if (
       this.account &&
       this.channels.length > 0 &&
@@ -1376,6 +1381,8 @@ class ChatStore {
         modes: null,
         composer: EMPTY_COMPOSER,
         blockTimer: null,
+        dataRoomId: null,
+        reconnectGap: null,
         liveSeq: 0,
         historySeq: 0,
       }
@@ -1388,23 +1395,96 @@ class ChatStore {
   private setRoomId(room: Room, roomId: string) {
     if (room.roomId === roomId) return
     room.roomId = roomId
-    void loadRoomEmotes(roomId, room.login).then((emotes) => {
-      if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
-      room.roomEmotes = emotes
-      this.setCatalog(room, this.buildCatalog(emotes))
-      this.rehydrate(room)
-      this.syncSevenTv(room)
-    })
-    this.loadChannelBadges(room)
-    this.loadCheermotes(room)
-    void this.checkSharedChat(room, 'join')
+    if (this.activeChannels.includes(room.login)) this.startRoomData(room)
+    else this.scheduleLoads()
     this.syncEventSub()
+  }
+
+  // Deferred so the caller can say which channels are visible first: setActiveChannels
+  // runs after configure, and cached rooms get their id while being created.
+  private scheduleLoads() {
+    if (this.loadsScheduled) return
+    this.loadsScheduled = true
+    queueMicrotask(() => {
+      this.loadsScheduled = false
+      this.drainLoads()
+    })
+  }
+
+  private drainLoads(now = Date.now()) {
+    for (const slots of [this.historySlots, this.roomDataSlots]) {
+      for (const slot of slots) {
+        if (
+          this.rooms.get(slot.room.login) !== slot.room ||
+          now - slot.startedAt >= LOAD_SLOT_TIMEOUT_MS
+        )
+          slots.delete(slot)
+      }
+    }
+    for (const login of this.activeChannels) {
+      const room = this.rooms.get(login)
+      if (!room) continue
+      this.startHistory(room)
+      this.startRoomData(room)
+    }
+    for (const login of this.channels) {
+      const room = this.rooms.get(login)
+      if (!room || !this.needsHistory(room)) continue
+      // Room data waits while any channel's history is still waiting.
+      if (this.historySlots.size >= HISTORY_CONCURRENCY) return
+      this.startHistory(room)
+    }
+    for (const login of this.channels) {
+      if (this.roomDataSlots.size >= ROOM_DATA_CONCURRENCY) return
+      const room = this.rooms.get(login)
+      if (room) this.startRoomData(room)
+    }
+  }
+
+  private needsHistory(room: Room) {
+    return this.options.recentMessages && !room.historyRequested
+  }
+
+  private startHistory(room: Room) {
+    if (!this.needsHistory(room)) return
+    room.historyRequested = true
+    this.holdSlot(this.historySlots, room, this.loadHistory(room, HISTORY_LIMIT))
+  }
+
+  private startRoomData(room: Room) {
+    const { roomId } = room
+    if (!roomId || room.dataRoomId === roomId) return
+    room.dataRoomId = roomId
+    this.holdSlot(this.roomDataSlots, room, this.loadRoomData(room, roomId))
+  }
+
+  private holdSlot(slots: Set<LoadSlot>, room: Room, load: Promise<unknown>) {
+    const slot = { room, startedAt: Date.now() }
+    slots.add(slot)
+    void load.finally(() => {
+      if (slots.delete(slot)) this.drainLoads()
+    })
+  }
+
+  private loadRoomData(room: Room, roomId: string) {
+    return Promise.allSettled([
+      loadRoomEmotes(roomId, room.login).then((emotes) => {
+        if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
+        room.roomEmotes = emotes
+        this.setCatalog(room, this.buildCatalog(emotes))
+        this.rehydrate(room)
+        this.syncSevenTv(room)
+      }),
+      this.loadChannelBadges(room),
+      this.loadCheermotes(room),
+      this.checkSharedChat(room, 'join'),
+    ])
   }
 
   private loadCheermotes(room: Room) {
     const account = this.account
     if (!account || !room.roomId) return
-    void fetchCheermotes(room.roomId, account.accessToken, account.clientId)
+    return fetchCheermotes(room.roomId, account.accessToken, account.clientId)
       .then((cheermotes) => {
         if (this.rooms.get(room.login) !== room) return
         room.cheermotes = cheermotes
@@ -1422,7 +1502,7 @@ class ChatStore {
     const account = this.account
     if (!account || !room.roomId) return
     const roomId = room.roomId
-    void fetchChannelBadges(roomId, account.accessToken, account.clientId)
+    return fetchChannelBadges(roomId, account.accessToken, account.clientId)
       .then((badges) => {
         if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
         room.badges = badges
@@ -1431,15 +1511,16 @@ class ChatStore {
       .catch(() => {})
   }
 
-  private async loadHistory(room: Room, limit: number, markGap: boolean) {
+  private async loadHistory(room: Room, limit: number) {
     if (!this.options.recentMessages || room.historyLoading) return
     room.historyLoading = true
-    const gapAfter = markGap ? this.newestChatTime(room) : null
+    const gap = room.reconnectGap
+    room.reconnectGap = null
     try {
       const outcome = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
       if (this.rooms.get(room.login) !== room) return
       if (outcome.status !== 'success') {
-        this.noteHistoryUnavailable(room, outcome.status === 'unavailable', markGap)
+        this.noteHistoryUnavailable(room, outcome.status === 'unavailable', gap !== null)
         return
       }
       room.historyNoticeShown = false
@@ -1452,12 +1533,15 @@ class ChatStore {
       this.mergeItems(
         room,
         messages.map((message) => ({ kind: 'chat', message, historical: true, deleted: false })),
-        gapAfter,
+        gap?.after ?? null,
         true,
       )
     } catch {
     } finally {
       room.historyLoading = false
+      // A reconnect during this request: its response may predate the disconnect.
+      if (room.reconnectGap && this.rooms.get(room.login) === room)
+        await this.loadHistory(room, GAP_FILL_LIMIT)
     }
   }
 
@@ -1477,7 +1561,9 @@ class ChatStore {
     for (const login of this.channels) {
       const room = this.rooms.get(login)
       if (!room || now - room.historyFilledAt < GAP_FILL_MIN_INTERVAL_MS) continue
-      void this.loadHistory(room, GAP_FILL_LIMIT, true)
+      // Taken now, before messages from the new connection arrive.
+      if (room.reconnectGap?.after == null) room.reconnectGap = { after: this.newestChatTime(room) }
+      if (room.historyRequested) void this.loadHistory(room, GAP_FILL_LIMIT)
     }
   }
 
@@ -2295,7 +2381,7 @@ class ChatStore {
 
   private badgesForRoom(roomId: string): TwitchBadgeMap | null {
     for (const room of this.rooms.values()) {
-      if (room.roomId === roomId) return room.badges
+      if (room.roomId === roomId && room.badges) return room.badges
     }
     const cached = this.sourceBadges.get(roomId)
     if (cached === 'loading') return null
