@@ -865,12 +865,19 @@ class ChatStore {
     if (now - this.lastPumpAt >= PUMP_THROTTLE_MS) this.pump(now)
   }
 
-  subscribeRoom = (login: string, listener: () => void) =>
-    addListener(this.roomListeners, normalizeChannelLogin(login), listener)
+  subscribeRoom = (login: string, listener: () => void) => {
+    const channel = normalizeChannelLogin(login)
+    const room = this.rooms.get(channel)
+    if (room) this.flushRoom(room)
+    const unsubscribe = addListener(this.roomListeners, channel, listener)
+    if (room?.dirty) this.scheduleFlush(room)
+    return unsubscribe
+  }
 
   getRows = (login: string): ChatRow[] => {
     const room = this.rooms.get(normalizeChannelLogin(login))
     if (!room) return EMPTY_ROWS
+    if (!this.isWatched(room)) this.flushRoom(room)
     if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
     return room.rows
   }
@@ -1792,7 +1799,11 @@ class ChatStore {
     }
   }
 
-  private ingestMessage(message: TwitchChatMessage, historical: boolean) {
+  private ingestMessage(
+    message: TwitchChatMessage,
+    historical: boolean,
+    suspicious?: SuspiciousStatus,
+  ) {
     const login = normalizeChannelLogin(message.channel)
     if (!this.channels.includes(login)) return
     const room = this.ensureRoom(login)
@@ -1812,8 +1823,7 @@ class ChatStore {
     const row = this.buildChatRow(room, message, historical, ++room.liveSeq)
     room.ids.add(row.id)
     this.observeChatters(room, message)
-    room.pending.push(row)
-    this.scheduleFlush()
+    this.queueRow(room, suspicious ? { ...row, suspicious } : row)
 
     const own = this.isOwnMessage(message)
     if (!historical && own) {
@@ -1846,6 +1856,7 @@ class ChatStore {
           activity: { ...this.meta.activity, [login]: { unread: true } },
         }
         this.metaDirty = true
+        this.scheduleFlush()
       }
     }
   }
@@ -1855,8 +1866,13 @@ class ChatStore {
     const room = this.ensureRoom(login)
     if (room.ids.has(message.id)) return
     room.ids.add(message.id)
-    room.pending.push(this.buildNoticeRow(room, message, ++room.liveSeq))
-    this.scheduleFlush()
+    this.queueRow(room, this.buildNoticeRow(room, message, ++room.liveSeq))
+  }
+
+  private queueRow(room: Room, row: ChatRow) {
+    room.pending.push(row)
+    if (room.pending.length >= this.maxRows) this.flushRoom(room)
+    this.scheduleFlush(room)
   }
 
   private markDeleted(login: string, match: (row: ChatMessageRow) => boolean) {
@@ -1874,7 +1890,7 @@ class ChatStore {
       room.rows = rows
       room.cacheDirty = true
       room.dirty = true
-      this.scheduleFlush()
+      this.scheduleFlush(room)
     }
   }
 
@@ -1989,10 +2005,7 @@ class ChatStore {
           row.kind === 'chat' ? { ...row, suspicious: status } : row,
         )
         if (marked) return
-        this.ingestMessage(message, false)
-        const index = room.pending.findIndex((row) => row.id === message.id)
-        const row = room.pending[index]
-        if (row?.kind === 'chat') room.pending[index] = { ...row, suspicious: status }
+        this.ingestMessage(message, false, status)
         return
       }
       case 'channel.suspicious_user.update': {
@@ -2043,8 +2056,7 @@ class ChatStore {
     )
     if (replaced || room.ids.has(message.id)) return
     room.ids.add(message.id)
-    room.pending.push(this.buildAutomodRow(room, message, ++room.liveSeq))
-    this.scheduleFlush()
+    this.queueRow(room, this.buildAutomodRow(room, message, ++room.liveSeq))
   }
 
   resolveAutomod(login: string, messageId: string, status: Exclude<AutomodHeldStatus, 'pending'>) {
@@ -2468,17 +2480,19 @@ class ChatStore {
     }
   }
 
-  private scheduleFlush() {
+  private scheduleFlush(room?: Room) {
     // Timers don't run in the background; `pump()` flushes instead.
     if (this.flushTimer || !this.foreground) return
+    if (room && !this.isWatched(room)) return
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      this.flushAll()
+      this.flushAll(true)
     }, this.options.flushIntervalMs)
   }
 
-  private flushAll() {
+  private flushAll(watchedOnly = false) {
     for (const room of this.rooms.values()) {
+      if (watchedOnly && !this.isWatched(room)) continue
       if (room.pending.length > 0 || room.dirty) {
         this.flushRoom(room)
         this.notifyRoom(room)
