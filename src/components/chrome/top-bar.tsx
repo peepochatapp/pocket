@@ -212,7 +212,7 @@ export function TopBar({
             >
               {first && second ? (
                 <View style={styles.split} pointerEvents="box-none">
-                  <View style={[styles.splitSide, styles.splitFirst]} pointerEvents="box-none">
+                  <View style={styles.splitSide} pointerEvents="box-none">
                     <ChannelTitle
                       channel={first}
                       liveIndicators={liveIndicators}
@@ -374,10 +374,7 @@ const styles = StyleSheet.create({
   },
   splitSide: {
     flex: 1,
-    alignItems: 'flex-start',
-  },
-  splitFirst: {
-    alignItems: 'flex-end',
+    alignItems: 'center',
   },
   splitDivider: {
     width: 1,
