@@ -17,11 +17,11 @@ const PerformanceContext = createContext<PerformanceContextValue | null>(null)
 
 export function PerformanceProvider({ children }: PropsWithChildren) {
   const { config } = usePeepochat()
-  const { reduceMotion, powerSave, dataSaver } = useSystemPerformance()
+  const { reduceMotion, powerSave, dataSaver, slowDevice } = useSystemPerformance()
   const value = useMemo(() => {
-    const system = { reduceMotion, powerSave, dataSaver }
+    const system = { reduceMotion, powerSave, dataSaver, slowDevice }
     return { ...resolvePerformance(config.performance, system), system }
-  }, [config.performance, reduceMotion, powerSave, dataSaver])
+  }, [config.performance, reduceMotion, powerSave, dataSaver, slowDevice])
 
   return (
     <PerformanceContext.Provider value={value}>

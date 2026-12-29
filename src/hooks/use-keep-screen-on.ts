@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { AppState } from 'react-native'
 
 import { usePerformance } from '@/context/performance-context'
-import { useLiveStream } from '@/hooks/chat/use-chat'
+import { useAnyLive } from '@/hooks/chat/use-chat'
 
 const TAG = 'pocket-chat'
 
@@ -18,14 +18,14 @@ function useAppActive() {
   return active
 }
 
-export function useKeepScreenOn(channelLogin: string, chatVisible: boolean) {
+export function useKeepScreenOn(channelLogins: readonly string[], chatVisible: boolean) {
   const { keepScreenOn } = usePerformance()
-  const live = useLiveStream(keepScreenOn === 'live' ? channelLogin : null) !== null
+  const live = useAnyLive(channelLogins)
   const active = useAppActive()
   const wanted =
     active &&
     chatVisible &&
-    Boolean(channelLogin) &&
+    channelLogins.length > 0 &&
     (keepScreenOn === 'chat' || (keepScreenOn === 'live' && live))
 
   useEffect(() => {

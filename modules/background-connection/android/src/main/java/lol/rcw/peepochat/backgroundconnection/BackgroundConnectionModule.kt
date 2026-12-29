@@ -16,6 +16,7 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import expo.modules.kotlin.records.Field
 import expo.modules.kotlin.records.Record
+import java.io.File
 import java.lang.ref.WeakReference
 
 class StartOptions : Record {
@@ -118,6 +119,8 @@ class BackgroundConnectionModule : Module() {
 
     Function("isDataSaverEnabled") { isDataSaverEnabled() }
 
+    Function("getMaxCpuFrequencyKhz") { maxCpuFrequencyKhz() }
+
     Function("openNotificationSettings") {
       val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
@@ -134,6 +137,25 @@ class BackgroundConnectionModule : Module() {
       ?: return false
     return manager.restrictBackgroundStatus == ConnectivityManager.RESTRICT_BACKGROUND_STATUS_ENABLED
   }
+
+  private fun maxCpuFrequencyKhz(): Int? =
+    try {
+      File("/sys/devices/system/cpu")
+        .listFiles()
+        ?.filter { CPU_DIRECTORY.matches(it.name) }
+        ?.mapNotNull { readFrequencyKhz(File(it, "cpufreq/cpuinfo_max_freq")) }
+        ?.maxOrNull()
+    } catch (e: Exception) {
+      Log.w("PocketBackground", "Couldn't read CPU frequencies", e)
+      null
+    }
+
+  private fun readFrequencyKhz(file: File): Int? =
+    try {
+      file.readText().trim().toIntOrNull()?.takeIf { it > 0 }
+    } catch (_: Exception) {
+      null
+    }
 
   // Android only sends this broadcast to receivers registered at runtime.
   private fun registerDataSaverReceiver() {
@@ -167,6 +189,8 @@ class BackgroundConnectionModule : Module() {
 
   companion object {
     const val EVENT_DATA_SAVER_CHANGED = "onDataSaverChanged"
+
+    private val CPU_DIRECTORY = Regex("cpu\\d+")
 
     @Volatile
     private var instance: WeakReference<BackgroundConnectionModule>? = null

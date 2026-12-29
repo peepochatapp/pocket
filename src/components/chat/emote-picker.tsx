@@ -18,6 +18,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
   type LayoutChangeEvent,
   type NativeScrollEvent,
@@ -25,13 +26,14 @@ import {
   type ScrollViewInstance,
 } from 'react-native'
 import Animated, {
+  scrollTo,
   useAnimatedRef,
   useAnimatedScrollHandler,
   useAnimatedStyle,
   useSharedValue,
   type SharedValue,
 } from 'react-native-reanimated'
-import { scheduleOnRN } from 'react-native-worklets'
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets'
 
 import { emoteSource, useChatDisplay, type ChatDisplay } from '@/components/chat/chat-display'
 import { LoadingIndicator } from '@/components/ui/loading-indicator'
@@ -62,6 +64,10 @@ const SIDEBAR_ITEM = 44
 const SIDEBAR_ICON = 34
 const SIDEBAR_CLIP = SIDEBAR_ICON - 6
 const BUCKET_UNITS = { 1: 1, 2: 1.5, 3: 2, 4: 3 } as const
+const SHEET_FRACTION = 0.75
+const GRID_WINDOW = 3
+const SETTLE_FRAMES = 10
+const PROVIDER_BIT: Record<EmoteProvider, number> = { twitch: 1, '7tv': 2, bttv: 4, ffz: 8 }
 
 type Props = {
   visible: boolean
@@ -172,7 +178,7 @@ export function EmotePicker({
       visible={visible}
       onClose={onClose}
       onDismissed={dismissed}
-      maxHeight="75%"
+      maxHeight={`${SHEET_FRACTION * 100}%`}
       fill
       baseColor={colors.tray}
     >
@@ -211,6 +217,7 @@ export function EmotePicker({
       {shown && pages.length > 0 ? (
         <View style={styles.body}>
           <EmotePager
+            key={channelLogin}
             pages={pages}
             loading={loading}
             signedIn={!!account}
@@ -273,63 +280,141 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
   const pageX = useSharedValue(0)
   const shownIndex = useSharedValue(-1)
 
-  const initialIndex = Math.max(
+  const [activeProvider, setActiveProvider] = useState(lastProvider)
+  const activeIndex = Math.max(
     0,
-    pages.findIndex((page) => page.provider === lastProvider),
+    pages.findIndex((page) => page.provider === activeProvider),
   )
-  const [active, setActive] = useState(initialIndex)
-  const activeIndex = Math.min(active, pages.length - 1)
-  const [visited, setVisited] = useState(() => new Set([initialIndex]))
-  const nearby = [activeIndex - 1, activeIndex, activeIndex + 1].filter(
-    (index) => index >= 0 && index < pages.length && !visited.has(index),
-  )
-  if (nearby.length > 0) setVisited(new Set([...visited, ...nearby]))
+  const initialBit = PROVIDER_BIT[pages[activeIndex]!.provider]
+  const [mounted, setMounted] = useState(initialBit)
+  const [startOffset, setStartOffset] = useState<{ x: number; y: number }>()
+  const [positions] = useState(() => new Map<EmoteProvider, Position>())
+  const mountedMask = useSharedValue(initialBit)
+  const pageSize = useSharedValue(0)
+  const pageBits = useSharedValue<number[]>([])
+  const jumpBit = useSharedValue(0)
+  const idleFrames = useSharedValue(0)
+  const watching = useSharedValue(false)
 
-  const onSettle = useCallback(
-    (index: number) => {
-      setActive(index)
-      const provider = pages[index]?.provider
-      if (provider && provider !== lastProvider) {
-        lastProvider = provider
-        void Haptics.selectionAsync()
-      }
-    },
-    [pages],
-  )
+  const providers = pages.map((page) => page.provider)
+  const providerKey = providers.join()
+
+  const onSettle = useCallback((provider: EmoteProvider) => {
+    setActiveProvider(provider)
+    if (provider !== lastProvider) {
+      lastProvider = provider
+      void Haptics.selectionAsync()
+    }
+  }, [])
+
+  const mount = (mask: number) => {
+    'worklet'
+    if (mask === mountedMask.get()) return
+    mountedMask.set(mask)
+    scheduleOnRN(setMounted, mask)
+  }
+
+  const visibleBits = () => {
+    'worklet'
+    const size = pageSize.get()
+    if (size <= 0) return 0
+    const bits = pageBits.get()
+    const x = pageX.get()
+    return (bits[Math.floor((x + 1) / size)] ?? 0) | (bits[Math.ceil((x - 1) / size)] ?? 0)
+  }
+
+  // Android can drop drag and animation end events, so pages are only unmounted
+  // once scroll events have stopped arriving.
+  const tick = (next: Tick) => {
+    'worklet'
+    idleFrames.set(idleFrames.get() + 1)
+    if (idleFrames.get() < SETTLE_FRAMES) {
+      requestAnimationFrame(() => next(next))
+      return
+    }
+    watching.set(false)
+    jumpBit.set(0)
+    const visible = visibleBits()
+    if (visible) mount(visible)
+  }
+
+  const watch = () => {
+    'worklet'
+    idleFrames.set(0)
+    if (watching.get()) return
+    watching.set(true)
+    requestAnimationFrame(() => tick(tick))
+  }
+
+  const follow = (x: number) => {
+    'worklet'
+    pageX.set(x)
+    const target = pageBits.get().indexOf(jumpBit.get())
+    if (target >= 0 && Math.abs(x - target * pageSize.get()) <= 1) jumpBit.set(0)
+    if (!jumpBit.get()) mount(mountedMask.get() | visibleBits())
+    watch()
+  }
 
   const scrollHandler = useAnimatedScrollHandler({
+    onBeginDrag: (event) => {
+      jumpBit.set(0)
+      follow(event.contentOffset.x)
+    },
     onScroll: (event) => {
-      pageX.set(event.contentOffset.x)
       const pageWidth = event.layoutMeasurement.width
-      if (pageWidth <= 0) return
+      // A resize can move the pager before the new page width is applied.
+      if (pageWidth <= 0 || Math.abs(pageWidth - pageSize.get()) > 1) return
+      follow(event.contentOffset.x)
       const index = Math.round(event.contentOffset.x / pageWidth)
-      if (index !== shownIndex.get()) {
+      const provider = providers[index]
+      if (provider && index !== shownIndex.get()) {
         shownIndex.set(index)
-        scheduleOnRN(onSettle, index)
+        scheduleOnRN(onSettle, provider)
       }
     },
   })
 
   const handleLayout = (event: LayoutChangeEvent) => {
-    setWidth(event.nativeEvent.layout.width)
+    const next = event.nativeEvent.layout.width
+    setWidth(next)
+    if (next > 0) setStartOffset((offset) => offset ?? { x: activeIndex * next, y: 0 })
   }
 
   useEffect(() => {
     if (width <= 0) return
-    shownIndex.set(activeIndex)
-    pageX.set(activeIndex * width)
+    const bits = providerKey.split(',').map((provider) => PROVIDER_BIT[provider as EmoteProvider])
+    scheduleOnUI(() => {
+      'worklet'
+      pageSize.set(width)
+      pageBits.set(bits)
+      jumpBit.set(0)
+      shownIndex.set(activeIndex)
+      pageX.set(activeIndex * width)
+      mount(bits[activeIndex]!)
+      watch()
+    })
     pagerRef.current?.scrollTo({ x: activeIndex * width, animated: false })
-    // Only when the width changes; swipes move activeIndex themselves.
+    // Only when the width or the pages change; swipes move activeIndex themselves.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [width])
+  }, [providerKey, width])
 
-  const goTo = useCallback(
-    (index: number) => {
-      if (width <= 0 || index < 0) return
-      pagerRef.current?.scrollTo({ x: index * width, animated: true })
-    },
-    [pagerRef, width],
-  )
+  const goTo = (index: number) => {
+    const page = pages[index]
+    if (width <= 0 || !page) return
+    const bit = PROVIDER_BIT[page.provider]
+    const x = index * width
+    scheduleOnUI(() => {
+      'worklet'
+      const arrived = Math.abs(pageX.get() - x) <= 1
+      if (arrived && !watching.get()) return
+      jumpBit.set(bit)
+      mount(mountedMask.get() | bit)
+      watch()
+      // Android keeps an earlier tab animation running when asked to scroll to where it already is.
+      if (arrived) scrollTo(pagerRef, x > 0 ? x - 2 : x + 2, 0, false)
+      scrollTo(pagerRef, x, 0, true)
+    })
+  }
 
   return (
     <View style={styles.pagerWrap}>
@@ -353,14 +438,15 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
             keyboardShouldPersistTaps="handled"
             bounces={false}
             overScrollMode="never"
-            contentOffset={{ x: activeIndex * width, y: 0 }}
+            contentOffset={startOffset}
             contentContainerStyle={styles.pagerContent}
           >
             {pages.map((page, index) => (
               <View key={page.provider} style={{ width, height: '100%' }}>
-                {visited.has(index) ? (
+                {mounted & PROVIDER_BIT[page.provider] ? (
                   <EmotePage
                     page={page}
+                    positions={positions}
                     active={!paused && index === activeIndex}
                     width={width}
                     loading={loading[page.provider]}
@@ -379,6 +465,8 @@ function EmotePager({ pages, loading, signedIn, paused, colors, onPick, onInspec
     </View>
   )
 }
+
+type Tick = (next: Tick) => void
 
 type TabsProps = {
   pages: MenuPage[]
@@ -488,8 +576,11 @@ function layoutSections(
   return { items, offsets, heights, sectionStarts }
 }
 
+type Position = { y: number; section: number; pinned: boolean }
+
 type PageProps = {
   page: MenuPage
+  positions: Map<EmoteProvider, Position>
   active: boolean
   width: number
   loading: boolean
@@ -502,6 +593,7 @@ type PageProps = {
 
 const EmotePage = memo(function EmotePage({
   page,
+  positions,
   active,
   width,
   loading,
@@ -512,7 +604,10 @@ const EmotePage = memo(function EmotePage({
   onInspect,
 }: PageProps) {
   const listRef = useRef<FlatList<Item>>(null)
-  const offsetRef = useRef(0)
+  const [saved] = useState(() => positions.get(page.provider))
+  const [contentOffset] = useState(() => ({ x: 0, y: saved?.y ?? 0 }))
+  const offsetRef = useRef(contentOffset.y)
+  const [offsetReady, setOffsetReady] = useState(contentOffset.y === 0)
   const sidebarRef = useRef<ScrollViewInstance>(null)
   // A ref, not state: it changes every frame while the sheet resizes.
   const sidebarHeight = useRef(0)
@@ -522,8 +617,14 @@ const EmotePage = memo(function EmotePage({
   const unit = gridWidth / columns
   const layout = useMemo(() => layoutSections(page.sections, columns, unit), [columns, page, unit])
 
-  const [current, setCurrent] = useState(0)
-  const pinned = useRef(false)
+  const rows = useRowsPerScreen(unit)
+
+  const [current, setCurrent] = useState(saved?.section ?? 0)
+  const pinned = useRef(saved?.pinned ?? false)
+  const remember = (y: number, section: number) => {
+    offsetRef.current = y
+    positions.set(page.provider, { y, section, pinned: pinned.current })
+  }
   const sectionAt = (y: number) => {
     const starts = layout.sectionStarts
     let low = 0
@@ -538,25 +639,27 @@ const EmotePage = memo(function EmotePage({
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const y = event.nativeEvent.contentOffset.y
-    offsetRef.current = y
-    if (pinned.current) return
-    const next = sectionAt(y)
+    const next = pinned.current ? current : sectionAt(y)
+    remember(y, next)
     if (next !== current) setCurrent(next)
   }
 
   const jumpTo = (index: number) => {
     pinned.current = true
     setCurrent(index)
-    listRef.current?.scrollToOffset({ offset: layout.sectionStarts[index] ?? 0, animated: true })
+    const y = layout.sectionStarts[index] ?? 0
+    remember(y, index)
+    listRef.current?.scrollToOffset({ offset: y, animated: true })
   }
 
   const currentIndex = Math.min(current, page.sections.length - 1)
-  useEffect(() => {
+  const revealSection = useCallback((index: number, animated: boolean) => {
     const height = sidebarHeight.current
-    if (height <= 0 || currentIndex < 0) return
-    const y = currentIndex * SIDEBAR_ITEM - (height - SIDEBAR_ITEM) / 2
-    sidebarRef.current?.scrollTo({ y: Math.max(0, y), animated: true })
-  }, [currentIndex])
+    if (height <= 0 || index < 0) return
+    const y = index * SIDEBAR_ITEM - (height - SIDEBAR_ITEM) / 2
+    sidebarRef.current?.scrollTo({ y: Math.max(0, y), animated })
+  }, [])
+  useEffect(() => revealSection(currentIndex, true), [currentIndex, revealSection])
 
   const renderItem = useGridItem(unit, colors, display, onPick, onInspect)
 
@@ -572,7 +675,9 @@ const EmotePage = memo(function EmotePage({
             ref={sidebarRef}
             showsVerticalScrollIndicator={false}
             onLayout={(event) => {
+              const first = sidebarHeight.current <= 0
               sidebarHeight.current = event.nativeEvent.layout.height
+              if (first) revealSection(currentIndex, false)
             }}
             contentContainerStyle={styles.sidebarContent}
           >
@@ -590,7 +695,7 @@ const EmotePage = memo(function EmotePage({
         </SheetScrollable>
       </View>
 
-      <SheetScrollable active={active} offsetRef={offsetRef}>
+      <SheetScrollable active={active && offsetReady} offsetRef={offsetRef}>
         <FlatList
           ref={listRef}
           style={styles.list}
@@ -602,15 +707,23 @@ const EmotePage = memo(function EmotePage({
             offset: layout.offsets[index] ?? 0,
             index,
           })}
+          contentOffset={contentOffset}
+          onLayout={(event) => {
+            const last = layout.items.length - 1
+            const end = (layout.offsets[last] ?? 0) + (layout.heights[last] ?? 0) + Spacing.three
+            const limit = Math.max(0, end - event.nativeEvent.layout.height)
+            offsetRef.current = Math.min(offsetRef.current, limit)
+            setOffsetReady(true)
+          }}
           onScroll={handleScroll}
           onScrollBeginDrag={() => {
             pinned.current = false
           }}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          initialNumToRender={14}
+          initialNumToRender={rows}
           maxToRenderPerBatch={10}
-          windowSize={5}
+          windowSize={GRID_WINDOW}
           removeClippedSubviews
           contentContainerStyle={styles.listContent}
         />
@@ -775,6 +888,12 @@ function PageEmpty({
   )
 }
 
+function useRowsPerScreen(unit: number) {
+  const { height } = useWindowDimensions()
+  if (unit <= 0) return 1
+  return Math.max(1, Math.ceil((height * SHEET_FRACTION - TAB_HEIGHT) / unit))
+}
+
 function useGridItem(
   unit: number,
   colors: ThemeColors,
@@ -829,6 +948,7 @@ function SearchResults({
     [columns, results, unit],
   )
   const renderItem = useGridItem(unit, colors, display, onPick, onInspect)
+  const rows = useRowsPerScreen(unit)
 
   return (
     <View style={styles.page} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
@@ -853,9 +973,9 @@ function SearchResults({
             })}
             keyboardShouldPersistTaps="handled"
             keyboardDismissMode="on-drag"
-            initialNumToRender={12}
+            initialNumToRender={rows}
             maxToRenderPerBatch={10}
-            windowSize={5}
+            windowSize={GRID_WINDOW}
             removeClippedSubviews
             contentContainerStyle={[styles.listContent, styles.resultsContent]}
           />

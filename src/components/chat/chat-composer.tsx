@@ -78,6 +78,7 @@ type Props = {
   onSent: () => void
   onOpenEmotes: () => void
   onOpenUserCard: (target: UserCardTarget) => void
+  onFocus?: () => void
   overlayRef?: ComposerOverlayRef
 }
 
@@ -123,6 +124,7 @@ export function ChatComposer({
   onSent,
   onOpenEmotes,
   onOpenUserCard,
+  onFocus,
   overlayRef,
 }: Props) {
   const colors = useTheme()
@@ -486,6 +488,7 @@ export function ChatComposer({
             ref={inputRef}
             value={draft}
             onChangeText={setDraft}
+            onFocus={onFocus}
             onSelectionChange={(event) => {
               const next = event.nativeEvent.selection
               setSelection((current) =>

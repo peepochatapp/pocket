@@ -226,6 +226,8 @@ type Room = {
   modes: ChatModes | null
   composer: ComposerState
   blockTimer: ReturnType<typeof setTimeout> | null
+  dataRoomId: string | null
+  reconnectGap: { after: number | null } | null
   liveSeq: number
   historySeq: number
 }
@@ -283,6 +285,7 @@ type ChatterFlags = Pick<ChannelChatter, 'isBroadcaster' | 'isModerator' | 'isVi
 const LIVE_POLL_MS = 60_000
 const PUMP_INTERVAL_MS = 5_000
 const PUMP_THROTTLE_MS = 1_000
+const REHYDRATE_DELAY_MS = 100
 const FOREGROUND_HEARTBEAT_MS = 5_000
 const BACKGROUND_HEARTBEAT_MS = 120_000
 const FOREGROUND_SAVE_MS = 5 * 60_000
@@ -291,6 +294,9 @@ const LIVE_STALE_MS = 30_000
 const HISTORY_LIMIT = 150
 const GAP_FILL_LIMIT = 100
 const GAP_FILL_MIN_INTERVAL_MS = 20_000
+const HISTORY_CONCURRENCY = 3
+const ROOM_DATA_CONCURRENCY = 2
+const LOAD_SLOT_TIMEOUT_MS = 30_000
 const QUEUED_SEND_MS = 30_000
 const MAX_QUEUED_SENDS = 5
 const EMPTY_ROWS: ChatRow[] = []
@@ -310,6 +316,8 @@ function timestampMs(value: string) {
   const parsed = Date.parse(value)
   return Number.isFinite(parsed) ? parsed : Date.now()
 }
+
+type LoadSlot = { room: Room; startedAt: number }
 
 type QueuedSend = {
   channel: string
@@ -434,8 +442,11 @@ function sameMemberBadges(a: Map<string, MemberBadge>, b: Map<string, MemberBadg
 
 class ChatStore {
   private rooms = new Map<string, Room>()
+  private historySlots = new Set<LoadSlot>()
+  private roomDataSlots = new Set<LoadSlot>()
+  private loadsScheduled = false
   private channels: string[] = []
-  private activeChannel = ''
+  private activeChannels: readonly string[] = []
   private account: TwitchAccount | null = null
   private maxRows = 200
   private options = DEFAULT_OPTIONS
@@ -471,6 +482,8 @@ class ChatStore {
   private flushTimer: ReturnType<typeof setTimeout> | null = null
   private chatterTimer: ReturnType<typeof setTimeout> | null = null
   private chatterDirty = new Set<Room>()
+  private rehydrateTimer: ReturnType<typeof setTimeout> | null = null
+  private staleRooms = new Set<Room>()
   private pumpTimer: ReturnType<typeof setInterval> | null = null
   private lastPumpAt = 0
 
@@ -546,12 +559,9 @@ class ChatStore {
       previous.pingRules !== options.pingRules ||
       previous.hideBlockedUsers !== options.hideBlockedUsers
     if (pingsChanged) this.pingRules = compilePingRules(options.pingRules)
-    if (options.recentMessages && !previous.recentMessages) {
-      for (const room of this.rooms.values()) {
-        if (room.historyRequested) continue
-        room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT, false)
-      }
+    if (options.recentMessages && !previous.recentMessages) this.scheduleLoads()
+    if (!options.recentMessages) {
+      for (const room of this.rooms.values()) room.reconnectGap = null
     }
     if (!providersChanged && !pingsChanged && previous.zeroWidth === options.zeroWidth) return
 
@@ -589,6 +599,7 @@ class ChatStore {
     this.setAccount(null)
     this.setChannels([])
     this.queuedSends = []
+    this.cancelRehydrate()
   }
 
   signOut() {
@@ -654,7 +665,7 @@ class ChatStore {
           this.globalBadgesFor = null
         })
       for (const room of this.rooms.values()) {
-        if (!room.roomId) continue
+        if (!room.roomId || room.dataRoomId !== room.roomId) continue
         if (!room.badges) this.loadChannelBadges(room)
         if (!room.cheermotes) this.loadCheermotes(room)
         if (room.sharedChat === undefined) void this.checkSharedChat(room, 'join')
@@ -715,13 +726,8 @@ class ChatStore {
       }
     }
 
-    for (const login of next) {
-      const room = this.ensureRoom(login)
-      if (!room.historyRequested && this.options.recentMessages) {
-        room.historyRequested = true
-        void this.loadHistory(room, HISTORY_LIMIT, false)
-      }
-    }
+    for (const login of next) this.ensureRoom(login)
+    this.scheduleLoads()
     this.dropUnusedCache()
     if (this.meta.authError) {
       for (const login of added)
@@ -730,6 +736,7 @@ class ChatStore {
 
     if (next.length === 0) {
       this.reader?.close()
+      this.readerHasConnected = false
       this.updateMeta({ connected: false })
     } else {
       this.reader?.setChannels(next)
@@ -738,14 +745,18 @@ class ChatStore {
     this.syncEventSub()
   }
 
-  setActiveChannel(login: string) {
-    const normalized = normalizeChannelLogin(login)
-    this.activeChannel = normalized
-    if (this.foreground) this.markRead(normalized)
+  setActiveChannels(logins: readonly string[]) {
+    this.activeChannels = logins.map(normalizeChannelLogin).filter(Boolean)
+    this.drainLoads()
+    if (this.foreground) this.markActiveRead()
   }
 
-  get visibleChannel() {
-    return this.foreground ? this.activeChannel : ''
+  isChannelVisible(login: string) {
+    return this.foreground && this.activeChannels.includes(login)
+  }
+
+  private markActiveRead() {
+    for (const login of this.activeChannels) this.markRead(login)
   }
 
   markRead(login: string) {
@@ -772,6 +783,7 @@ class ChatStore {
 
     if (!active) {
       if (changed) this.hiddenAt = now
+      this.runRehydrate()
       this.flushAll()
       this.saveCache(true)
       return
@@ -789,7 +801,7 @@ class ChatStore {
         for (const listener of this.metaListeners) listener()
       }
     }
-    if (changed && this.activeChannel) this.markRead(this.activeChannel)
+    if (changed) this.markActiveRead()
     this.reconnectIfNecessary()
     if (changed) {
       if (this.sevenTv.resume()) this.catchUpSevenTv()
@@ -828,6 +840,7 @@ class ChatStore {
     this.eventSub.pump(now)
     this.flushAll()
     this.expireQueuedSends(now)
+    this.drainLoads(now)
     if (
       this.account &&
       this.channels.length > 0 &&
@@ -847,9 +860,11 @@ class ChatStore {
     }
     if (!this.foreground) this.maybePauseSevenTv(now)
     if (this.foreground) {
-      const active = this.rooms.get(this.activeChannel)
-      if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
-        void this.checkSharedChat(active, 'refresh')
+      for (const login of this.activeChannels) {
+        const active = this.rooms.get(login)
+        if (active?.roomId && now - active.sharedChatCheckedAt >= SHARED_CHAT_POLL_MS) {
+          void this.checkSharedChat(active, 'refresh')
+        }
       }
       if (now - this.memberBadgesAt >= MEMBER_BADGES_REFRESH_MS) this.refreshMemberBadges()
     }
@@ -860,13 +875,28 @@ class ChatStore {
     if (now - this.lastPumpAt >= PUMP_THROTTLE_MS) this.pump(now)
   }
 
-  subscribeRoom = (login: string, listener: () => void) =>
-    addListener(this.roomListeners, normalizeChannelLogin(login), listener)
+  subscribeRoom = (login: string, listener: () => void) => {
+    const channel = normalizeChannelLogin(login)
+    const room = this.rooms.get(channel)
+    if (room) this.flushRoom(room)
+    const unsubscribe = addListener(this.roomListeners, channel, listener)
+    if (room?.dirty) this.scheduleFlush(room)
+    return () => {
+      unsubscribe()
+      const current = this.rooms.get(channel)
+      if (current && !this.isWatched(current)) this.staleRooms.delete(current)
+    }
+  }
 
   getRows = (login: string): ChatRow[] => {
     const room = this.rooms.get(normalizeChannelLogin(login))
     if (!room) return EMPTY_ROWS
-    if (this.foreground && room.unprepared !== 'none') this.prepareRows(room)
+    if (!this.isWatched(room)) this.flushRoom(room)
+    const scheduled = this.staleRooms.has(room) && this.isWatched(room)
+    if (this.foreground && room.unprepared !== 'none' && !scheduled) {
+      this.staleRooms.delete(room)
+      this.prepareRows(room)
+    }
     return room.rows
   }
 
@@ -1351,6 +1381,8 @@ class ChatStore {
         modes: null,
         composer: EMPTY_COMPOSER,
         blockTimer: null,
+        dataRoomId: null,
+        reconnectGap: null,
         liveSeq: 0,
         historySeq: 0,
       }
@@ -1363,23 +1395,96 @@ class ChatStore {
   private setRoomId(room: Room, roomId: string) {
     if (room.roomId === roomId) return
     room.roomId = roomId
-    void loadRoomEmotes(roomId, room.login).then((emotes) => {
-      if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
-      room.roomEmotes = emotes
-      this.setCatalog(room, this.buildCatalog(emotes))
-      this.rehydrate(room)
-      this.syncSevenTv(room)
-    })
-    this.loadChannelBadges(room)
-    this.loadCheermotes(room)
-    void this.checkSharedChat(room, 'join')
+    if (this.activeChannels.includes(room.login)) this.startRoomData(room)
+    else this.scheduleLoads()
     this.syncEventSub()
+  }
+
+  // Deferred so the caller can say which channels are visible first: setActiveChannels
+  // runs after configure, and cached rooms get their id while being created.
+  private scheduleLoads() {
+    if (this.loadsScheduled) return
+    this.loadsScheduled = true
+    queueMicrotask(() => {
+      this.loadsScheduled = false
+      this.drainLoads()
+    })
+  }
+
+  private drainLoads(now = Date.now()) {
+    for (const slots of [this.historySlots, this.roomDataSlots]) {
+      for (const slot of slots) {
+        if (
+          this.rooms.get(slot.room.login) !== slot.room ||
+          now - slot.startedAt >= LOAD_SLOT_TIMEOUT_MS
+        )
+          slots.delete(slot)
+      }
+    }
+    for (const login of this.activeChannels) {
+      const room = this.rooms.get(login)
+      if (!room) continue
+      this.startHistory(room)
+      this.startRoomData(room)
+    }
+    for (const login of this.channels) {
+      const room = this.rooms.get(login)
+      if (!room || !this.needsHistory(room)) continue
+      // Room data waits while any channel's history is still waiting.
+      if (this.historySlots.size >= HISTORY_CONCURRENCY) return
+      this.startHistory(room)
+    }
+    for (const login of this.channels) {
+      if (this.roomDataSlots.size >= ROOM_DATA_CONCURRENCY) return
+      const room = this.rooms.get(login)
+      if (room) this.startRoomData(room)
+    }
+  }
+
+  private needsHistory(room: Room) {
+    return this.options.recentMessages && !room.historyRequested
+  }
+
+  private startHistory(room: Room) {
+    if (!this.needsHistory(room)) return
+    room.historyRequested = true
+    this.holdSlot(this.historySlots, room, this.loadHistory(room, HISTORY_LIMIT))
+  }
+
+  private startRoomData(room: Room) {
+    const { roomId } = room
+    if (!roomId || room.dataRoomId === roomId) return
+    room.dataRoomId = roomId
+    this.holdSlot(this.roomDataSlots, room, this.loadRoomData(room, roomId))
+  }
+
+  private holdSlot(slots: Set<LoadSlot>, room: Room, load: Promise<unknown>) {
+    const slot = { room, startedAt: Date.now() }
+    slots.add(slot)
+    void load.finally(() => {
+      if (slots.delete(slot)) this.drainLoads()
+    })
+  }
+
+  private loadRoomData(room: Room, roomId: string) {
+    return Promise.allSettled([
+      loadRoomEmotes(roomId, room.login).then((emotes) => {
+        if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
+        room.roomEmotes = emotes
+        this.setCatalog(room, this.buildCatalog(emotes))
+        this.rehydrate(room)
+        this.syncSevenTv(room)
+      }),
+      this.loadChannelBadges(room),
+      this.loadCheermotes(room),
+      this.checkSharedChat(room, 'join'),
+    ])
   }
 
   private loadCheermotes(room: Room) {
     const account = this.account
     if (!account || !room.roomId) return
-    void fetchCheermotes(room.roomId, account.accessToken, account.clientId)
+    return fetchCheermotes(room.roomId, account.accessToken, account.clientId)
       .then((cheermotes) => {
         if (this.rooms.get(room.login) !== room) return
         room.cheermotes = cheermotes
@@ -1397,7 +1502,7 @@ class ChatStore {
     const account = this.account
     if (!account || !room.roomId) return
     const roomId = room.roomId
-    void fetchChannelBadges(roomId, account.accessToken, account.clientId)
+    return fetchChannelBadges(roomId, account.accessToken, account.clientId)
       .then((badges) => {
         if (this.rooms.get(room.login) !== room || room.roomId !== roomId) return
         room.badges = badges
@@ -1406,15 +1511,16 @@ class ChatStore {
       .catch(() => {})
   }
 
-  private async loadHistory(room: Room, limit: number, markGap: boolean) {
+  private async loadHistory(room: Room, limit: number) {
     if (!this.options.recentMessages || room.historyLoading) return
     room.historyLoading = true
-    const gapAfter = markGap ? this.newestChatTime(room) : null
+    const gap = room.reconnectGap
+    room.reconnectGap = null
     try {
       const outcome = await fetchRecentMessages(room.login, Math.min(this.maxRows, limit))
       if (this.rooms.get(room.login) !== room) return
       if (outcome.status !== 'success') {
-        this.noteHistoryUnavailable(room, outcome.status === 'unavailable', markGap)
+        this.noteHistoryUnavailable(room, outcome.status === 'unavailable', gap !== null)
         return
       }
       room.historyNoticeShown = false
@@ -1427,12 +1533,15 @@ class ChatStore {
       this.mergeItems(
         room,
         messages.map((message) => ({ kind: 'chat', message, historical: true, deleted: false })),
-        gapAfter,
+        gap?.after ?? null,
         true,
       )
     } catch {
     } finally {
       room.historyLoading = false
+      // A reconnect during this request: its response may predate the disconnect.
+      if (room.reconnectGap && this.rooms.get(room.login) === room)
+        await this.loadHistory(room, GAP_FILL_LIMIT)
     }
   }
 
@@ -1452,7 +1561,9 @@ class ChatStore {
     for (const login of this.channels) {
       const room = this.rooms.get(login)
       if (!room || now - room.historyFilledAt < GAP_FILL_MIN_INTERVAL_MS) continue
-      void this.loadHistory(room, GAP_FILL_LIMIT, true)
+      // Taken now, before messages from the new connection arrive.
+      if (room.reconnectGap?.after == null) room.reconnectGap = { after: this.newestChatTime(room) }
+      if (room.historyRequested) void this.loadHistory(room, GAP_FILL_LIMIT)
     }
   }
 
@@ -1550,7 +1661,11 @@ class ChatStore {
       unread = true
       if (row.mentionsSelf) this.emitMention(room.login, row.message, 'gap')
     }
-    if (!unread || room.login === this.activeChannel || this.meta.activity[room.login]?.unread)
+    if (
+      !unread ||
+      this.activeChannels.includes(room.login) ||
+      this.meta.activity[room.login]?.unread
+    )
       return
     this.updateMeta({ activity: { ...this.meta.activity, [room.login]: { unread: true } } })
   }
@@ -1586,7 +1701,6 @@ class ChatStore {
       ping,
       source,
       inBackground: !this.foreground,
-      activeChannel: this.activeChannel,
     }
     devChatLogger.debug('notify:mention', {
       channel,
@@ -1757,6 +1871,7 @@ class ChatStore {
   }
 
   private prepareRows(room: Room) {
+    this.flushRoom(room)
     const all = room.unprepared === 'all'
     room.unprepared = 'none'
     this.preparing = room
@@ -1784,7 +1899,11 @@ class ChatStore {
     }
   }
 
-  private ingestMessage(message: TwitchChatMessage, historical: boolean) {
+  private ingestMessage(
+    message: TwitchChatMessage,
+    historical: boolean,
+    suspicious?: SuspiciousStatus,
+  ) {
     const login = normalizeChannelLogin(message.channel)
     if (!this.channels.includes(login)) return
     const room = this.ensureRoom(login)
@@ -1804,8 +1923,7 @@ class ChatStore {
     const row = this.buildChatRow(room, message, historical, ++room.liveSeq)
     room.ids.add(row.id)
     this.observeChatters(room, message)
-    room.pending.push(row)
-    this.scheduleFlush()
+    this.queueRow(room, suspicious ? { ...row, suspicious } : row)
 
     const own = this.isOwnMessage(message)
     if (!historical && own) {
@@ -1826,13 +1944,19 @@ class ChatStore {
 
     if (!historical && row.mentionsSelf) this.emitMention(login, message, 'live')
 
-    if (!historical && !own && login !== this.activeChannel && !this.isHiddenUser(message)) {
+    if (
+      !historical &&
+      !own &&
+      !this.activeChannels.includes(login) &&
+      !this.isHiddenUser(message)
+    ) {
       if (!this.meta.activity[login]?.unread) {
         this.meta = {
           ...this.meta,
           activity: { ...this.meta.activity, [login]: { unread: true } },
         }
         this.metaDirty = true
+        this.scheduleFlush()
       }
     }
   }
@@ -1842,8 +1966,13 @@ class ChatStore {
     const room = this.ensureRoom(login)
     if (room.ids.has(message.id)) return
     room.ids.add(message.id)
-    room.pending.push(this.buildNoticeRow(room, message, ++room.liveSeq))
-    this.scheduleFlush()
+    this.queueRow(room, this.buildNoticeRow(room, message, ++room.liveSeq))
+  }
+
+  private queueRow(room: Room, row: ChatRow) {
+    room.pending.push(row)
+    if (room.pending.length >= this.maxRows) this.flushRoom(room)
+    this.scheduleFlush(room)
   }
 
   private markDeleted(login: string, match: (row: ChatMessageRow) => boolean) {
@@ -1861,7 +1990,7 @@ class ChatStore {
       room.rows = rows
       room.cacheDirty = true
       room.dirty = true
-      this.scheduleFlush()
+      this.scheduleFlush(room)
     }
   }
 
@@ -1976,10 +2105,7 @@ class ChatStore {
           row.kind === 'chat' ? { ...row, suspicious: status } : row,
         )
         if (marked) return
-        this.ingestMessage(message, false)
-        const index = room.pending.findIndex((row) => row.id === message.id)
-        const row = room.pending[index]
-        if (row?.kind === 'chat') room.pending[index] = { ...row, suspicious: status }
+        this.ingestMessage(message, false, status)
         return
       }
       case 'channel.suspicious_user.update': {
@@ -2030,8 +2156,7 @@ class ChatStore {
     )
     if (replaced || room.ids.has(message.id)) return
     room.ids.add(message.id)
-    room.pending.push(this.buildAutomodRow(room, message, ++room.liveSeq))
-    this.scheduleFlush()
+    this.queueRow(room, this.buildAutomodRow(room, message, ++room.liveSeq))
   }
 
   resolveAutomod(login: string, messageId: string, status: Exclude<AutomodHeldStatus, 'pending'>) {
@@ -2222,21 +2347,41 @@ class ChatStore {
   }
 
   private rehydrate(room: Room) {
-    this.flushRoom(room)
-    if (room.rows.length === 0) return
+    if (room.rows.length === 0 && room.pending.length === 0) return
     room.unprepared = 'all'
     if (!this.foreground) {
       room.notifyPending = true
       return
     }
     if (!this.isWatched(room)) return
-    this.prepareRows(room)
-    this.notifyRoom(room)
+    this.staleRooms.add(room)
+    this.rehydrateTimer ??= setTimeout(() => this.runRehydrate(), REHYDRATE_DELAY_MS)
+  }
+
+  private runRehydrate() {
+    const rooms = Array.from(this.staleRooms)
+    this.cancelRehydrate()
+    for (const room of rooms) {
+      if (this.rooms.get(room.login) !== room) continue
+      if (!this.foreground) {
+        room.notifyPending = true
+        continue
+      }
+      if (!this.isWatched(room)) continue
+      this.prepareRows(room)
+      this.notifyRoom(room)
+    }
+  }
+
+  private cancelRehydrate() {
+    if (this.rehydrateTimer) clearTimeout(this.rehydrateTimer)
+    this.rehydrateTimer = null
+    this.staleRooms.clear()
   }
 
   private badgesForRoom(roomId: string): TwitchBadgeMap | null {
     for (const room of this.rooms.values()) {
-      if (room.roomId === roomId) return room.badges
+      if (room.roomId === roomId && room.badges) return room.badges
     }
     const cached = this.sourceBadges.get(roomId)
     if (cached === 'loading') return null
@@ -2455,17 +2600,19 @@ class ChatStore {
     }
   }
 
-  private scheduleFlush() {
+  private scheduleFlush(room?: Room) {
     // Timers don't run in the background; `pump()` flushes instead.
     if (this.flushTimer || !this.foreground) return
+    if (room && !this.isWatched(room)) return
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null
-      this.flushAll()
+      this.flushAll(true)
     }, this.options.flushIntervalMs)
   }
 
-  private flushAll() {
+  private flushAll(watchedOnly = false) {
     for (const room of this.rooms.values()) {
+      if (watchedOnly && !this.isWatched(room)) continue
       if (room.pending.length > 0 || room.dirty) {
         this.flushRoom(room)
         this.notifyRoom(room)

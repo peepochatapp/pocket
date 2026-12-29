@@ -8,10 +8,12 @@ export const SWIPE_HINT_SIZE = 40
 export type SwipeReplyHandler = {
   begin: () => boolean
   end: (commit: boolean) => void
+  cancel: () => void
 }
 
 export type SwipeReplyTarget = {
-  setHandler: (handler: SwipeReplyHandler | null) => void
+  claim: (handler: SwipeReplyHandler) => void
+  release: (handler: SwipeReplyHandler) => void
   begin: () => boolean
   end: (commit: boolean) => void
 }
@@ -19,8 +21,13 @@ export type SwipeReplyTarget = {
 export function createSwipeReplyTarget(): SwipeReplyTarget {
   let current: SwipeReplyHandler | null = null
   return {
-    setHandler: (handler) => {
+    claim: (handler) => {
+      if (current === handler) return
+      current?.cancel()
       current = handler
+    },
+    release: (handler) => {
+      if (current === handler) current = null
     },
     begin: () => current?.begin() ?? false,
     end: (commit) => current?.end(commit),
@@ -55,8 +62,7 @@ export function createSwipeRowStore(): SwipeRowStore {
 export type MessageSwipe = {
   offset: SharedValue<number>
   eligible: SharedValue<boolean>
-  setHandler: (handler: SwipeReplyHandler | null) => void
-}
+} & Pick<SwipeReplyTarget, 'claim' | 'release'>
 
 const MessageSwipeContext = createContext<MessageSwipe | null>(null)
 

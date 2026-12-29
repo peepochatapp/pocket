@@ -13,6 +13,7 @@
 This is the mobile companion to [Peepochat](https://chat.rcw.lol). It lets you chat in a bunch of Twitch channels at once and hop between them from a Discord-style sidebar, with the same pings, emotes, and moderation tools you're used to from the browser version, rebuilt for touch.
 
 - **Channels in a sidebar** - swipe right to open the sidebar. Where unread dots, mention badges, and LIVE tags tell you where to look next.
+- **Two chats side by side** - on foldables, tablets, and bigger displays, long press a channel in the sidebar to split it with the one you have open.
 - **Pings and notifications** - mentions and streams show up both in the notification center and as push notifications while Peepochat Pocket is connected in the background.
 - **All the emotes, and more** - 7TV, BetterTTV, and FrankerFaceZ, along with reply threads, message searching, and moderation tools like AutoMod review and chat modes.
 - **Bring your setup with you** - create and restore backups directly from in the app, or bring your existing one from [Peepochat](https://chat.rcw.lol) to carry all your settings over.

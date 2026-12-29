@@ -102,6 +102,9 @@ const PAUSED_PILL_BOTTOM = Spacing.three - 4
 type Props = {
   channelLogin: string
   canSend: boolean
+  focused: boolean
+  split: boolean
+  onFocus: () => void
 }
 
 function rowKey(row: ChatRow) {
@@ -143,6 +146,7 @@ function ChatMessages({
   colors,
   selection,
   swipe,
+  showSnackbars,
   onLongPress,
   onAutomodPress,
   onUserPress,
@@ -153,6 +157,7 @@ function ChatMessages({
   colors: ThemeColors
   selection: Selection
   swipe: ListSwipe | null
+  showSnackbars: boolean
   onLongPress: (row: ChatMessageRow, anchor?: MenuAnchor, touch?: TouchPoint) => void
   onAutomodPress?: (row: ChatAutomodRow) => void
 }) {
@@ -422,13 +427,16 @@ function ChatMessages({
 
       {rows.length === 0 ? <EmptyChat channelLogin={channelLogin} /> : null}
 
-      <SnackbarSlot
-        bottom={
-          frozenRows && !catchingUp
-            ? PAUSED_PILL_BOTTOM + PAUSED_PILL_HEIGHT + Spacing.two
-            : Spacing.two
-        }
-      />
+      {showSnackbars ? (
+        <SnackbarSlot
+          behind
+          bottom={
+            frozenRows && !catchingUp
+              ? PAUSED_PILL_BOTTOM + PAUSED_PILL_HEIGHT + Spacing.two
+              : Spacing.two
+          }
+        />
+      ) : null}
 
       {frozenRows && !catchingUp ? (
         <Animated.View
@@ -527,18 +535,16 @@ function useKeyboardPadding() {
   })
 }
 
-export function ChatPane({ channelLogin, canSend }: Props) {
+export function ChatPane({ channelLogin, canSend, focused, split, onFocus }: Props) {
   const colors = useTheme()
   const { account, config, channels } = usePeepochat()
   const [recentLogins, setRecentLogins] = useState<string[]>(() =>
     channelLogin ? [channelLogin] : [],
   )
-  if (channelLogin && recentLogins[0] !== channelLogin) {
+  const keptLists = split ? 1 : KEPT_LISTS
+  if (channelLogin && (recentLogins[0] !== channelLogin || recentLogins.length > keptLists)) {
     setRecentLogins(
-      [channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(
-        0,
-        KEPT_LISTS,
-      ),
+      [channelLogin, ...recentLogins.filter((login) => login !== channelLogin)].slice(0, keptLists),
     )
   }
   const keptLogins = useMemo(
@@ -652,10 +658,12 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     },
     [canSend, swipeEligible, swipeOffset, swipeRows],
   )
-  const clearTouchedRow = useCallback(() => {
+  const swipeHandler = useRef<SwipeReplyHandler | null>(null)
+  const beginTouch = useCallback(() => {
     touchedRow.current = null
     swipeEligible.set(false)
-  }, [swipeEligible])
+    if (swipeHandler.current) messageSwipe?.claim(swipeHandler.current)
+  }, [messageSwipe, swipeEligible])
   const listSwipe = useMemo<ListSwipe | null>(
     () =>
       swipeReply
@@ -725,10 +733,18 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         setSelected(null)
         startReply(replyTargetFromMessage(row.message))
       },
+      cancel: () => {
+        touchedRow.current = null
+        swipingRow.current = null
+        swipeRows.set(null)
+      },
     }
-    messageSwipe.setHandler(handler)
-    return () => messageSwipe.setHandler(null)
-  }, [canSend, messageSwipe, startReply, swipeReply])
+    swipeHandler.current = handler
+    return () => {
+      swipeHandler.current = null
+      messageSwipe.release(handler)
+    }
+  }, [canSend, messageSwipe, startReply, swipeReply, swipeRows])
 
   const handleReplyPress = useCallback((row: ChatMessageRow) => {
     if (row.message.reply) setThread(replyTargetFromReply(row.message.reply))
@@ -756,7 +772,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
     return (
       <View style={[styles.root, { backgroundColor: colors.chatBackground }]}>
         <NoChannels />
-        <SnackbarSlot bottom={Math.max(bottomInset, Spacing.two) + Spacing.three} />
+        <SnackbarSlot behind bottom={Math.max(bottomInset, Spacing.two) + Spacing.three} />
       </View>
     )
   }
@@ -764,7 +780,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
   return (
     <Animated.View
       style={[styles.root, { backgroundColor: colors.chatBackground }, keyboardPadding]}
-      onTouchStartCapture={swipeReply ? clearTouchedRow : undefined}
+      onTouchStartCapture={swipeReply ? beginTouch : undefined}
     >
       <ConnectionBanner colors={colors} />
       <View style={styles.messages}>
@@ -775,6 +791,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
               colors={colors}
               selection={login === channelLogin ? selection : NO_SELECTION}
               swipe={listSwipe}
+              showSnackbars={focused}
               onLongPress={handleLongPress}
               onAutomodPress={canReviewAutomod ? handleAutomodPress : undefined}
               onUserPress={setUserCard}
@@ -796,6 +813,7 @@ export function ChatPane({ channelLogin, canSend }: Props) {
         onSent={() => setReply(null)}
         onOpenEmotes={() => setPickerOpen(true)}
         onOpenUserCard={setUserCard}
+        onFocus={onFocus}
         overlayRef={overlayRef}
       />
 

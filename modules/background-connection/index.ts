@@ -36,6 +36,7 @@ declare class BackgroundConnectionModule extends NativeModule<BackgroundConnecti
   cancelChannelNotifications?(channelLogin: string): void
   cancelAllChatNotifications?(): void
   isDataSaverEnabled?(): boolean
+  getMaxCpuFrequencyKhz?(): number | null
 }
 
 export const BackgroundConnection =

@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { chatSplitSchema, normalizeSplits, pairsFromPeepochat } from '@/lib/peepochat/splits'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 export const PEEPOCHAT_POCKET_STORAGE_KEY = 'peepochat-pocket::config'
@@ -87,6 +88,7 @@ const twitchSchema = section({
   account: twitchAccountSchema.nullable().catch(null),
   channels: listOf(twitchChannelSchema),
   activeChannelLogin: z.string().catch(''),
+  splits: listOf(chatSplitSchema),
 })
 
 export const THEME_OPTIONS = ['system', 'light', 'dark'] as const
@@ -245,7 +247,11 @@ export function createDefaultConfig(): AppConfig {
 
 export function parseAppConfig(value: unknown): AppConfig {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {}
-  return normalizeConfig(appConfigSchema.parse(input))
+  const config = appConfigSchema.parse(input)
+  const twitch = 'twitch' in input ? input.twitch : null
+  const savedSplits = twitch && typeof twitch === 'object' && 'splits' in twitch
+  if (!savedSplits) config.twitch.splits = pairsFromPeepochat(config.peepochatExtras.layout)
+  return normalizeConfig(config)
 }
 
 export function createPingRuleId() {
@@ -275,9 +281,13 @@ export function normalizeConfig(config: AppConfig): AppConfig {
   const activeChannelLogin =
     active && unique.has(active) ? active : (normalizedChannels[0]?.login ?? '')
 
+  const splits = normalizeSplits(config.twitch.splits, normalizedChannels, activeChannelLogin)
+
   const twitch =
-    channelsChanged || activeChannelLogin !== config.twitch.activeChannelLogin
-      ? { ...config.twitch, channels: normalizedChannels, activeChannelLogin }
+    channelsChanged ||
+    activeChannelLogin !== config.twitch.activeChannelLogin ||
+    splits !== config.twitch.splits
+      ? { ...config.twitch, channels: normalizedChannels, activeChannelLogin, splits }
       : config.twitch
 
   const seenLogins = new Set<string>()

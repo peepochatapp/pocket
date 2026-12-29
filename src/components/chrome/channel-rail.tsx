@@ -8,7 +8,9 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type ScrollView as RNScrollView,
+  type StyleProp,
   type ViewInstance,
+  type ViewStyle,
 } from 'react-native'
 import { Gesture, GestureDetector, ScrollView } from 'react-native-gesture-handler'
 import Animated, {
@@ -46,14 +48,20 @@ import { usePerformance } from '@/context/performance-context'
 import { useBottomInset } from '@/hooks/use-bottom-inset'
 import { useChatMeta } from '@/hooks/chat/use-chat'
 import { useCountBounce } from '@/hooks/use-count-bounce'
+import { useSplitView } from '@/hooks/use-split-view'
 import { useTheme } from '@/hooks/use-theme'
 import { useUnreadPingsByChannel } from '@/lib/notifications/notification-center'
 import type { TwitchChannel } from '@/lib/peepochat/config'
+import { findSplit, type ChatSplit } from '@/lib/peepochat/splits'
 
 const PILL_WIDTH = 8
 const PILL_ACTIVE_HEIGHT = 36
 const UNREAD_DOT = 8
 const ROUND = CHANNEL_ICON_SIZE / 2
+const SPLIT_AVATAR_SIZE = 22
+const SPLIT_AVATAR_RING = 2
+const LINK_PADDING = 4
+const APART = -1
 const SPRING = { damping: 18, stiffness: 260, mass: 0.6 }
 const BADGE_IN = ZoomIn.duration(180)
 const BADGE_OUT = ZoomOut.duration(140)
@@ -66,28 +74,36 @@ type Props = {
   onSelectChannel: () => void
   onAddChannel: () => void
   onChannelOptions: (login: string, anchor: MenuAnchor) => void
+  onSplitOptions: (splitId: string, anchor: MenuAnchor) => void
+}
+
+type RailEntry = {
+  key: string
+  channels: [TwitchChannel] | [TwitchChannel, TwitchChannel]
+  split: ChatSplit | null
 }
 
 type Slots = Record<string, number>
 
 type ItemProps = {
-  channel: TwitchChannel
+  entry: RailEntry
   index: number
   count: number
   active: boolean
   unread: boolean
   mentions: number
   live: boolean
+  linked: boolean
   slots: SharedValue<Slots>
-  dragLogin: SharedValue<string | null>
+  dragKey: SharedValue<string | null>
   scrollOffset: SharedValue<number>
   dragOffset: SharedValue<number>
   dragY: SharedValue<number>
-  onSelect: (login: string) => void
+  onSelect: (key: string) => void
   onDrop: (order: string[]) => void
   onDragStart: () => void
   onDragEnd: () => void
-  onOptions: (login: string, anchor: MenuAnchor) => void
+  onOptions: (key: string, anchor: MenuAnchor) => void
 }
 
 function clamp(value: number, min: number, max: number) {
@@ -95,10 +111,30 @@ function clamp(value: number, min: number, max: number) {
   return Math.min(max, Math.max(min, value))
 }
 
-function slotsFor(channels: TwitchChannel[]): Slots {
+function railEntries(
+  channels: TwitchChannel[],
+  splits: ChatSplit[],
+  canSplit: boolean,
+): RailEntry[] {
+  const entries: RailEntry[] = []
+  for (let index = 0; index < channels.length; index++) {
+    const channel = channels[index]!
+    const split = findSplit(splits, channel.login)
+    const partner = channels[index + 1]
+    if (canSplit && split && partner && split.channels.includes(partner.login)) {
+      entries.push({ key: `split:${split.id}`, channels: [channel, partner], split })
+      index++
+    } else {
+      entries.push({ key: channel.login, channels: [channel], split })
+    }
+  }
+  return entries
+}
+
+function slotsFor(entries: RailEntry[]): Slots {
   const slots: Slots = {}
-  channels.forEach((channel, index) => {
-    slots[channel.login] = index
+  entries.forEach((entry, index) => {
+    slots[entry.key] = index
   })
   return slots
 }
@@ -113,15 +149,16 @@ function dragFeedback() {
 }
 
 const RailItem = memo(function RailItem({
-  channel,
+  entry,
   index,
   count,
   active,
   unread,
   mentions,
   live,
+  linked,
   slots,
-  dragLogin,
+  dragKey,
   scrollOffset,
   dragOffset,
   dragY,
@@ -133,7 +170,10 @@ const RailItem = memo(function RailItem({
 }: ItemProps) {
   const colors = useTheme()
   const { reduceMotion } = usePerformance()
-  const login = channel.login
+  const { key, channels } = entry
+  const [channel, partner] = channels
+  const label = channels.map((item) => item.displayName || item.login).join(' and ')
+  const surface = linked ? colors.backgroundSelected : colors.sidebar
   const [tile, setTile] = useState<ViewInstance | null>(null)
   const top = useSharedValue(index * CHANNEL_STRIDE)
   const lifted = useSharedValue(0)
@@ -141,14 +181,14 @@ const RailItem = memo(function RailItem({
   const startSlot = useSharedValue(index)
   const translation = useSharedValue(0)
   const scrollStart = useSharedValue(0)
-  // Set only when this tile won the drag. dragLogin is shared, so a second
+  // Set only when this tile won the drag. dragKey is shared, so a second
   // long press must not take over (or skip) the first tile's cleanup.
   const dragging = useSharedValue(false)
 
   useAnimatedReaction(
-    () => slots.get()[login],
+    () => slots.get()[key],
     (slot, previous) => {
-      if (slot === undefined || dragLogin.get() === login) return
+      if (slot === undefined || dragKey.get() === key) return
       const target = slot * CHANNEL_STRIDE
       if (previous === null || previous === undefined) top.set(target)
       else if (slot !== previous) top.set(withTiming(target, { duration: 160 }))
@@ -169,32 +209,41 @@ const RailItem = memo(function RailItem({
       top.set(y)
       dragY.set(y)
       const current = slots.get()
-      const from = current[login]
+      const from = current[key]
       const to = clamp(Math.round(y / CHANNEL_STRIDE), 0, count - 1)
       if (from === undefined || from === to) return
       const next: Slots = {}
-      for (const key of Object.keys(current)) {
-        const slot = current[key]!
-        if (key === login) next[key] = to
-        else if (from < to && slot > from && slot <= to) next[key] = slot - 1
-        else if (to < from && slot >= to && slot < from) next[key] = slot + 1
-        else next[key] = slot
+      for (const other of Object.keys(current)) {
+        const slot = current[other]!
+        if (other === key) next[other] = to
+        else if (from < to && slot > from && slot <= to) next[other] = slot - 1
+        else if (to < from && slot >= to && slot < from) next[other] = slot + 1
+        else next[other] = slot
       }
       slots.set(next)
     },
   )
 
+  useEffect(
+    () => () => {
+      if (dragKey.get() !== key) return
+      dragKey.set(null)
+      onDragEnd()
+    },
+    [dragKey, key, onDragEnd],
+  )
+
   const openOptions = useCallback(() => {
-    tile?.measureInWindow((x, y, width, height) => onOptions(login, { x, y, width, height }))
-  }, [login, onOptions, tile])
+    tile?.measureInWindow((x, y, width, height) => onOptions(key, { x, y, width, height }))
+  }, [key, onOptions, tile])
 
   const gesture = useMemo(() => {
     const pan = Gesture.Pan()
       .activateAfterLongPress(260)
       .onStart(() => {
-        const owner = dragLogin.get()
-        if (owner !== null && owner !== login) return
-        const slot = slots.get()[login] ?? index
+        const owner = dragKey.get()
+        if (owner !== null && owner !== key) return
+        const slot = slots.get()[key] ?? index
         const offset = scrollOffset.get()
         startSlot.set(slot)
         translation.set(0)
@@ -202,7 +251,7 @@ const RailItem = memo(function RailItem({
         dragOffset.set(offset)
         dragY.set(slot * CHANNEL_STRIDE)
         top.set(slot * CHANNEL_STRIDE)
-        dragLogin.set(login)
+        dragKey.set(key)
         dragging.set(true)
         lifted.set(withSpring(1, SPRING))
         scheduleOnRN(dragFeedback)
@@ -213,17 +262,17 @@ const RailItem = memo(function RailItem({
       })
       .onEnd((event) => {
         if (!dragging.get()) return
-        const slot = slots.get()[login]
+        const slot = slots.get()[key]
         if (Math.abs(event.translationY) <= 8 && slot === startSlot.get()) scheduleOnRN(openOptions)
       })
       .onFinalize(() => {
         if (!dragging.get()) return
         dragging.set(false)
         const current = slots.get()
-        const slot = current[login] ?? startSlot.get()
+        const slot = current[key] ?? startSlot.get()
         top.set(withSpring(slot * CHANNEL_STRIDE, SPRING))
         lifted.set(withSpring(0, SPRING))
-        dragLogin.set(null)
+        dragKey.set(null)
         if (slot !== startSlot.get()) scheduleOnRN(onDrop, orderFromSlots(current))
         else scheduleOnRN(onDragEnd)
       })
@@ -234,7 +283,7 @@ const RailItem = memo(function RailItem({
         pressed.set(withTiming(1, { duration: 90 }))
       })
       .onEnd((_event, success) => {
-        if (success) scheduleOnRN(onSelect, login)
+        if (success) scheduleOnRN(onSelect, key)
       })
       .onFinalize(() => {
         pressed.set(withSpring(0, SPRING))
@@ -242,13 +291,13 @@ const RailItem = memo(function RailItem({
 
     return Gesture.Exclusive(pan, tap)
   }, [
-    dragLogin,
+    dragKey,
     dragOffset,
     dragY,
     dragging,
     index,
+    key,
     lifted,
-    login,
     onDragEnd,
     onDragStart,
     onDrop,
@@ -264,7 +313,7 @@ const RailItem = memo(function RailItem({
   ])
 
   const itemStyle = useAnimatedStyle(() => ({
-    zIndex: dragLogin.get() === login ? 10 : 0,
+    zIndex: dragKey.get() === key ? 10 : 0,
     transform: [
       { translateY: top.get() },
       { scale: 1 + lifted.get() * 0.1 - pressed.get() * 0.06 },
@@ -285,7 +334,7 @@ const RailItem = memo(function RailItem({
         accessible
         accessibilityRole="button"
         accessibilityState={{ selected: active }}
-        accessibilityLabel={`${channel.displayName || login}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}
+        accessibilityLabel={`${label}${partner ? ', split' : ''}${live ? ', live' : ''}${mentions ? `, ${mentions} mentions` : unread ? ', unread' : ''}`}
       >
         <Animated.View
           style={[
@@ -300,23 +349,33 @@ const RailItem = memo(function RailItem({
             style={[
               styles.tile,
               reduceMotion ? null : transitions.tile,
-              { backgroundColor: colors.backgroundElement },
+              {
+                backgroundColor:
+                  partner && active ? colors.backgroundSelected : colors.backgroundElement,
+              },
               tileStyle,
             ]}
           >
-            <ChannelAvatar
-              login={login}
-              uri={channel.profileImageUrl}
-              size={CHANNEL_ICON_SIZE}
-              style={styles.square}
-            />
+            {partner ? (
+              <>
+                <SplitAvatar channel={partner} style={styles.splitSecond} />
+                <SplitAvatar channel={channel} style={styles.splitFirst} />
+              </>
+            ) : (
+              <ChannelAvatar
+                login={channel.login}
+                uri={channel.profileImageUrl}
+                size={CHANNEL_ICON_SIZE}
+                style={styles.square}
+              />
+            )}
           </Animated.View>
-          {mentions > 0 ? <PingBadge count={mentions} /> : null}
+          {mentions > 0 ? <PingBadge count={mentions} surface={surface} /> : null}
           {live ? (
             <Animated.View
               entering={BADGE_IN}
               exiting={BADGE_OUT}
-              style={[styles.live, { backgroundColor: colors.live, borderColor: colors.sidebar }]}
+              style={[styles.live, { backgroundColor: colors.live, borderColor: surface }]}
             >
               <Text style={styles.liveText}>LIVE</Text>
             </Animated.View>
@@ -327,17 +386,71 @@ const RailItem = memo(function RailItem({
   )
 })
 
-function PingBadge({ count }: { count: number }) {
+function SplitAvatar({ channel, style }: { channel: TwitchChannel; style: StyleProp<ViewStyle> }) {
+  const colors = useTheme()
+  return (
+    <View style={[styles.splitAvatar, { backgroundColor: colors.sidebar }, style]}>
+      <ChannelAvatar login={channel.login} uri={channel.profileImageUrl} size={SPLIT_AVATAR_SIZE} />
+    </View>
+  )
+}
+
+/** Joins a split's two channels when there isn't room to show them side by side. */
+function RailLink({
+  first,
+  second,
+  index,
+  slots,
+}: {
+  first: string
+  second: string
+  index: number
+  slots: SharedValue<Slots>
+}) {
+  const colors = useTheme()
+  const top = useSharedValue(index * CHANNEL_STRIDE)
+  const shown = useSharedValue(1)
+
+  useAnimatedReaction(
+    () => {
+      const from = slots.get()[first]
+      const to = slots.get()[second]
+      if (from === undefined || to === undefined) return null
+      return Math.abs(from - to) === 1 ? Math.min(from, to) : APART
+    },
+    (slot, previous) => {
+      if (slot === null || slot === previous) return
+      if (slot === APART) {
+        shown.set(withTiming(0, { duration: 160 }))
+        return
+      }
+      const target = slot * CHANNEL_STRIDE
+      const moving = previous !== null && previous !== undefined && previous !== APART
+      top.set(moving ? withTiming(target, { duration: 160 }) : target)
+      shown.set(withTiming(1, { duration: 160 }))
+    },
+  )
+
+  const linkStyle = useAnimatedStyle(() => ({
+    opacity: shown.get(),
+    transform: [{ translateY: top.get() - LINK_PADDING }],
+  }))
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.link, { backgroundColor: colors.backgroundSelected }, linkStyle]}
+    />
+  )
+}
+
+function PingBadge({ count, surface }: { count: number; surface: string }) {
   const colors = useTheme()
   const bounce = useCountBounce(count)
   return (
     <Animated.View entering={BADGE_IN} exiting={BADGE_OUT} style={styles.ping}>
       <Animated.View
-        style={[
-          styles.pingBody,
-          { backgroundColor: colors.ping, borderColor: colors.sidebar },
-          bounce,
-        ]}
+        style={[styles.pingBody, { backgroundColor: colors.ping, borderColor: surface }, bounce]}
       >
         <Text style={styles.pingText}>{count > 9 ? '9+' : count}</Text>
       </Animated.View>
@@ -354,15 +467,26 @@ function useBottomPadding() {
   }))
 }
 
-export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }: Props) {
+export function ChannelRail({
+  onSelectChannel,
+  onAddChannel,
+  onChannelOptions,
+  onSplitOptions,
+}: Props) {
   const colors = useTheme()
   const bottomPadding = useBottomPadding()
-  const { config, channels, activeChannelLogin, setActiveChannel, reorderChannels } = usePeepochat()
+  const { config, channels, splits, activeChannelLogin, setActiveChannel, reorderChannels } =
+    usePeepochat()
+  const { canSplit } = useSplitView()
+  const entries = useMemo(
+    () => railEntries(channels, splits, canSplit),
+    [canSplit, channels, splits],
+  )
   const { highlights } = config
   const meta = useChatMeta()
   const unreadPings = useUnreadPingsByChannel()
-  const slots = useSharedValue<Slots>(slotsFor(channels))
-  const dragLogin = useSharedValue<string | null>(null)
+  const slots = useSharedValue<Slots>(slotsFor(entries))
+  const dragKey = useSharedValue<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const scrollRef = useAnimatedRef<RNScrollView>()
   const scrollOffset = useSharedValue(0)
@@ -373,11 +497,11 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   useScrollOffset(scrollRef, scrollOffset)
 
   useLayoutEffect(() => {
-    slots.set(slotsFor(channels))
-  }, [channels, slots])
+    slots.set(slotsFor(entries))
+  }, [entries, slots])
 
   const autoScroll = useFrameCallback((frame) => {
-    if (dragLogin.get() === null) return
+    if (dragKey.get() === null) return
     const viewport = viewportHeight.get()
     const maxOffset = Math.max(0, contentHeight.get() - viewport)
     const offset = dragOffset.get()
@@ -419,20 +543,38 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
   const handleDragEnd = useCallback(() => setDragging(false), [])
 
   const handleSelect = useCallback(
-    (login: string) => {
-      setActiveChannel(login)
+    (key: string) => {
+      const entry = entries.find((item) => item.key === key)
+      if (!entry) return
+      const [channel, partner] = entry.channels
+      setActiveChannel(partner && entry.split ? entry.split.focused : channel.login)
       onSelectChannel()
     },
-    [onSelectChannel, setActiveChannel],
+    [entries, onSelectChannel, setActiveChannel],
+  )
+
+  const handleOptions = useCallback(
+    (key: string, anchor: MenuAnchor) => {
+      const entry = entries.find((item) => item.key === key)
+      if (!entry) return
+      const [channel, partner] = entry.channels
+      if (partner && entry.split) onSplitOptions(entry.split.id, anchor)
+      else onChannelOptions(channel.login, anchor)
+    },
+    [entries, onChannelOptions, onSplitOptions],
   )
 
   const handleDrop = useCallback(
     (order: string[]) => {
       setDragging(false)
       void Haptics.selectionAsync()
-      reorderChannels(order)
+      const byKey = new Map(entries.map((entry) => [entry.key, entry]))
+      if (!order.every((key) => byKey.has(key))) return
+      reorderChannels(
+        order.flatMap((key) => byKey.get(key)?.channels.map((channel) => channel.login) ?? []),
+      )
     },
-    [reorderChannels],
+    [entries, reorderChannels],
   )
 
   return (
@@ -449,36 +591,52 @@ export function ChannelRail({ onSelectChannel, onAddChannel, onChannelOptions }:
         onLayout={handleLayout}
         onContentSizeChange={handleContentSize}
       >
-        <View style={{ height: Math.max(0, channels.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
+        <View style={{ height: Math.max(0, entries.length * CHANNEL_STRIDE - CHANNEL_GAP) }}>
           <LayoutAnimationConfig skipEntering>
-            {channels.map((channel, index) => {
-              const activity = meta.activity[channel.login]
-              return (
-                <RailItem
-                  key={channel.login}
-                  channel={channel}
-                  index={index}
-                  count={channels.length}
-                  active={channel.login === activeChannelLogin}
-                  unread={
-                    Boolean(activity?.unread) &&
-                    (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled)
-                  }
-                  mentions={unreadPings[channel.login] ?? 0}
-                  live={highlights.liveIndicatorsEnabled && Boolean(meta.live[channel.login])}
-                  slots={slots}
-                  dragLogin={dragLogin}
-                  scrollOffset={scrollOffset}
-                  dragOffset={dragOffset}
-                  dragY={dragY}
-                  onSelect={handleSelect}
-                  onDrop={handleDrop}
-                  onDragStart={handleDragStart}
-                  onDragEnd={handleDragEnd}
-                  onOptions={onChannelOptions}
-                />
-              )
-            })}
+            {canSplit
+              ? null
+              : splits.map((split) => (
+                  <RailLink
+                    key={split.id}
+                    first={split.channels[0]}
+                    second={split.channels[1]}
+                    index={entries.findIndex((entry) => entry.key === split.channels[0])}
+                    slots={slots}
+                  />
+                ))}
+            {entries.map((entry, index) => (
+              <RailItem
+                key={entry.key}
+                entry={entry}
+                index={index}
+                count={entries.length}
+                active={entry.channels.some((channel) => channel.login === activeChannelLogin)}
+                unread={entry.channels.some(
+                  (channel) =>
+                    meta.activity[channel.login]?.unread &&
+                    (channel.unreadIndicators ?? highlights.unreadIndicatorsEnabled),
+                )}
+                mentions={entry.channels.reduce(
+                  (total, channel) => total + (unreadPings[channel.login] ?? 0),
+                  0,
+                )}
+                live={
+                  highlights.liveIndicatorsEnabled &&
+                  entry.channels.some((channel) => meta.live[channel.login])
+                }
+                linked={!canSplit && entry.split !== null}
+                slots={slots}
+                dragKey={dragKey}
+                scrollOffset={scrollOffset}
+                dragOffset={dragOffset}
+                dragY={dragY}
+                onSelect={handleSelect}
+                onDrop={handleDrop}
+                onDragStart={handleDragStart}
+                onDragEnd={handleDragEnd}
+                onOptions={handleOptions}
+              />
+            ))}
           </LayoutAnimationConfig>
         </View>
       </ScrollView>
@@ -536,6 +694,26 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
 
+  splitAvatar: {
+    position: 'absolute',
+    top: (CHANNEL_ICON_SIZE - SPLIT_AVATAR_SIZE) / 2 - SPLIT_AVATAR_RING,
+    padding: SPLIT_AVATAR_RING,
+    borderRadius: SPLIT_AVATAR_SIZE / 2 + SPLIT_AVATAR_RING,
+  },
+  splitFirst: {
+    left: 0,
+  },
+  splitSecond: {
+    right: 0,
+  },
+  link: {
+    position: 'absolute',
+    top: 0,
+    left: (SIDEBAR_RAIL_WIDTH - CHANNEL_ICON_SIZE) / 2 - LINK_PADDING,
+    width: CHANNEL_ICON_SIZE + LINK_PADDING * 2,
+    height: CHANNEL_STRIDE + CHANNEL_ICON_SIZE + LINK_PADDING * 2,
+    borderRadius: ROUND + LINK_PADDING,
+  },
   square: {
     borderRadius: 0,
   },

@@ -94,7 +94,7 @@ export function useNotifications() {
           return
         }
 
-        const visible = chatStore.visibleChannel === channel
+        const visible = chatStore.isChannelVisible(channel)
         const added = addPingNotification({
           ...notification,
           readAt: visible ? new Date().toISOString() : null,
@@ -120,7 +120,7 @@ export function useNotifications() {
     const unsubscribeLive = chatEvents.on('live', ({ channel, stream, inBackground }) => {
       const config = configRef.current
       if (!isLiveNotificationsEnabledForChannel(config, channel)) return
-      const visible = chatStore.visibleChannel === channel
+      const visible = chatStore.isChannelVisible(channel)
       const wentLiveAt = stream.startedAt || new Date().toISOString()
       const added = addLiveNotification({
         channelLogin: channel,

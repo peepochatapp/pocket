@@ -78,11 +78,11 @@ function setSlots(next: number[]) {
   for (const listener of slotListeners) listener()
 }
 
-export function useFrontSnackbarSlot(): boolean {
+export function useFrontSnackbarSlot(behind: boolean): boolean {
   const [id] = useState(() => nextSlot++)
   useEffect(() => {
-    setSlots([...slots, id])
+    setSlots(behind ? [id, ...slots] : [...slots, id])
     return () => setSlots(slots.filter((slot) => slot !== id))
-  }, [id])
+  }, [behind, id])
   return useSyncExternalStore(subscribeSlots, () => slots[slots.length - 1] === id)
 }

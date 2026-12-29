@@ -3,6 +3,7 @@ import { AppState } from 'react-native'
 
 import { usePeepochat } from '@/context/peepochat-context'
 import { usePerformance } from '@/context/performance-context'
+import { useSplitView } from '@/hooks/use-split-view'
 import {
   chatStore,
   type ChatMeta,
@@ -20,7 +21,8 @@ import type { TwitchLiveStream } from '@/lib/twitch/twitch-api'
  * out does.
  */
 export function useChatSession() {
-  const { account, channels, activeChannelLogin, config } = usePeepochat()
+  const { account, channels, config } = usePeepochat()
+  const { visibleLogins } = useSplitView()
   const { chat, highlights } = config
   const { chatUpdateSpeed, pauseSevenTvInBackground } = usePerformance()
   const maxRows = chat.maxLiveMessagesPerChannel
@@ -82,8 +84,8 @@ export function useChatSession() {
   }, [account, channels, maxRows, options, signedIn])
 
   useEffect(() => {
-    chatStore.setActiveChannel(activeChannelLogin)
-  }, [activeChannelLogin])
+    chatStore.setActiveChannels(visibleLogins)
+  }, [visibleLogins])
 
   useEffect(() => {
     chatStore.setForeground(AppState.currentState === 'active')
@@ -131,6 +133,14 @@ export function useLiveStream(login: string | null | undefined): TwitchLiveStrea
     () => (login ? (chatStore.getMeta().live[login] ?? null) : null),
     [login],
   )
+  return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
+}
+
+export function useAnyLive(logins: readonly string[]): boolean {
+  const getSnapshot = useCallback(() => {
+    const { live } = chatStore.getMeta()
+    return logins.some((login) => Boolean(live[login]))
+  }, [logins])
   return useSyncExternalStore(chatStore.subscribeMeta, getSnapshot)
 }
 

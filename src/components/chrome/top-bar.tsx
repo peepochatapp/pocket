@@ -23,19 +23,20 @@ import {
 import { ChromeButton } from '@/components/ui/chrome-button'
 import { Icon } from '@/components/ui/icon'
 import { Fonts, PressedOpacity, Spacing } from '@/constants/theme'
+import { useLiveStream } from '@/hooks/chat/use-chat'
 import { useCountBounce } from '@/hooks/use-count-bounce'
 import { useTheme } from '@/hooks/use-theme'
 import type { TwitchChannel } from '@/lib/peepochat/config'
 
 type Props = {
-  channel: TwitchChannel | null
-  live: boolean
+  channels: TwitchChannel[]
+  liveIndicators: boolean
   progress: SharedValue<number>
   sidebarOpen: boolean
   hasPings: boolean
   notificationCount: number
   onToggleSidebar: () => void
-  onChannelPress: () => void
+  onChannelPress: (login: string) => void
   onNotificationsPress: () => void
   onSearchPress: () => void
   onSettingsPress: () => void
@@ -69,9 +70,54 @@ function useSwapStyles(progress: SharedValue<number>) {
   return [closedStyle, openStyle] as const
 }
 
-export function TopBar({
+function ChannelTitle({
   channel,
-  live,
+  liveIndicators,
+  disabled,
+  onPress,
+}: {
+  channel: TwitchChannel
+  liveIndicators: boolean
+  disabled: boolean
+  onPress: (login: string) => void
+}) {
+  const colors = useTheme()
+  const { login } = channel
+  const live = useLiveStream(login) !== null && liveIndicators
+  const title = channel.displayName || login
+  return (
+    <Pressable
+      disabled={disabled}
+      onPress={() => onPress(login)}
+      accessibilityRole="button"
+      accessibilityLabel={`Manage ${title}${live ? ', live' : ''}`}
+      accessibilityElementsHidden={disabled}
+      importantForAccessibility={disabled ? 'no-hide-descendants' : 'auto'}
+      hitSlop={8}
+      style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}
+    >
+      <ChannelAvatar
+        login={login}
+        uri={channel.profileImageUrl}
+        size={34}
+        live={live}
+        reserveRing
+      />
+      <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+        {title}
+      </Text>
+      {live ? (
+        <View style={[styles.livePill, { backgroundColor: colors.live }]}>
+          <Text style={styles.livePillText}>LIVE</Text>
+        </View>
+      ) : null}
+    </Pressable>
+  )
+}
+
+export function TopBar({
+  channels,
+  liveIndicators,
   progress,
   sidebarOpen,
   hasPings,
@@ -84,20 +130,20 @@ export function TopBar({
 }: Props) {
   const colors = useTheme()
   const insets = useSafeAreaInsets()
-  const title = channel ? channel.displayName || channel.login : 'Peepochat Pocket'
+  const [first, second] = channels
 
   const [menuIconStyle, closeIconStyle] = useSwapStyles(progress)
   const [bellIconStyle, gearIconStyle] = useSwapStyles(progress)
 
   const swap = useSharedValue(1)
-  const login = channel?.login ?? null
-  const shownLogin = useRef(login)
+  const shown = channels.map((channel) => channel.login).join(' ')
+  const lastShown = useRef(shown)
   useEffect(() => {
-    if (shownLogin.current === login) return
-    shownLogin.current = login
+    if (lastShown.current === shown) return
+    lastShown.current = shown
     swap.set(0)
     swap.set(withTiming(1, SWAP))
-  }, [login, swap])
+  }, [shown, swap])
 
   const closedFade = useAnimatedStyle(() => ({
     opacity: interpolate(progress.get(), [0, 0.5], [1, 0], Extrapolation.CLAMP),
@@ -164,34 +210,41 @@ export function TopBar({
               style={[styles.centerLayer, channelStyle]}
               pointerEvents={sidebarOpen ? 'none' : 'box-none'}
             >
-              <Pressable
-                disabled={!channel || sidebarOpen}
-                onPress={onChannelPress}
-                accessibilityRole="button"
-                accessibilityLabel={channel ? `Manage ${title}${live ? ', live' : ''}` : undefined}
-                accessibilityElementsHidden={sidebarOpen}
-                importantForAccessibility={sidebarOpen ? 'no-hide-descendants' : 'auto'}
-                hitSlop={8}
-                style={({ pressed }) => [styles.channelButton, pressed && styles.pressed]}
-              >
-                {channel ? (
-                  <ChannelAvatar
-                    login={channel.login}
-                    uri={channel.profileImageUrl}
-                    size={34}
-                    live={live}
-                    reserveRing
-                  />
-                ) : null}
-                <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
-                  {title}
-                </Text>
-                {channel && live ? (
-                  <View style={[styles.livePill, { backgroundColor: colors.live }]}>
-                    <Text style={styles.livePillText}>LIVE</Text>
+              {first && second ? (
+                <View style={styles.split} pointerEvents="box-none">
+                  <View style={styles.splitSide} pointerEvents="box-none">
+                    <ChannelTitle
+                      channel={first}
+                      liveIndicators={liveIndicators}
+                      disabled={sidebarOpen}
+                      onPress={onChannelPress}
+                    />
                   </View>
-                ) : null}
-              </Pressable>
+                  <View
+                    pointerEvents="none"
+                    style={[styles.splitDivider, { backgroundColor: colors.inputBorder }]}
+                  />
+                  <View style={styles.splitSide} pointerEvents="box-none">
+                    <ChannelTitle
+                      channel={second}
+                      liveIndicators={liveIndicators}
+                      disabled={sidebarOpen}
+                      onPress={onChannelPress}
+                    />
+                  </View>
+                </View>
+              ) : first ? (
+                <ChannelTitle
+                  channel={first}
+                  liveIndicators={liveIndicators}
+                  disabled={sidebarOpen}
+                  onPress={onChannelPress}
+                />
+              ) : (
+                <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+                  Peepochat Pocket
+                </Text>
+              )}
             </Animated.View>
             <Animated.View
               style={[styles.centerLayer, styles.searchLayer, searchStyle]}
@@ -313,6 +366,20 @@ const styles = StyleSheet.create({
     lineHeight: 13,
     fontFamily: Fonts.semiBold,
     fontVariant: ['tabular-nums'],
+  },
+  split: {
+    alignSelf: 'stretch',
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  splitSide: {
+    flex: 1,
+    alignItems: 'center',
+  },
+  splitDivider: {
+    width: 1,
+    height: 24,
+    marginHorizontal: Spacing.three,
   },
   channelButton: {
     maxWidth: '100%',

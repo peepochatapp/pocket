@@ -7,6 +7,7 @@ import {
   type AppConfig,
   type TwitchChannel,
 } from '@/lib/peepochat/config'
+import { pairsFromPeepochat, peepochatSplits, type PeepochatSplit } from '@/lib/peepochat/splits'
 import { normalizeChannelLogin } from '@/lib/twitch/twitch-channel'
 
 const PEEPOCHAT_SCHEMA_VERSION = 1
@@ -64,42 +65,49 @@ function mergeExtras(extras: Json, known: Json): Json {
   return merged
 }
 
-function exportLayout(saved: unknown, logins: string[]): Json {
+/**
+ * Pocket only shows splits with two channels. Larger ones from Peepochat are
+ * kept as they were, minus any channels that have since been removed or put in
+ * another split.
+ */
+function exportLayout(saved: unknown, twitch: AppConfig['twitch']): Json {
   const layout = isRecord(saved) ? saved : {}
-  const present = new Set(logins)
+  const savedSplits = peepochatSplits(saved)
+  const available = new Set(twitch.channels.map((channel) => channel.login))
 
-  const splits = (Array.isArray(layout.splits) ? layout.splits : []).flatMap((split) => {
-    if (!isRecord(split) || typeof split.id !== 'string' || !Array.isArray(split.channels))
-      return []
-    const channels = split.channels.filter(
-      (login): login is string =>
-        typeof login === 'string' && present.has(normalizeChannelLogin(login)),
-    )
-    return channels.length >= 2 ? [{ ...split, id: split.id, channels }] : []
+  const splits: PeepochatSplit[] = twitch.splits.map(({ id, channels }) => {
+    for (const login of channels) available.delete(login)
+    const original = savedSplits.find((split) => split.id === id)
+    const next: PeepochatSplit = { ...original, id, channels: [...channels] }
+    if (original?.channels[0] !== channels[0]) delete next.layout
+    return next
   })
-
-  const inSplits = new Set(splits.flatMap((split) => split.channels.map(normalizeChannelLogin)))
-  const channelKeys = logins
-    .filter((login) => !inSplits.has(login))
-    .map((login) => CHANNEL_PREFIX + login)
-  const splitKeys = new Set(splits.map((split) => SPLIT_PREFIX + split.id))
-
-  const order: string[] = []
-  for (const key of Array.isArray(layout.sidebarOrder) ? layout.sidebarOrder : []) {
-    if (typeof key !== 'string') continue
-    if (key.startsWith(SPLIT_PREFIX) && splitKeys.delete(key)) {
-      order.push(key)
-    } else if (key.startsWith(CHANNEL_PREFIX) && channelKeys.length > 0) {
-      order.push(channelKeys.shift()!)
-    }
+  for (const split of savedSplits) {
+    if (split.channels.length === 2) continue
+    const channels = split.channels.filter((login) => available.has(login))
+    if (channels.length < 2) continue
+    for (const login of channels) available.delete(login)
+    splits.push({ ...split, channels })
   }
-  order.push(...channelKeys, ...splitKeys)
 
-  const activeSplitId = splits.some((split) => split.id === layout.activeSplitId)
-    ? layout.activeSplitId
-    : null
+  const splitByLogin = new Map(
+    splits.flatMap((split) => split.channels.map((login) => [login, split] as const)),
+  )
+  const sidebarOrder = [
+    ...new Set(
+      twitch.channels.map(({ login }) => {
+        const split = splitByLogin.get(login)
+        return split ? SPLIT_PREFIX + split.id : CHANNEL_PREFIX + login
+      }),
+    ),
+  ]
 
-  return { ...layout, activeSplitId, splits, sidebarOrder: order }
+  return {
+    ...layout,
+    activeSplitId: splitByLogin.get(twitch.activeChannelLogin)?.id ?? null,
+    splits,
+    sidebarOrder,
+  }
 }
 
 export function createBackup(config: AppConfig): string {
@@ -131,10 +139,7 @@ export function createBackup(config: AppConfig): string {
         liveNotificationsEnabled: channel.liveNotifications ?? null,
       })),
     },
-    layout: exportLayout(
-      peepochatExtras.layout,
-      twitch.channels.map((channel) => channel.login),
-    ),
+    layout: exportLayout(peepochatExtras.layout, twitch),
   }
 
   return JSON.stringify(
@@ -184,18 +189,13 @@ function importChannels(rawChannels: unknown, layout: unknown): unknown[] {
   }
 
   if (isRecord(layout) && Array.isArray(layout.sidebarOrder)) {
-    const splits = new Map(
-      (Array.isArray(layout.splits) ? layout.splits : [])
-        .filter(isRecord)
-        .map((split) => [split.id, split] as const),
-    )
+    const splits = new Map(peepochatSplits(layout).map((split) => [split.id, split]))
     for (const key of layout.sidebarOrder) {
       if (typeof key !== 'string') continue
       if (key.startsWith(CHANNEL_PREFIX)) {
         take(key.slice(CHANNEL_PREFIX.length))
       } else if (key.startsWith(SPLIT_PREFIX)) {
-        const split = splits.get(key.slice(SPLIT_PREFIX.length))
-        if (split && Array.isArray(split.channels)) split.channels.forEach(take)
+        splits.get(key.slice(SPLIT_PREFIX.length))?.channels.forEach(take)
       }
     }
   }
@@ -228,6 +228,7 @@ export function parseBackup(payload: string): ParsedBackup {
         : null,
       activeChannelLogin: twitch.activeChannelLogin,
       channels: importChannels(twitch.channels, data.layout),
+      splits: pairsFromPeepochat(data.layout),
     },
   })
 

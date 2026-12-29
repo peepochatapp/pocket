@@ -23,6 +23,7 @@ import {
   type TwitchAccount,
   type TwitchChannel,
 } from '@/lib/peepochat/config'
+import { findSplit, insertBesideSplits, pairChannels, type ChatSplit } from '@/lib/peepochat/splits'
 import {
   getJsonItem,
   getSecureItem,
@@ -45,12 +46,20 @@ type PeepochatContextValue = {
   completeSetup: () => void
   account: TwitchAccount | null
   channels: TwitchChannel[]
+  splits: ChatSplit[]
   activeChannelLogin: string
   setAccount: (account: TwitchAccount | null) => Promise<void>
   addChannel: (channel: TwitchChannel) => void
   updateChannel: (login: string, patch: Partial<TwitchChannel>) => void
   removeChannel: (login: string) => void
-  restoreChannel: (channel: TwitchChannel, index: number, makeActive: boolean) => void
+  restoreChannel: (
+    channel: TwitchChannel,
+    index: number,
+    makeActive: boolean,
+    split: ChatSplit | null,
+  ) => void
+  splitChannels: (first: string, second: string) => void
+  unsplitChannels: (splitId: string) => void
   setActiveChannel: (login: string) => void
   reorderChannels: (orderedLogins: string[]) => void
   updateSettings: <K extends SettingsSection>(
@@ -223,20 +232,24 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       const channels = prev.twitch.channels.filter((channel) => channel.login !== normalized)
       const activeChannelLogin =
         prev.twitch.activeChannelLogin === normalized
-          ? (channels[Math.max(0, index - 1)]?.login ?? '')
+          ? (findSplit(prev.twitch.splits, normalized)?.channels.find(
+              (entry) => entry !== normalized,
+            ) ??
+            channels[Math.max(0, index - 1)]?.login ??
+            '')
           : prev.twitch.activeChannelLogin
       return withTwitch(prev, { channels, activeChannelLogin })
     })
   }, [])
 
   const restoreChannel = useCallback(
-    (channel: TwitchChannel, index: number, makeActive: boolean) => {
+    (channel: TwitchChannel, index: number, makeActive: boolean, split: ChatSplit | null) => {
       setConfig((prev) => {
         if (prev.twitch.channels.some((existing) => existing.login === channel.login)) return prev
-        const channels = [...prev.twitch.channels]
-        channels.splice(Math.min(Math.max(0, index), channels.length), 0, channel)
+        const { splits } = prev.twitch
         return withTwitch(prev, {
-          channels,
+          channels: insertBesideSplits(prev.twitch.channels, splits, channel, index),
+          splits: split ? [...splits, split] : splits,
           activeChannelLogin:
             makeActive || !prev.twitch.activeChannelLogin
               ? channel.login
@@ -246,6 +259,24 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
     },
     [],
   )
+
+  const splitChannels = useCallback((first: string, second: string) => {
+    setConfig((prev) => {
+      const paired = pairChannels(
+        prev.twitch.channels,
+        prev.twitch.splits,
+        normalizeChannelLogin(first),
+        normalizeChannelLogin(second),
+      )
+      return paired ? withTwitch(prev, paired) : prev
+    })
+  }, [])
+
+  const unsplitChannels = useCallback((splitId: string) => {
+    setConfig((prev) =>
+      withTwitch(prev, { splits: prev.twitch.splits.filter((split) => split.id !== splitId) }),
+    )
+  }, [])
 
   const setActiveChannel = useCallback((login: string) => {
     const normalized = normalizeChannelLogin(login)
@@ -280,12 +311,15 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       completeSetup,
       account: config.twitch.account,
       channels: config.twitch.channels,
+      splits: config.twitch.splits,
       activeChannelLogin: config.twitch.activeChannelLogin,
       setAccount,
       addChannel,
       updateChannel,
       removeChannel,
       restoreChannel,
+      splitChannels,
+      unsplitChannels,
       setActiveChannel,
       reorderChannels,
       updateSettings,
@@ -304,6 +338,8 @@ export function PeepochatProvider({ children }: PropsWithChildren) {
       updateChannel,
       removeChannel,
       restoreChannel,
+      splitChannels,
+      unsplitChannels,
       setActiveChannel,
       reorderChannels,
       updateSettings,
