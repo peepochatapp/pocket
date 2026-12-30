@@ -4,7 +4,7 @@ import * as NavigationBar from 'expo-navigation-bar'
 import * as SplashScreen from 'expo-splash-screen'
 import { StatusBar } from 'expo-status-bar'
 import * as SystemUI from 'expo-system-ui'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { Platform } from 'react-native'
 import { KeyboardProvider } from 'react-native-keyboard-controller'
 
@@ -17,6 +17,7 @@ import { useChatSession } from '@/hooks/chat/use-chat'
 import { useNotifications } from '@/hooks/chat/use-notifications'
 import { useResolvedScheme, useTheme } from '@/hooks/use-theme'
 import { applyOutfitDefaults } from '@/lib/fonts/apply-outfit'
+import { syncDisplayMetrics } from '../../modules/display-metrics'
 
 SplashScreen.preventAutoHideAsync()
 applyOutfitDefaults()
@@ -78,6 +79,10 @@ function RootNavigator({ fontsReady }: { fontsReady: boolean }) {
 }
 
 export default function RootLayout() {
+  // When Android recreates the activity (moving to DeX), React Native resets its
+  // metrics and starts rendering before native code can correct them. Text
+  // measured in between would stay cached at the wrong size.
+  useState(syncDisplayMetrics)
   const colorScheme = useResolvedScheme()
   const colors = useTheme()
   const [fontsLoaded, fontError] = useFonts(outfitFontMap)
